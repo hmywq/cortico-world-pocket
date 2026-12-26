@@ -18,7 +18,7 @@ it('B站响应解析覆盖混合搜索结果、149 分P、时间轴和热评，�
        :{...entry,owner:{name:'小云'},desc:'学习微积分',pages:Array.from({length:149},(_,i)=>({cid:i+1,page:i+1,part:'单元'+i,duration:6}))}
      const body=url.includes('/subtitle/web/')?field(1,field(3,Buffer.concat([field(3,'zh-Hans'),field(4,'中文'),field(5,'https://i.hdslb.com/caption')]))):Buffer.from(JSON.stringify(url.includes('hdslb.com')?data:{code:0,data}))
      return {status:200,url,headers:{},body}
-   },close:()=>{},postJson:op.postJson,connect:op.connect,accountBytes:op.accountBytes}))
+   },close:()=>{},accountBytes:op.accountBytes}))
  expect((await reader.read({kind:'bili',q:'高数'})).items).toHaveLength(1)
  const info=await reader.read({kind:'info',bvid})
  expect(info.items).toHaveLength(149)

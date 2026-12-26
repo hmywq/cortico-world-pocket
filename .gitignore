@@ -3,6 +3,15 @@ dist/
 coverage/
 .vite/
 .sandbox/
+.sandbox-*/
+.pnpm-store/
+*.orig
+*.rej
+*.webm
+*.png
+*.jpg
+*.jpeg
+*.webp
 .env*
 *.sqlite*
 *.db*

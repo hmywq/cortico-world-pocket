@@ -59,7 +59,7 @@ export class PocketWorld implements World {
   }
   async stop(){
     this.life?.abort(); this.life=undefined; this.seq++
-    this.reading?.abort();this.running=[];this.pendingPlan=undefined
+    this.reading?.abort();this.reading=undefined;this.running=[];this.pendingPlan=undefined
     this.phone.reset();this.phone.pin(false);this.phone.pose('idle')
     for(const s of this.sockets)s.close('已停止')
     this.sockets.clear();this.listeners.clear()
@@ -81,12 +81,13 @@ export class PocketWorld implements World {
       const i=previous.indexOf(name)
       if(i>=0){previous.splice(i,1);continue}
       if(name==='pet_move_to')continue
+      if(name.startsWith('alarm_'))this.seq++
       if(Object.hasOwn(toolApps,name))this.phone.open(toolApps[name],name.startsWith('alarm')?'正在核对闹钟':name.startsWith('surfing')?'阅读公开资料':'正在记录')
     }
-    if(previous.some(n=>n==='alarm_set'||n==='alarm_cancel')&&!this.running.some(n=>n.startsWith('alarm_'))){
+    if(previous.some(n=>n.startsWith('alarm_'))&&!this.running.some(n=>n.startsWith('alarm_'))){
       const life=this.life, seq=++this.seq
       queueMicrotask(async()=>{
-        if(life.signal.aborted)return
+        if(life.signal.aborted||this.phone.state().app!=='clock')return
         try{
           const {items}=await this.native.alarms(life.signal)
           if(seq!==this.seq||life.signal.aborted||this.phone.state().app!=='clock')return
@@ -143,10 +144,10 @@ export class PocketWorld implements World {
           result={ok:true,timezone,items:items.slice(a.offset??0).map(a=>({...a,note:a.note.slice(0,30)}))}
         }
       }else {
+        if(['drag','hidden','sleep'].includes(this.phone.state().mode))throw Error('请在桌宠停稳后阅读')
         this.reading?.abort()
         const request=this.reading=new AbortController()
         const combined=AbortSignal.any([signal,request.signal])
-        if(['drag','hidden','sleep'].includes(this.phone.state().mode))throw Error('请在桌宠停稳后阅读')
         this.phone.open('browser','正在查阅文字',true)
         try{
           const page=await this.reader.read(args,combined)

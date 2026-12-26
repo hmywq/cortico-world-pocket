@@ -98,10 +98,8 @@ export class Notes {
         const plan=this.preview()
         if(!plan.length)throw Error('没有可整理的便签')
         this.db.exec('DELETE FROM archive;INSERT INTO archive SELECT id,category FROM notes WHERE pinned=0 AND archived=0')
-        for(const item of plan) {
-          saveVersion(this.find(item.id))
-          this.db.prepare('UPDATE notes SET category=?,archived=1 WHERE id=?').run(item.category,item.id)
-        }
+        const archive=this.db.prepare('UPDATE notes SET category=?,archived=1 WHERE id=?')
+        for(const item of plan)archive.run(item.category,item.id)
         result.changed=plan.length
       } else {
         if(!this.canUndo)throw Error('没有可撤销的整理')

@@ -8,7 +8,7 @@ export async function attachBody(id,base,opts,makeFigure,external) {
   const {host,kit}=opts
   const profile=profileFor(id)
   const prop=mountProp(host.root,profile)
-  let lastStatus=null, stageState,body,held=false, priorStill=false
+  let lastStatus=null, lastMode='',stageState,body,held=false, priorStill=false
   const own=!external && createPhone(s=>{stageState=s;drawProp()})
   const current=()=>external?external():stageState??own.state()
   const pose=animatePose(current,()=>performance.now())
@@ -75,7 +75,8 @@ export async function attachBody(id,base,opts,makeFigure,external) {
     step(dt,draw)
     if(own){
       const l=body.layout()
-      own.pose(!draw&&l?.mode==='sleep'?'sleep':l?.pressing?'drag':l?.mode??'idle')
+      const mode=l?.pressing?'drag':l?.mode??'idle'
+      if(lastMode!==mode){lastMode=mode;own.pose(mode)}
     }
     if(draw && (held||current().held))drawProp()
   }

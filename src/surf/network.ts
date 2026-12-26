@@ -2,10 +2,9 @@
 import { lookup } from 'node:dns/promises';
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { connect, isIP, type Socket, type TcpNetConnectOpts } from 'node:net';
+import { isIP, type TcpNetConnectOpts } from 'node:net';
 import { createGunzip, createInflate, createBrotliDecompress } from 'node:zlib';
 import ipaddr from 'ipaddr.js';
-import { commonProxyRanges, inAddressRanges, parseAddressRanges, type AddressRange } from './address-ranges.ts';
 export type FailureKind = 'invalid_input' | 'address_denied' | 'access_denied' | 'not_found'
   | 'no_subtitle' | 'timeout' | 'network_error' | 'protocol_error' | 'source_limit'
   | 'cursor_expired' | 'cursor_mismatch' | 'content_unavailable' | 'browser_unavailable';
@@ -21,7 +20,7 @@ export function asReadError(error: unknown): ReadError {
   return new ReadError('network_error', '读取失败，未取得可用内容。');
 }
 
-export interface NetworkLimits { requestTimeoutMs: number; maxDownloadBytes: number; proxyCompatibility?: boolean; customProxyRanges?: string }
+export interface NetworkLimits { requestTimeoutMs: number; maxDownloadBytes: number; }
 export interface Address { address: string; family: number }
 export type Resolver = (hostname: string) => Promise<Address[]>;
 export interface PublicResponse { url: string; status: number; headers: Record<string, string>; body: Buffer }
@@ -32,9 +31,6 @@ export interface ReadOperation {
   readonly signal: AbortSignal;
   readonly downloadedBytes: number;
   get(url: string, options?: GetOptions): Promise<PublicResponse>;
-  /** Sends once and returns a redirect response as is, so the body never reaches a second host. */
-  postJson(url: string, payload: unknown, allowHost: (hostname: string) => boolean): Promise<PublicResponse>;
-  connect(url: string): Promise<Socket>;
   accountBytes(bytes: number): void;
   close(): void;
 }
@@ -60,15 +56,6 @@ export function isPublicAddress(address: string): boolean {
   } catch { return false; }
 }
 
-function addressDeniedMessage(denied: Address[], proxyCompatibility?: boolean): string {
-  if (denied.length && proxyCompatibility)
-    return '这个网址解析到了未放行的内网或保留地址，所以没有读取。只有确认这是你改过的代理地址池时，才需要把它加入自定义地址范围；否则请检查网址和代理设置。';
-  const common = commonProxyRanges();
-  if (denied.length && denied.every(a => inAddressRanges(a.address, common)))
-    return '这个网址解析到了代理常用的虚拟地址，所以没有读取。如果正在使用 Clash 等代理，可以在网上冲浪设置中开启代理兼容模式后重试。';
-  return '域名未解析到允许的公网地址。';
-}
-
 export function waitWithSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     const abort = () => reject(signal.reason);
@@ -90,7 +77,7 @@ export function requestHeaders(options: GetOptions): Record<string, string> {
     'accept-encoding': 'gzip, deflate, br', accept: '*/*', 'accept-language': '*',
   };
   for (const [key, value] of Object.entries(options.headers ?? {})) {
-    if (['accept', 'accept-language', 'referer', 'user-agent', 'x-api-key'].includes(key.toLowerCase())) headers[key.toLowerCase()] = value;
+    if (['accept', 'accept-language', 'referer', 'user-agent'].includes(key.toLowerCase())) headers[key.toLowerCase()] = value;
   }
   return headers;
 }
@@ -105,13 +92,12 @@ export class PublicClient {
 
 class Operation implements ReadOperation {
   private readonly controller = new AbortController();
-  private readonly proxyRanges: AddressRange[];
+
   readonly signal: AbortSignal;
   downloadedBytes = 0;
 
   constructor(private readonly resolve: Resolver, private readonly limits: NetworkLimits, parent?: AbortSignal) {
     this.signal = AbortSignal.any([this.controller.signal, AbortSignal.timeout(limits.requestTimeoutMs), ...(parent ? [parent] : [])]);
-    this.proxyRanges = limits.proxyCompatibility ? [...commonProxyRanges(), ...parseAddressRanges(limits.customProxyRanges ?? '')] : [];
   }
 
   close(): void { this.controller.abort(); }
@@ -120,18 +106,6 @@ class Operation implements ReadOperation {
     this.downloadedBytes += bytes;
     if (this.downloadedBytes > this.limits.maxDownloadBytes)
       throw new ReadError('source_limit', '单次读取的下载量已触及配置上限。');
-  }
-
-  async connect(input: string): Promise<Socket> {
-    const url = validatePublicUrl(input);
-    const addresses = await this.addresses(url);
-    return new Promise((resolve, reject) => {
-      const socket = connect({ host: url.hostname, port: Number(url.port || (url.protocol === 'https:' ? 443 : 80)),
-        autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 1000, signal: this.signal,
-        lookup: (_hostname, _options, callback) => callback(null, addresses) });
-      socket.once('connect', () => resolve(socket));
-      socket.once('error', reject);
-    });
   }
 
   async get(input: string, options: GetOptions = {}): Promise<PublicResponse> {
@@ -148,34 +122,29 @@ class Operation implements ReadOperation {
     } catch (error) { throw asReadError(error); }
   }
 
-  async postJson(input: string, payload: unknown, allowHost: (hostname: string) => boolean): Promise<PublicResponse> {
-    try { return await this.send(validatePublicUrl(input), { allowHost }, JSON.stringify(payload)); }
-    catch (error) { throw asReadError(error); }
-  }
-
-  private async send(url: URL, options: GetOptions, body?: string): Promise<PublicResponse> {
+  private async send(url: URL, options: GetOptions): Promise<PublicResponse> {
     this.signal.throwIfAborted();
     if (options.allowHost && !options.allowHost(url.hostname)) throw new ReadError('address_denied', '目标站点不在本次读取范围内。');
-    return this.request(url, await this.addresses(url), options, body);
+    return this.request(url, await this.addresses(url), options);
   }
 
   private async addresses(url: URL): Promise<Address[]> {
     this.signal.throwIfAborted();
     const addresses = await waitWithSignal(this.resolve(url.hostname), this.signal);
     const denied = addresses.filter(a => !isPublicAddress(a.address));
-    if (!addresses.length || denied.some(a => !inAddressRanges(a.address, this.proxyRanges)))
-      throw new ReadError('address_denied', addressDeniedMessage(denied, this.limits.proxyCompatibility));
+    if (!addresses.length || denied.length)
+      throw new ReadError('address_denied', '目标解析到非公网地址。');
     return addresses;
   }
 
-  private request(url: URL, addresses: Address[], options: GetOptions, body?: string): Promise<PublicResponse> {
-    const headers = { ...requestHeaders(options), ...(body === undefined ? {} : { 'content-type': 'application/json' }) };
+  private request(url: URL, addresses: Address[], options: GetOptions): Promise<PublicResponse> {
+    const headers = requestHeaders(options);
     const connection: Pick<TcpNetConnectOpts, 'autoSelectFamily' | 'autoSelectFamilyAttemptTimeout'> = {
       autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 1000,
     };
     return new Promise((resolve, reject) => {
       const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
-        method: body === undefined ? 'GET' : 'POST', headers, agent: false, signal: this.signal,
+        method: 'GET', headers, agent: false, signal: this.signal,
         ...connection,
         lookup: (_hostname, _options, callback) => callback(null, addresses),
       }, response => {
@@ -220,7 +189,7 @@ class Operation implements ReadOperation {
         if (socket.remoteAddress) verify(); else socket.once('connect', verify);
       });
       request.on('error', reject);
-      request.end(body);
+      request.end();
     });
   }
 }

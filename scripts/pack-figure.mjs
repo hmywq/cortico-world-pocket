@@ -8,12 +8,14 @@ const manifest=JSON.parse(readFileSync(join(source,'figure.json'),'utf8'))
 assert.equal(manifest.api,2)
 const orig=manifest.id
 assert.match(orig,/^[a-z0-9][a-z0-9-]{0,24}$/)
-assert(!orig.endsWith('-pocket')&&typeof manifest.entry==='string'&&!manifest.entry.includes('..')&&/^[a-zA-Z0-9_./-]+\.js$/.test(manifest.entry))
+assert(!orig.endsWith('-pocket')&&typeof manifest.entry==='string'&&!manifest.entry.includes('..')&&/^(?:\.\/)?[a-zA-Z0-9_-][a-zA-Z0-9_./-]*\.js$/.test(manifest.entry))
 assert.equal(typeof manifest.export,'string')
 const out=join(root,'.sandbox',orig+'-pocket')
 mkdirSync(join(root,'.sandbox'),{recursive:true})
 assert.equal(realpathSync(join(root,'.sandbox')),join(root,'.sandbox'))
-assert(!existsSync(out),'目录已存在，请先将已核验的旧包移出生成目录')
+assert(!existsSync(out),'目录已存在，未覆盖本机伴随包')
+assert(!manifest.vocab.some(w=>['pocket','pocketoff'].includes(w.id)),'形象包已有同名动作')
+for(const file of ['companion.js','pocket-prop.js','pocket-entry.js'])assert(!existsSync(join(source,file)),'形象包文件名冲突')
 assert(!out.toLowerCase().startsWith(realpathSync(source).toLowerCase()+'/')&&!out.toLowerCase().startsWith(realpathSync(source).toLowerCase()+'\\'))
 cpSync(source,out,{recursive:true,filter:p=>{
   assert(!lstatSync(p).isSymbolicLink(),'不能打包链接')
@@ -23,7 +25,6 @@ cpSync(source,out,{recursive:true,filter:p=>{
   if(lstatSync(p).isDirectory())return true
   return /\.(js|json|png|jpg|jpeg|svg|webp|ogg|wav|mp3|css|moc3|bin)$/i.test(name)
 }})
-assert(!existsSync(join(out,'companion.js'))&&!existsSync(join(out,'pocket-prop.js'))&&!existsSync(join(out,'pocket-entry.js')))
 for(const item of ['pocket-prop.js','companion.js'])cpSync(join(root,'integrations','figure-shared',item),join(out,item))
 const entry=manifest.entry, factory=manifest.export
 manifest.id=orig+'-pocket'
@@ -37,7 +38,6 @@ if(orig!=='xingli'){
     " const mod=await import(new URL("+JSON.stringify(entry)+",base).href)\n"+
     " return attachBody("+JSON.stringify(orig)+",base,opts,mod["+JSON.stringify(factory)+"])\n}\n")
 }
-assert(!manifest.vocab.some(w=>['pocket','pocketoff'].includes(w.id)),'形象包已有同名动作')
 for(const [id,zh] of [['pocket','掏手机'],['pocketoff','放手机']])
   manifest.vocab.push({id,kind:'motion',names:{zh:[zh]},about:{zh},seconds:0.6})
 writeFileSync(join(out,'figure.json'),JSON.stringify(manifest,null,2)+'\n')

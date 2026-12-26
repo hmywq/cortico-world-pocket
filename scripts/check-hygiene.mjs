@@ -12,7 +12,7 @@ export function inspect(name,bytes){
  if(/^(?:src|integrations|web)\//.test(name)&&/\.(?:screenshot|capturePage|getDisplayMedia)\s*\(|(?:from|import\()\s*['"](?:puppeteer|playwright)/.test(bytes.toString()))return '不允许引入画面捕获'
 }
 function main(){
- const git=(...args)=>execFileSync('git',args,{maxBuffer:4*1024*1024})
+ const git=(...args)=>execFileSync('git',args,{maxBuffer:8*1024*1024})
  const files=new Set(git('ls-files','-z','--cached').toString().split('\0').filter(Boolean))
  function walk(dir=''){
   for(const d of readdirSync(dir||'.',{withFileTypes:true})){
@@ -34,7 +34,7 @@ function main(){
  }
  const staged=git('diff','--cached','--name-only','--diff-filter=ACMR','-z').toString().split('\0').filter(Boolean)
  for(const path of staged){
-   const reason=inspect(path,git('show',':'+path))
+   const reason=Number(git('cat-file','-s',':'+path))>1024*1024?'超过 1 MiB':inspect(path,git('show',':'+path))
    if(reason)failures.push([path,'暂存区 '+reason])
  }
  if(failures.length){for(const pair of failures)console.error(...pair);process.exitCode=1}

@@ -35,7 +35,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "tsc -p tsconfig.build.json && node scripts/build-panel.mjs",
+    "build": "node scripts/clean-build.mjs && tsc -p tsconfig.build.json && node scripts/build-panel.mjs",
     "pack:figure": "node scripts/pack-figure.mjs",
     "sandbox": "node --import tsx sandbox/server.ts",
     "test:smoke": "node --import tsx sandbox/server.ts --smoke",

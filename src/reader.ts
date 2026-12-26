@@ -46,6 +46,8 @@ export class Reader {
     const parsed=reading.safeParse(input)
     if(!parsed.success)throw Error('仅支持纯文字请求，请检查来源和参数')
     const a=parsed.data
+    if(a.kind==='page'&&!a.url)throw Error('请输入公开网页地址')
+    if(['info','comments','subtitles'].includes(a.kind)&&!a.bvid&&!a.url)throw Error('请填写视频 BV 号或链接')
     const op=this.client.operation({requestTimeoutMs:12000,maxDownloadBytes:2*1024*1024},signal)
     try{
       let m:Material
