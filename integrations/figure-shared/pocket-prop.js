@@ -7,7 +7,7 @@ const profiles = new Map([
 export const profileFor = id => profiles.get(id) ?? { kind:'bubble' }
 export const delay = { settle:350, draw:260, put:200, use:90000 }
 export const phases = { rest:'已收起', waiting:'等待停稳', drawing:'掏出手机', using:'正在操作', putting:'收起手机' }
-export const apps = { home:'口袋手机', clock:'闹钟', notes:'便签', browser:'浏览器', video:'一起看', memory:'原生记忆' }
+export const apps = { home:'口袋手机', clock:'闹钟', notes:'便签', browser:'浏览器', video:'一起看', memory:'原生记忆', about:'关于本机' }
 export const mobile = mode => !['idle','sit','look','stand'].includes(mode)
 export function createPhone(onChange) {
   let phase='rest', app='home', line='', mode='idle', pinned=false, timer, lease, queued, owned=false
@@ -99,7 +99,7 @@ export function mountProp(root, profile) {
         el.querySelector('i').style.scale=facing<0?'-1 1':'1'
       } else {
         el.style.opacity=s.held?'1':'0'
-        el.textContent=phases[s.phase]+(s.phase==='using'?' · '+apps[s.app]:'')
+        el.textContent=phases[s.phase]+(s.phase==='using'?' · '+(apps[s.app]??'手机'):'')
       }
     },
     dispose:()=>el.remove()

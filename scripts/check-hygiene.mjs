@@ -8,6 +8,7 @@ export function inspect(name,bytes){
  if(forbidden.test(name))return '禁止入库的名称'
  if(bytes.length>1024*1024)return '超过 1 MiB'
  if(bytes.includes(0))return '二进制文件'
+ if(/\b[A-Z]:[\\/](?:Users|Documents and Settings|[\u3400-\u9fff]|[\w-]+(?:[\\/]|-Coopanion))|\/(?:Users|home)\/[a-z0-9_-]+\//i.test(bytes.toString('utf8')))return '疑似本机绝对路径'
  if(secret.test(bytes.toString('utf8')))return '疑似凭据'
  if(/^(?:src|integrations|web)\//.test(name)&&/\.(?:screenshot|capturePage|getDisplayMedia)\s*\(|(?:from|import\()\s*['"](?:puppeteer|playwright)/.test(bytes.toString()))return '不允许引入画面捕获'
 }

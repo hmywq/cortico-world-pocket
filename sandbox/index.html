@@ -3,12 +3,12 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>星璃的口袋手机 · 本地沙盒</title><link rel="icon" href="data:,">
-<link rel="stylesheet" href="/lab.css"><script defer src="/icons.js"></script>
+<link rel="stylesheet" href="/lab.css"><link rel="stylesheet" href="/phone.css"><script defer src="/icons.js"></script>
 <script type="module" src="/app.js"></script>
 </head>
 <body>
 <header><div class="wrap top">
-  <div class="brand"><span class="mark"><i data-lucide="orbit"></i></span><h1>口袋手机</h1><small>M2</small></div>
+  <div class="brand"><span class="mark"><i data-lucide="orbit"></i></span><h1>口袋手机</h1><small>M4-A</small></div>
   <div class="meta"><span id="connected" class="pill">正在连接</span><button id="help" class="bare" aria-label="操作说明"><i data-lucide="circle-help"></i>操作说明</button></div>
 </div></header>
 <main class="wrap">
@@ -33,14 +33,15 @@
       <div title="沙盒页面注册的周期计时器">定时轮询 <strong id="poll">—</strong><small> 次</small></div>
       <div title="沙盒页面请求屏幕捕获的次数">截图调用 <strong id="shots">—</strong><small> 次</small></div>
     </div>
+    <div class="row windowCheck"><span id="runtime" role="status">独立小窗</span><button id="verifyWindow">核对小窗</button></div>
     <div class="receipt"><div class="row"><label>AI 收到的回执</label><span id="cost">—</span></div><pre id="json">尚未调用手机工具</pre></div>
   </section>
  </section>
  <section class="right">
   <div class="phone">
     <div class="screen">
-      <div class="status"><time id="time"></time><span class="camera"></span><span><i data-lucide="signal"></i><i data-lucide="wifi"></i><i data-lucide="battery-full"></i></span></div>
-      <div class="appbar"><h2 id="title">我的手机</h2><button id="pin" class="bare" aria-pressed="false" title="固定详情，不跟随收起"><i data-lucide="pin"></i><span>固定</span></button></div>
+      <div class="status"><time id="time"></time><button class="modelName" id="device" aria-label="关于本机"></button><span><i data-lucide="signal"></i><i data-lucide="wifi"></i><i data-lucide="battery-full"></i></span></div>
+      <div class="appbar"><button class="bare" id="up" hidden aria-label="返回"><i data-lucide="chevron-left"></i></button><h2 id="title">我的手机</h2><button id="pin" class="bare" aria-pressed="false" title="固定详情，不跟随收起"><i data-lucide="pin"></i><span>固定</span></button></div>
       <div id="view" tabindex="-1"></div>
       <p id="toast" role="status" hidden></p>
       <nav aria-label="手机应用"></nav>
@@ -53,6 +54,6 @@
 <dialog id="guide"><h2>在沙盒里试试看</h2>
 <p>点「掏出手机」，等星璃站稳，她会低头拿出手机。点「走一走」或拖动角色，观察手机收起。也可以在「通用气泡」中对比效果。</p>
 <p>右边是真正能操作的手机。便签保存在本地，打开详情可编辑、置顶和查看历史。点「固定」后，桌宠自动演示不会切走你正在看的内容。</p>
-<p>闹钟演示写入隔离样本，不会真的叫醒你。原生记忆也是只读示例。浏览器能打开 B 站独立播放窗，模型只收文字。诊断数据只涵盖手机，角色动作单独绘制。</p>
+<p>闹钟演示写入隔离样本，不会真的叫醒你。记忆改动只影响隔离样本。浏览器能打开 B 站独立播放窗，模型只收文字。诊断数据只涵盖手机，角色动作单独绘制。</p>
 <form method="dialog"><button class="primary">知道了</button></form></dialog>
 </body></html>

@@ -11,7 +11,7 @@ pipe.addEventListener('message',({data:e})=>{
 const invoke=(method,[arg={}]=[])=>new Promise((resolve,reject)=>{
   const id=++serial
   pending.set(id,{resolve,reject})
-  pipe.postMessage({id,method,arg})
+  try{pipe.postMessage({id,method,arg})}catch(e){pending.delete(id);reject(e)}
 })
 let last=0
 for(const name of ['pointerdown','keydown','wheel','input'])addEventListener(name,()=>{

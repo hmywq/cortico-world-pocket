@@ -1,8 +1,14 @@
-import {apps,phases} from '../integrations/figure-shared/pocket-prop.js'
+import {memoryView} from './memory.js'
+import {phases} from '../integrations/figure-shared/pocket-prop.js'
 export async function mountPhone(root,api,{lab=false,desktop=false,detached=false,icons=()=>{},onState=()=>{},listen,tab}={}) {
 const $=selector=>root.querySelector(selector)
 const view=$('#view')
-const nav=[['home','house','首页'],['clock','alarm-clock','闹钟'],['notes','notebook-pen','便签'],['browser','globe-2','浏览'],['memory','library','记忆']]
+let installed=[],deviceName='',previousPoint
+const screen=$('.screen')
+const reduced=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+const title=id=>id==='home'?'我的桌面':installed.find(app=>app.id===id)?.name??'应用'
+const elastic='cubic-bezier(.22,1.35,.32,1)'
+const smooth='cubic-bezier(.23,1,.32,1)'
 const icon=name=>'<i data-lucide="'+name+'"></i>'
 const drawIcons=()=>icons(root)
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c])
@@ -10,23 +16,73 @@ const date=ms=>new Date(ms).toLocaleString('zh-CN',{month:'short',day:'numeric',
 const time=ms=>new Date(ms).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'})
 let active='home',phone={phase:'rest',held:false},pinned=detached,noticeTimer,version=0,screenKey=0
 let watching=false,interaction=0,latest=0
-const activity=root.ownerDocument.createElement('div')
+const activity=view.ownerDocument.createElement('div')
 activity.className='activity'
 activity.setAttribute('aria-live','polite')
 $('#view').before(activity)
+function animate(el,keys,duration=230,easing=smooth){
+ if(!reduced())return el?.animate?.(keys,{duration,easing})
+}
+function touchPoint(x,y,pet=false){
+ if(reduced()||!screen.animate)return
+ const {left,top}=screen.getBoundingClientRect()
+ const point={x:x-left,y:y-top}
+ const dot=view.ownerDocument.createElement('div')
+ dot.className='touchDot'+(pet?' pet':'')
+ dot.style.left=point.x+'px';dot.style.top=point.y+'px'
+ screen.append(dot)
+ const last=previousPoint
+ if(pet){
+   if(last&&Date.now()-last.time<6000){
+     const dx=point.x-last.x,dy=point.y-last.y
+     const trail=dot.appendChild(view.ownerDocument.createElement('b'))
+     trail.style.width=Math.min(160,Math.hypot(dx,dy))+'px'
+     trail.style.transform='rotate('+Math.atan2(dy,dx)+'rad)'
+   }
+   previousPoint={...point,time:Date.now()}
+ }
+ const anim=dot.animate([{opacity:1},{opacity:1,offset:.43},{opacity:0}],{duration:pet?740:380})
+ anim.oncancel=anim.onfinish=()=>dot.remove()
+}
+screen.addEventListener('pointerdown',e=>{
+ const btn=e.target.closest('button')
+ if(btn&&!btn.disabled){
+   touchPoint(e.clientX,e.clientY)
+   animate(btn.querySelector('.tile'),[{transform:'scale(.93)'},{transform:'scale(1.08,.96)'},{transform:'none'}],255)
+ }
+},{passive:true})
 function highlight(label,selector){
  activity.textContent=label
  const el=$(selector)
- if(!el||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return
- el.animate?.([{boxShadow:'0 0 0 2px #947ff0',backgroundColor:'#e8e1ff'},{boxShadow:'0 0 0 8px #947ff000'}],{duration:480,easing:'cubic-bezier(.23,1,.32,1)'})
+ if(!el||reduced()||!el.getClientRects().length)return
+ const rect=el.getBoundingClientRect()
+ touchPoint(rect.left+rect.width*.5,rect.top+rect.height*.5,true)
+ animate(el,[{transform:'scale(.94)'},{transform:'scale(1.04)'},{transform:'none'}],270)
 }
-if(!lab&&!desktop)for(const name of ['pointerdown','input','wheel','keydown'])root.addEventListener(name,()=>{
+function setDevice(name){
+ deviceName=name
+ $('#device').textContent=name;$('#device').title=name
+ for(const el of root.querySelectorAll('[data-name]')){
+   el.textContent=name;el.classList.toggle('long',name.length>13)
+ }
+ if(desktop)view.ownerDocument.title=name
+}
+function welcome(){
+ if(reduced())return
+ $('.boot')?.remove()
+ const boot=view.ownerDocument.createElement('div');boot.className='boot'
+ boot.innerHTML=icon('orbit')+'<strong data-name>'+esc(deviceName)+'</strong>'
+ screen.append(boot);drawIcons()
+ const anim=boot.animate([{opacity:1,transform:'scale(.97)'},{opacity:1,transform:'scale(1)',offset:.6},{opacity:0,transform:'translateY(-12px)'}],{duration:660})
+ anim.oncancel=anim.onfinish=()=>boot.remove()
+}
+if(!desktop&&!detached)for(const name of ['pointerdown','input','wheel','keydown'])root.addEventListener(name,()=>{
  if(phone.held&&Date.now()-interaction>900){interaction=Date.now();void api('touch').catch(()=>{})}
 },{passive:true})
 let lastRead,query='',archived=false,offset=0,lastParams,request=0
-function toast(msg){
+function toast(msg,ms=2600){
   $('#toast').textContent=msg;$('#toast').hidden=false
-  clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('#toast').hidden=true,2400)
+  clearTimeout(noticeTimer);noticeTimer=setTimeout(()=>$('#toast').hidden=true,ms)
 }
 function showReceipt(e) {
   $('#cost').textContent=e.bytes+' 字节 · 约 '+e.tokens+' Token'
@@ -54,6 +110,13 @@ function editPin(next){
  $('#pin span').textContent=pinned?'已固定':'固定'
 }
 function phoneUpdate(state){
+ if(state.phase==='drawing'&&!phone.held&&!desktop){
+   welcome()
+   animate(screen,[{transform:'translateY(28px) scale(.94)',opacity:.4},{transform:'none',opacity:1}],280,elastic)
+ }
+ if(state.phase==='putting'&&phone.phase!=='putting'){
+   animate(screen,[{transform:'none'},{transform:'translateY(18px) scale(.96)',opacity:.4}],190)
+ }
  phone=state
  $('#phase').textContent=phases[state.phase]
  $('#time').textContent=time(Date.now())
@@ -61,22 +124,24 @@ function phoneUpdate(state){
  $('#take span').textContent=watching?'关闭播放':state.phase==='rest'||state.phase==='putting'?'掏出手机':'放回手机'
  onState(state)
 }
-function scene(label,content){
+function scene(label,content,direction=1){
  $('#title').textContent=label
  view.innerHTML=content;view.scrollTop=0;drawIcons()
+ if(direction)animate(view,[{transform:'translateX('+direction*27+'px)',opacity:.25},{transform:'none',opacity:1}],220)
 }
 function openTab(tab,manual=true){
+ if($('.curtain')||!['home',...installed.map(i=>i.id)].includes(tab))return
  const key=++screenKey
  active=tab
+ activity.textContent=''
+ $('#up').hidden=tab==='home'
+ bind('#up',()=>openTab('home'))
  for(const item of root.querySelectorAll('nav button'))item.setAttribute('aria-current',String(item.dataset.tab===tab))
- if(manual&&!detached){
-   activity.textContent='正在查看 · '+apps[tab]
-   void api('preview-app',{app:tab}).catch(e=>toast(e.message))
- }
- $('#source').textContent=({home:lab?'本地沙盒':'本机手机',clock:lab?'模拟原生接口':'原生闹钟',notes:'本地 SQLite',browser:'B 站独立播放 · 按需看一眼',memory:lab?'隔离记忆样本':'只读记忆'})[tab]
- scene(apps[tab],'<div class="muted">正在打开…</div>')
- return ({home:homePage,clock:clockPage,notes:notePage,browser:browserPage,memory:memoryPage})[tab](key).catch(e=>{
-   if(key===screenKey)scene(apps[tab],'<p class="card">'+esc(e.message)+'</p>')
+ if(manual&&!detached)void api('preview-app',{app:tab}).catch(e=>toast(e.message))
+ $('#source').textContent=({home:lab?'隔离沙盒':'本机手机',clock:'原生闹钟',notes:'临时便签 · 不写入记忆',browser:'独立播放',memory:'原生记忆与交接',about:'设备名称'})[tab]??title(tab)
+ scene(title(tab),'<div class="skeleton" aria-label="加载中"></div>',0)
+ return (({home:homePage,clock:clockPage,notes:notePage,browser:browserPage,memory:memoryPage,about:aboutPage})[tab]??extensionPage)(key).catch(e=>{
+   if(key===screenKey)scene(title(tab),'<p class="card">'+esc(e.message)+'</p>')
  })
 }
 async function homePage(key){
@@ -84,19 +149,46 @@ async function homePage(key){
  if(key!==screenKey)return
  version=data.rev
  const day=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})
- scene('我的手机','<div class="hero"><div class="orbit"></div><p>'+day+'</p><h3>你好，主人</h3><p>今天想看点什么？</p></div>'+
- '<div class="appgrid">'+nav.slice(1).map(([id,ic],i)=>'<button data-open="'+id+'" style="--tone:'+['#e2836c','#8267d7','#448dc7','#469d8c'][i]+'">'+icon(ic)+'<strong>'+apps[id]+'</strong><small>'+['查看原生提醒','写下想法','网页与 B 站','只读翻阅'][i]+'</small></button>').join('')+'</div>'+
- '<h3 class="listTitle">最近便签</h3>'+(data.items.length?data.items.slice(0,2).map(noteRow).join(''):'<button class="entry" id="first"><strong>写下第一条便签</strong><small>可以用「高数」这样的短词来查找</small></button>'))
+ scene('我的桌面','<button class="sky" data-open="about"><span>'+day+'</span><strong data-name>'+esc(deviceName)+'</strong><small>关于本机 '+icon('chevron-right')+'</small><i class="planet"></i><i class="ring"></i><i class="star">✦</i></button>'+
+ '<div class="appgrid">'+installed.filter(a=>a.id!=='about').map(({id,icon:ic,name},i)=>'<button data-open="'+id+'"><span class="tile tone'+i%6+'">'+icon(ic)+'</span><strong>'+esc(name)+'</strong></button>').join('')+'</div>'+
+ '<div class="row"><h3 class="listTitle">最近便签</h3><button class="bare" id="first" aria-label="新建便签">'+icon('plus')+'</button></div>'+
+ (data.items.length?data.items.slice(0,2).map(noteRow).join(''):'<button class="entry blank" id="jot">'+icon('notebook-pen')+' 随手记一点…</button>'),-1)
+ setDevice(deviceName)
  for(const b of view.querySelectorAll('[data-open]'))bind('[data-open="'+b.dataset.open+'"]',()=>openTab(b.dataset.open))
  for(const n of data.items.slice(0,2))bind('#n'+n.id,async()=>{await openTab('notes');await editor(n)})
- bind('#first',async()=>{await openTab('notes');await editor()})
+ for(const id of ['#first','#jot'])bind(id,async()=>{await openTab('notes');await editor()})
+}
+async function aboutPage(){
+ scene('关于本机','<div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 · M4-A</small></div><form id="rename"><label>名称或型号<input name="name" maxlength="32" required value="'+esc(deviceName)+'"></label><button class="primary">'+icon('check')+' 保存名称</button></form>')
+ const form=$('#rename')
+ form.onsubmit=async e=>{
+   e.preventDefault()
+   const button=form.querySelector('button')
+   if(button.disabled)return
+   button.disabled=true
+   try{
+     const data=await tool('act',{op:'rename',name:form.elements.name.value})
+     setDevice(data.name);form.elements.name.value=data.name;toast('已更名')
+   }catch(e){toast(e.message)}finally{button.disabled=false}
+ }
+}
+async function extensionPage(key){
+ const app=active
+ const page=await api('app-page',{app})
+ if(key!==screenKey)return
+ scene(title(app),'<div class="card"><h3>'+esc(page.title)+'</h3><p class="reading">'+esc(page.text)+'</p></div>'+
+ page.actions.map((a,i)=>'<div class="row">'+(a.input?'<input id="q'+i+'" aria-label="'+esc(a.input)+'" placeholder="'+esc(a.input)+'" maxlength="180">':'')+'<button id="op'+i+'" class="primary">'+esc(a.label)+'</button></div>').join(''))
+ page.actions.forEach((a,i)=>bind('#op'+i,async()=>{
+   await tool('app-action',{app,op:a.op,args:a.input?{q:$('#q'+i).value}:{}})
+   if(key===screenKey)await extensionPage(key)
+ }))
 }
 async function clockPage(key,rows){
  const data=rows??await api('alarms')
  if(key!==screenKey)return
  scene('闹钟',(lab?'<div class="hero"><div class="orbit"></div><p>隔离演示 · 不触发真实提醒</p><h3>原生闹钟</h3><p>模拟原生设置，逐项核对落盘记录</p></div>'+
  '<form id="alarmForm"><div class="row"><input type="time" name="at" aria-label="闹钟时间" value="08:00" required><input name="note" aria-label="提醒内容" maxlength="64" value="复习高数" required></div><button class="primary">'+icon('plus')+' 模拟桌宠设置</button></form>'+
- '':'<div class="syncCard"><strong>'+icon('alarm-clock')+' 同步原生闹钟</strong><p>直接告诉桌宠要提醒的时间和内容，这里会同步显示。</p></div>')+
+ '':'')+
  '<div class="listTitle">'+(lab?'本地样本':'闹钟列表')+' · '+data.items.length+' 项</div>'+
  (data.items.map(n=>'<div class="card"><div class="row"><b class="bigtime">'+time(n.at)+'</b><span class="tag">'+(n.verified?'已核对落盘':'待核实')+'</span></div><p>'+esc(n.note)+'</p><small>'+date(n.at)+' · '+esc(n.id)+'</small></div>').join('')||'<p class="muted">还没有闹钟。可以请桌宠设置提醒。</p>'))
  if(lab)$('#alarmForm').onsubmit=async e=>{
@@ -117,7 +209,7 @@ async function notePage(key){
  const d=await api('notes',{q:query,archived,offset})
  if(key!==screenKey)return
  version=d.rev
- scene('便签','<form id="find"><div class="row"><input name="q" aria-label="搜索便签" placeholder="搜内容、分类、标签" value="'+esc(query)+'"><button>查找</button><button id="add" class="primary" type="button">'+icon('plus')+' 新建</button></div></form>'+
+ scene('轻量便签','<small class="boundary">随手记 · 不写入长期记忆</small><form id="find"><div class="row"><input name="q" aria-label="搜索便签" placeholder="搜内容、分类、标签" value="'+esc(query)+'"><button>查找</button><button id="add" class="primary" type="button">'+icon('plus')+' 新建</button></div></form>'+
  '<div class="tools"><button id="latest" class="'+(!archived?'active':'')+'">时间线</button><button id="archived" class="'+(archived?'active':'')+'">已归档</button><button id="organize">'+icon('archive')+'一键整理</button>'+(d.undo?'<button id="undo">撤销</button>':'')+'</div>'+
  (d.items.map(noteRow).join('')||'<p class="card muted">这里暂时没有便签。</p>')+
  '<div class="tools">'+(offset?'<button id="prev">上一页</button>':'')+(d.items.length===50?'<button id="next">下一页</button>':'')+'<button id="md">导出 Markdown</button><button id="jsonFile">JSON</button></div>')
@@ -172,20 +264,7 @@ async function editor(n){
    await openTab('notes')
  })
 }
-async function memoryPage(key){
- const data=await api('memory')
- if(key!==screenKey)return
- scene('原生记忆','<div class="syncCard"><strong>GitMem · 同步原生目录</strong><p>'+data.items.length+' 个文本条目 · 只读，点开查看</p></div>'+
- '<input id="filterMemory" aria-label="查找记忆" placeholder="按文件名或目录查找">'+
- '<div id="memoryText" class="reading" hidden></div><div id="memoryList">'+data.items.map((p,i)=>'<button class="entry" id="file'+i+'">'+icon('file-text')+' '+esc(p.split('/').pop())+'<small>'+esc(p.includes('/')?p.slice(0,p.lastIndexOf('/')):'工作区')+'</small></button>').join('')+'</div>')
- $('#filterMemory').oninput=e=>data.items.forEach((p,i)=>{$('#file'+i).hidden=!p.toLowerCase().includes(e.target.value.toLowerCase())})
- data.items.forEach((path,i)=>bind('#file'+i,async()=>{
-   const d=await api('memory',{path})
-   if(key!==screenKey)return
-   const text=$('#memoryText')
-   text.hidden=false;text.textContent=path+'\n\n'+d.content;view.scrollTop=0
- }))
-}
+const memoryPage=memoryView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,current:key=>key===screenKey})
 async function browserPage(){
  scene('浏览器','<form id="lookup"><div class="row"><select name="kind" aria-label="来源"><option value="bili">B 站视频</option><option value="search">百科 / 贴吧</option><option value="page">网页正文</option><option value="info">BV 号</option></select><button class="primary" id="go">'+icon('search')+' 搜索</button></div><input name="value" placeholder="输入关键词、网址或 BV 号" aria-label="搜索或网址" required value="'+esc(lastParams?.q??lastParams?.url??lastParams?.bvid??'')+'"></form>'+
  '<div class="tools"><button type="button" id="watch" class="primary">▶ 展开播放</button><small class="muted">粘贴 BV 号或视频链接</small></div><div id="playing" class="tools" hidden></div><div id="results"></div>')
@@ -208,7 +287,7 @@ async function browserPage(){
    void browse({kind,...(kind==='page'?{url:value}:kind==='info'?{bvid:value}:{q:value})})
  }
  if(lastRead)renderReading(lastRead)
- else $('#results').innerHTML='<div class="card"><h3>一起看视频</h3><p class="muted">输入关键词搜视频，点「播放」打开带声音的独立窗口。也可粘贴 BV 号直接展开。简介、分 P、字幕和热评单独阅读。</p></div>'
+ else $('#results').innerHTML=''
 }
 function parseVideo(value){
  if(/^BV[0-9A-Za-z]{10}$/.test(value))return {bvid:value,page:1}
@@ -270,8 +349,12 @@ function renderReading(data){
  items.forEach((n,i)=>bind('#r'+i,()=>browse(n.bvid?{kind:'info',bvid:n.bvid}:{kind:'subtitles',bvid,cid:n.cid})))
  view.scrollTop=0
 }
+ const data=await api('state')
+ installed=data.apps;setDevice(data.name)
+ const nav=[['home','house','首页'],...installed.filter(a=>['clock','notes','browser','memory'].includes(a.id)).map(a=>[a.id,a.icon,a.id==='browser'?'浏览':a.name])]
  $('nav').innerHTML=nav.map(([id,ic,name])=>'<button data-tab="'+id+'">'+icon(ic)+name+'</button>').join('')
  for(const [id] of nav)bind('[data-tab="'+id+'"]',()=>openTab(id))
+ bind('#device',()=>openTab('about'))
  bind('#help',()=>$('#guide').showModal())
  bind('#float',()=>window.open('/?detail=1&app='+active,'_blank','popup,noopener,width=410,height=760'))
  bind('#pin',async()=>{editPin(!pinned);await api('pin',{pin:pinned})})
@@ -281,14 +364,21 @@ function renderReading(data){
    else await tool('act',{op:'close'})
  })
  bind('#demo',()=>demoAlarm())
- bind('#write',async()=>{await api('demo-write');if(!pinned)await openTab('notes',false);toast('模拟原生记录动作，不复制记忆内容')})
+ bind('#write',async()=>{await api('demo-write');toast('已模拟原生记忆动作')})
  editPin(pinned);drawIcons()
- const data=await api('state');version=data.rev;watching=!!data.video;phoneUpdate(data.phone)
+ version=data.rev;watching=!!data.video;phoneUpdate(data.phone)
 if(desktop)editPin(data.phone.pinned)
+if(desktop){
+ animate(screen,[{transform:'translateY(24px) scale(.94)',opacity:.55},{transform:'none',opacity:1}],275,elastic)
+ welcome()
+}
+const isEditing=()=>!!$('#edit, #memoryDetail, .curtain')||!!$('#rename input:focus')
 async function follow(e){
- if(lab||!e||e.sequence<=latest||$('#edit'))return
+ if(!e||e.sequence<=latest||isEditing()||detached||pinned&&active!==e.app&&latest>0)return
  latest=e.sequence
  const action=e.action
+ if(action==='tab'&&e.app===active&&view.childElementCount)return
+ if(active==='home'&&e.app!=='home')highlight(title(e.app),'[data-open="'+e.app+'"]')
  if(e.app==='browser'){
    if(e.params){lastParams=e.params;lastRead=e.page??null}
    if(action==='play'&&e.bvid){lastParams={kind:'info',bvid:e.bvid};lastRead=null}
@@ -307,18 +397,25 @@ async function follow(e){
    return
  }
  if(e.app==='notes'&&e.query!=null){query=e.query;offset=0}
- if(active!==e.app||!['tab','open'].includes(action))await openTab(e.app,false)
+ if(!view.childElementCount||active!==e.app||!['tab','open'].includes(action))await openTab(e.app,false)
  if(e.sequence!==latest||active!==e.app)return
  const hint={home:'打开手机',clock:'同步原生闹钟',notes:action==='save'?'记下一条速记':'查看便签',memory:'查阅 GitMem · 原生记忆'}
  const row=e.id&&$('#n'+e.id)
  if(row)row.scrollIntoView({block:'nearest'})
- highlight((hint[e.app]||'查看手机')+(e.query?' · '+e.query:''),row?'#n'+e.id:'[data-tab="'+e.app+'"]')
+ const target=row?'#n'+e.id:e.app==='memory'?'.journal':e.app==='about'?'#device':$('[data-tab="'+e.app+'"]')?'[data-tab="'+e.app+'"]':'#title'
+ highlight(hint[e.app]||title(e.app),target)
 }
 listen(e=>{
+  if(e.type==='put')animate(screen,[{transform:'none'},{transform:'translateY(19px) scale(.95)',opacity:.55}],165)
+  if(e.type==='name')setDevice(e.name)
+  if(e.type==='apps'){
+    installed=e.apps
+    if(active==='home'||!installed.some(a=>a.id===active))void openTab('home',false)
+  }
   if(e.type==='phone')phoneUpdate(e.state)
   if(e.type==='video'){watching=e.open;renderPlayer();phoneUpdate(phone)}
   if(e.type==='receipt')showReceipt(e)
-  if(!lab&&e.type==='alarms'&&!$('#edit')){
+  if(!lab&&e.type==='alarms'&&!isEditing()&&active==='clock'){
     active='clock'
     for(const item of root.querySelectorAll('nav button'))item.setAttribute('aria-current',String(item.dataset.tab==='clock'))
     $('#source').textContent='原生闹钟'
@@ -327,7 +424,7 @@ listen(e=>{
   if(e.type==='display')void follow(e).catch(err=>toast(err.message))
   if(e.type==='phone'&&!$('#edit')&&!detached&&pinned!==e.state.pinned)editPin(e.state.pinned)
 })
-if(data.display&&!lab)await follow(data.display)
+if(data.display&&!detached)await follow(data.display)
 else await openTab(nav.some(n=>n[0]===tab)?tab:'home',false)
 return {state:()=>phone,refresh:()=>phoneUpdate(phone),openTab}
 }

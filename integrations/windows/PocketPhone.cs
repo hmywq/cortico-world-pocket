@@ -62,8 +62,8 @@ sealed class PocketPhone : Form {
                 }
             }
         }catch{}
-        bar.Dock=DockStyle.Top;bar.Height=40;bar.BackColor=Color.FromArgb(54,46,92);
-        grip.Text="  ✦  口袋手机";grip.ForeColor=Color.White;grip.Dock=DockStyle.Fill;
+        bar.Dock=DockStyle.Top;bar.Height=40;bar.BackColor=Color.FromArgb(39,35,63);
+        grip.AutoEllipsis=true;grip.UseMnemonic=false;grip.Text="  ✦  口袋手机";grip.ForeColor=Color.White;grip.Dock=DockStyle.Fill;
         grip.TextAlign=ContentAlignment.MiddleLeft;grip.Cursor=Cursors.SizeAll;
         grip.MouseDown+=(s,e)=>{if(e.Button==MouseButtons.Left){offset=e.Location;grip.Capture=moving=true;}};
         grip.MouseMove+=(s,e)=>{if(moving)Location=new Point(Left+e.X-offset.X,Top+e.Y-offset.Y);};
@@ -104,6 +104,11 @@ sealed class PocketPhone : Form {
     }
     void Fold(bool next){
         folded=next;
+        if(core!=null){
+            try{
+                core.MemoryUsageTargetLevel=next?CoreWebView2MemoryUsageTargetLevel.Low:CoreWebView2MemoryUsageTargetLevel.Normal;
+            }catch(NotImplementedException){} // Older runtimes still support folding.
+        }
         restore.Visible=next;bar.Visible=view.Visible=!next;
         Arrange(false);
         Report(new {type="touch"});
@@ -121,7 +126,7 @@ sealed class PocketPhone : Form {
                 if(data=="unfold"){if(folded)Fold(false);continue;}
                 if(data=="fold"){Fold(true);continue;}
                 if(data=="scale"){scale=(scale+1)%3;Arrange(true);continue;}
-                if(ready&&data.Length<2000000)core.PostWebMessageAsJson(data);
+                if(ready&&data.Length<7000000)core.PostWebMessageAsJson(data);
             }
         }catch{if(!closing)Close();}
     }
@@ -136,6 +141,11 @@ sealed class PocketPhone : Form {
             core.Settings.AreDevToolsEnabled=false;core.Settings.AreDefaultContextMenusEnabled=false;
             core.Settings.AreHostObjectsAllowed=false;core.Settings.IsPasswordAutosaveEnabled=false;
             core.Settings.IsGeneralAutofillEnabled=false;core.Settings.IsStatusBarEnabled=false;
+            core.DocumentTitleChanged+=(s,e)=>{
+                string name=core.DocumentTitle;
+                if(closing||String.IsNullOrWhiteSpace(name)||name.Length>32||name.Contains("://"))return;
+                Text=name;grip.Text="  ✦  "+name;
+            };
             core.NewWindowRequested+=(s,e)=>e.Handled=true;
             core.PermissionRequested+=(s,e)=>e.State=CoreWebView2PermissionState.Deny;
             const string page="https://phone.pocket.invalid/";
@@ -151,7 +161,7 @@ sealed class PocketPhone : Form {
             core.WebMessageReceived+=(s,e)=>{
                 if(closing||e.Source!=page)return;
                 var data=e.WebMessageAsJson;
-                if(data.Length>65536)return;
+                if(data.Length>7000000)return;
                 ready=true;
                 Console.WriteLine(data);Console.Out.Flush();
             };
@@ -165,7 +175,9 @@ sealed class PocketPhone : Form {
         Report(new {type="dismiss"});
         closing=true;
         if(!SystemInformation.HighContrast&&SystemInformation.IsMenuAnimationEnabled){
-            for(int step=3;step>=1;step--){Opacity=step*.23;await Task.Delay(28);}
+            if(ready&&core!=null)try{core.PostWebMessageAsJson("{\"type\":\"put\"}");}catch(InvalidOperationException){}
+            await Task.Delay(65);
+            for(int step=4;step>=1;step--){Opacity=step*.2;await Task.Delay(27);}
         }
         Hide();view.Dispose();
         if(environment!=null)await Task.WhenAny(drained.Task,Task.Delay(3600));

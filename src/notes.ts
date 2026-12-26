@@ -21,6 +21,7 @@ export class Notes {
   constructor(file:string) {
     this.db=new DatabaseSync(file)
     this.db.exec(`PRAGMA busy_timeout=2000;
+      CREATE TABLE IF NOT EXISTS handset(singleton INTEGER PRIMARY KEY CHECK(singleton=1), name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT,text TEXT NOT NULL,category TEXT NOT NULL,
         tags TEXT NOT NULL,pinned INTEGER NOT NULL,archived INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS history(id INTEGER,rev INTEGER,previous TEXT, PRIMARY KEY(id,rev));
@@ -33,6 +34,13 @@ export class Notes {
         UPDATE search SET body=new.text||' '||new.category||' '||new.tags WHERE rowid=new.id; END;
       CREATE TRIGGER IF NOT EXISTS note_delete AFTER DELETE ON notes BEGIN
         DELETE FROM search WHERE rowid=old.id; END;`)
+  }
+  get name(){return String(this.db.prepare('SELECT name FROM handset WHERE singleton=1').get()?.name??'口袋手机')}
+  rename(name:unknown){
+    const value=z.string().trim().min(1).max(32).regex(/^[^\p{Cc}\u202a-\u202e\u2066-\u2069]+$/u).safeParse(name)
+    if(!value.success)throw Error('名称需 1～32 个字符，请去掉控制符')
+    this.db.prepare('INSERT OR REPLACE INTO handset VALUES(1,?)').run(value.data)
+    return this.name
   }
   get rev(){return Number(this.db.prepare('SELECT coalesce(max(rev),0) n FROM receipts').get()!.n)}
   get canUndo(){return !!this.db.prepare('SELECT 1 FROM archive LIMIT 1').get()}
