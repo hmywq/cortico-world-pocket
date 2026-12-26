@@ -12,7 +12,8 @@ World ID 为 `pocket`。模型工具只有两个。主对话环境提示来自�
 | pocket_read | page / search | url 读取网页，q 查百科和贴吧 |
 | pocket_read | bili | q 搜索，page 指定结果页 |
 | pocket_read | info / comments / subtitles | bvid 或视频 url，分 P 字幕可指定 cid |
-| pocket_act | open / close | 只改变手机展示状态 |
+| pocket_act | open / close | 掏出手机、收起并关闭独立播放窗 |
+| pocket_act | play | bvid 为 BV 号，page 指定分 P，缺省 1。只在主人明确要求时开启 |
 | pocket_act | save | text、rev、requestId；带 id 为修改；可附 category、tags、pinned |
 
 ```json
@@ -21,6 +22,7 @@ World ID 为 `pocket`。模型工具只有两个。主对话环境提示来自�
 {"kind":"notes","q":"高数"}
 {"kind":"info","bvid":"BV1CAxaeHEeH"}
 {"kind":"subtitles","bvid":"BV1CAxaeHEeH","cid":26087195706}
+{"op":"play","bvid":"BV1B7411m7LV","page":1}
 {"op":"close"}
 ```
 
@@ -36,4 +38,4 @@ World ID 为 `pocket`。模型工具只有两个。主对话环境提示来自�
 
 ## 事件
 
-面板订阅 phone、receipt、display 和 alarms 事件。onRunPhase 监听 alarm_set、alarm_list、alarm_cancel、write_file、edit_file、append_file、原冲浪工具和 pet_move_to。只使用正在执行的工具名，不读取整段模型输出和工作区正文。遇到工具失败没有回执时不显示成功。便签助手只保存明确交给手机的内容。
+面板订阅 phone、receipt、display、video 和 alarms 事件。video 事件只提供开关状态。面板的 state 可读取本次播放器进程、播放位置、尺寸、音量和音频活动，video 方法接受 play、pause、mute、sound 和 zoom 控制。模型读 state 只获得播放窗开关。onRunPhase 监听 alarm_set、alarm_list、alarm_cancel、write_file、edit_file、append_file、原冲浪工具和 pet_move_to。只使用正在执行的工具名，不读取整段模型输出和工作区正文。遇到工具失败没有回执时不显示成功。便签助手只保存明确交给手机的内容。

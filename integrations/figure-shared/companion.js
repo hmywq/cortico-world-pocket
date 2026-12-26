@@ -1,3 +1,4 @@
+import { geminiKit, followSignal } from './gemini.js'
 import { animatePose, createPhone, mountProp, poseKit, profileFor, mobile } from './pocket-prop.js'
 
 // API 2 adapter, never modifies the user's original figure. The same bridge is exercised on the stage.
@@ -7,10 +8,11 @@ export async function attachXingli(base,opts,makeFigure,external) {
 export async function attachBody(id,base,opts,makeFigure,external) {
   const {host,kit}=opts
   const profile=profileFor(id)
-  const prop=mountProp(host.root,profile)
+  const prop=profile.kind==='frames'?null:mountProp(host.root,profile)
   let lastStatus=null, lastMode='',stageState,body,held=false, priorStill=false
   const own=!external && createPhone(s=>{stageState=s;drawProp()})
   const current=()=>external?external():stageState??own.state()
+  const signal=own && opts.asset && base.pathname?.endsWith('-pocket/') ? followSignal(opts.asset,own) : null
   const pose=animatePose(current,()=>performance.now())
   if(profile.kind==='rig'){
     const figure=await makeFigure(base,{...opts,kit:poseKit(kit,pose)})
@@ -22,9 +24,9 @@ export async function attachBody(id,base,opts,makeFigure,external) {
     body=kit.createBody(host,{figure})
   }else{
     // Delegate with the original receiver. API 2 allows immutable bodies and optional methods.
-    const source=await makeFigure(base,opts)
+    const source=await makeFigure(base,profile.kind==='frames'?{...opts,kit:geminiKit(kit,base,current)}:opts)
     body={get z(){return source.z},words:source.words}
-    for(const name of ['layout','step','do','set','resize','walk','move','stopWalk','pointer','drop','place','shift','cue','talk','setScheme','dispose']){
+    for(const name of ['toStage','travelTarget','layout','step','do','set','resize','walk','move','stopWalk','pointer','drop','place','shift','cue','talk','setScheme','dispose']){
       if(typeof source[name]==='function')body[name]=source[name].bind(source)
     }
   }
@@ -34,6 +36,7 @@ export async function attachBody(id,base,opts,makeFigure,external) {
     const s=current(), l=body.layout()
     const active=s.held && l && !mobile(l.mode??'idle') && !l.pressing
     if(active!==held) {held=active;set({still:held||priorStill})}
+    if(!prop)return
     if(!active){prop.update({...s,held:false},0,0);return}
     if(profile.kind==='bubble'){
       const {W,H}=host.bounds()
@@ -46,7 +49,7 @@ export async function attachBody(id,base,opts,makeFigure,external) {
   }
   function interrupt(){
     if(own)own.reset()
-    prop.update({held:false,phase:'rest'},0,0)
+    prop?.update({held:false,phase:'rest'},0,0)
     if(held)set({still:priorStill})
     held=false
   }
@@ -56,7 +59,7 @@ export async function attachBody(id,base,opts,makeFigure,external) {
     if(own && 'status' in s && lastStatus!==s.status){
       lastStatus=s.status
       const app=({alarm:'clock',write:'notes',browse:'browser',search:'browser',read:'browser'})[s.status]
-      if(app)own.open(app)
+      if(app&&!own.state().owned)own.open(app)
     }
   }
   for(const key of ['walk','move','drop','shift','place','pointer','do']){
@@ -64,7 +67,7 @@ export async function attachBody(id,base,opts,makeFigure,external) {
     if(!call)continue
     body[key]=(...args)=>{
       const first=args[0]
-      if(own&&key==='do'&&first==='pocket'){own.open('home');return true}
+      if(own&&key==='do'&&first==='pocket'){if(!own.state().owned)own.open('home');return true}
       if(own&&key==='do'&&first==='pocketoff'){own.close();return true}
       if(key==='pointer'?first==='down':key!=='do'||['walk','run','sleep','jump','dance','hop'].includes(first))interrupt()
       return call(...args)
@@ -72,6 +75,8 @@ export async function attachBody(id,base,opts,makeFigure,external) {
   }
   if(own&&Array.isArray(body.words))body.words=[...body.words,'pocket','pocketoff']
   body.step=(dt,draw)=>{
+    if(draw===false&&held)interrupt()
+    if(draw!==false)signal?.step()
     step(dt,draw)
     if(own){
       const l=body.layout()
@@ -81,7 +86,7 @@ export async function attachBody(id,base,opts,makeFigure,external) {
     if(draw && (held||current().held))drawProp()
   }
   body.syncPocket=drawProp
-  body.dispose=()=>{if(own)own.dispose();prop.dispose();dispose()}
+  body.dispose=()=>{signal?.dispose();if(own)own.dispose();prop?.dispose();dispose()}
   return body
 }
 
