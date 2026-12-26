@@ -1,3 +1,4 @@
+import {randomUUID} from 'node:crypto'
 import {readFile} from 'node:fs/promises'
 import {join} from 'node:path'
 import {z} from 'zod'
@@ -7,16 +8,80 @@ export type Alarm=z.infer<typeof alarm>
 export const alarmPath='/api/webui/providers/world:coopanion/panels/alarms/list'
 export const memoryPath='/api/webui/providers/memory:cormini/panels/workspace/'
 export function safeMemoryPath(path:string){
-  return /\.(md|txt)$/i.test(path) && path.split('/').every(part=>!!part&&!/^[. ]|[:\\\x00-\x1f]|[ .]$/.test(part))
+  return path.length<=500 && !/[\u202a-\u202e\u2066-\u2069]/.test(path) && /\.(md|txt)$/i.test(path) && path.split('/').every(part=>!!part&&!/^[. ]|[:\\\x00-\x1f]|[ .]$/.test(part))
     && !/(?:password|凭据|密码|cookie|secret|token|私钥)/i.test(path)
 }
+const types=[
+  {match:/^(?:constitution|soul|identity|rules|人格|人设|准则)\.(?:md|txt)$/i,category:'核心人格准则',impact:'这份准则决定说话风格与行为边界，改动可能影响人设稳定。'},
+  {match:/^(?:partner|user|owner|profile|主人(?:档案|资料)?)(?:[./_-]|$)/i,category:'主人档案',impact:'称呼、偏好和重要约定可能随之改变，影响以后对主人的理解。'},
+  {match:/^handoffs?\//i,category:'交接文档',impact:'下次对话可能漏掉未完成的事，影响前后文衔接。'},
+  {match:/^logs?\//i,category:'日常日志',impact:'回顾这一天时，事件顺序与细节可能发生偏差。'},
+  {match:/.*/,category:'长期记忆',impact:'之后检索这件事时，原来的细节和约定可能找不到。'}
+]
+export function memoryInfo(path:string){
+  const {category,impact}=types.find(t=>t.match.test(path))!
+  const name=path.split('/').at(-1)!.replace(/\.[^.]+$/,'')
+  return {path,category,impact,title:/^[a-z_-]+$/i.test(name)?category:name.replaceAll('_',' ')}
+}
+export function summary(text:string){
+  const lines=text.slice(0,4000).replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\s*/,'')
+    .replace(/^#{1,6}\s+.*$/gm,'').replace(/^\s*[>+\-\d.]+\s+/gm,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/[*_\x60]/g,'')
+    .split(/\r?\n/).map(l=>l.trim()).filter(Boolean)
+  return Array.from(lines.find(l=>/\p{Script=Han}/u.test(l))??lines[0]??'空白文档').slice(0,64).join('')
+}
+const pathRule=z.string().max(500).refine(safeMemoryPath)
+const base={path:pathRule,baseRevision:z.string().regex(/^[\da-f]{64}$/)}
+const change=z.discriminatedUnion('op',[
+  z.strictObject({...base,op:z.literal('write'),content:z.string().refine(t=>!t.includes('\0')&&Buffer.byteLength(t)<=1024*1024)}),
+  z.strictObject({...base,op:z.literal('remove')})
+])
+const confirmation=z.strictObject({token:z.uuid(),confirm:z.literal(true)})
 export class Native {
-  constructor(private origin:string,private botDir:string,private request:(url:string,opts:RequestInit)=>Promise<Response>=fetch){
+  private pending?:{token:string,draft:z.infer<typeof change>,until:number,timer:NodeJS.Timeout}
+  prepare(arg:unknown){
+    const parsed=change.safeParse(arg)
+    if(!parsed.success)throw Error('请重新打开原生文本，检查版本和文件大小（上限 1 MiB）')
+    this.cancel()
+    const token=randomUUID(),draft=parsed.data
+    this.pending={token,draft,until:Date.now()+90000,timer:setTimeout(()=>this.cancel(token),90000).unref()}
+    return {token,...memoryInfo(draft.path),op:draft.op,
+      reason:draft.op==='remove'?'将从原生工作区移除整份文档。':draft.content.trim()?'将用当前编辑稿替换原文。':'将清空整份文档的内容。'}
+  }
+  cancel(token?:string){
+    if(this.pending&&(token===undefined||token===this.pending.token)){
+      clearTimeout(this.pending.timer)
+      this.pending=undefined
+    }
+  }
+  async confirm(arg:unknown,signal:AbortSignal){
+    const check=confirmation.safeParse(arg),pending=this.pending
+    if(!check.success||!pending||pending.token!==check.data.token||Date.now()>=pending.until)throw Error('确认已失效，请重新核对')
+    this.cancel()
+    const d=pending.draft
+    const args=d.op==='write'?[d.path,d.content,d.baseRevision]:[d.path,d.baseRevision]
+    const result=await this.rpc(memoryPath+d.op,args,signal)
+    if(result?.ok===false&&result.conflict===true)return {ok:false,conflict:true}
+    const out=z.object({ok:z.literal(true),result:z.string(),revision:z.string()}).parse(result)
+    return {ok:true,revision:out.revision,committed:/\([a-f0-9]{6,64}\)/i.test(out.result)}
+  }
+  async excerpts(arg:unknown,signal:AbortSignal){
+    const {paths,q}=z.strictObject({paths:z.array(pathRule).min(1).max(6),q:z.string().max(100).default('')}).parse(arg)
+    const query=q.trim().toLowerCase()
+    return Promise.all(paths.map(async path=>{
+      try{
+        const doc=await this.memory(path,signal)
+        const content='content' in doc?doc.content:''
+        const i=query?content.toLowerCase().indexOf(query):-1
+        return {path,summary:summary(i<0?content:content.slice(Math.max(0,i-16),i+48)),matches:i>=0}
+      }catch{return {path,summary:'暂时无法读取',matches:false}}
+    }))
+  }
+  constructor(private origin:string,private botDir:string,private request:(url:string,opts:RequestInit)=>Promise<Response>=(url,opts)=>fetch(url,opts)){
     if(origin&&!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(origin))throw Error('只允许本机控制台')
   }
   private async rpc(path:string,args?:string[],parent?:AbortSignal) {
-    if(!this.origin)throw Error('未连接原生只读面板')
-    const limit=AbortSignal.timeout(3000)
+    if(!this.origin)throw Error('未连接原生面板')
+    const limit=AbortSignal.timeout(/\/(write|remove)$/.test(path)?15000:3000)
     const response=await this.request(this.origin+path,{
       method:args?'POST':'GET',redirect:'error',signal:parent?AbortSignal.any([parent,limit]):limit,
       headers:args?{'content-type':'application/json',origin:this.origin}:undefined,
@@ -24,6 +89,13 @@ export class Native {
     })
     if(!response.ok)throw Error('原生面板暂不可用，状态 '+response.status)
     return await response.json()
+  }
+  async petActive(signal:AbortSignal){
+    if(!this.origin)return true // Offline figure lab, no console to consult.
+    try{
+      const data=await this.rpc('/api/worlds',undefined,AbortSignal.any([signal,AbortSignal.timeout(900)]))
+      return Array.isArray(data?.worlds)&&data.worlds.some((w:{id:string,status:string})=>w.id==='desktop-pet'&&w.status==='active')
+    }catch{return false}
   }
   async alarms(signal?:AbortSignal) {
     const view=z.object({timezone:z.string(),alarms:z.array(alarm)}).parse(await this.rpc(alarmPath,undefined,signal))
@@ -35,7 +107,7 @@ export class Native {
     }))}
   }
   async memory(path?:string,signal?:AbortSignal){
-    if(path){
+    if(path!==undefined){
       if(!safeMemoryPath(path))throw Error('仅允许查看公开的工作区文本')
       const data=z.object({path:z.string(),content:z.string(),revision:z.string()}).parse(await this.rpc(memoryPath+'read',[path],signal))
       if(data.path!==path)throw Error('返回路径不符')
@@ -52,6 +124,6 @@ export class Native {
       }
     }
     walk(tree.nodes)
-    return {items}
+    return {items,rows:items.map(memoryInfo)}
   }
 }

@@ -1,0 +1,85 @@
+import {z} from 'zod'
+
+// All app identifiers live here, never in the model's tool schema.
+const installed=[
+  {id:'clock',name:'闹钟',icon:'alarm-clock',actions:{alarms:'offset?；设置与取消用原生闹钟'}},
+  {id:'notes',name:'便签',icon:'notebook-pen',actions:{notes:'q?/id?/offset?/archived?',save:'text rev requestId(重试不变) id? category? tags? pinned?'}},
+  {id:'browser',name:'浏览器',icon:'globe-2',actions:{bili:'q page?',search:'q',page:'url offset?',info:'bvid',comments:'bvid',subtitles:'bvid cid?',play:'bvid page?',watch:'看当前帧'}},
+  {id:'memory',name:'记忆',icon:'library',actions:{}},
+  {id:'about',name:'关于本机',icon:'smartphone',actions:{rename:'name'}}
+] as const
+const key=z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/)
+const label=z.string().trim().min(1).max(16)
+const app=z.strictObject({
+  id:key,name:label,icon:z.enum(['message-circle','image','gamepad-2','compass','smile','sparkles','smartphone']),
+  actions:z.array(z.strictObject({op:key,label,input:label.optional()})).max(6)
+})
+const screen=z.strictObject({title:label,text:z.string().max(500)})
+export type PhoneApp=z.input<typeof app>&{
+  render:(signal:AbortSignal)=>Promise<z.input<typeof screen>>|z.input<typeof screen>
+  run:(op:string,args:{q?:string},signal:AbortSignal)=>void|Promise<void>
+}
+export const slots={browser:'edge',watch:'co-watch',messages:'qq',stickers:'stickers',duo:'duo-game'} as const
+const reserved=new Set(['home','video','state','open','close','__proto__','constructor','prototype'])
+const blocked=(id:string)=>reserved.has(id)||Object.hasOwn(Object.prototype,id)
+const base=new Map<string,typeof installed[number]>(installed.map(a=>[a.id,a]))
+const owners=new Map(installed.flatMap(a=>Object.keys(a.actions).map(op=>[op,a.id] as const)))
+export class PhoneApps {
+  private readonly extra=new Map<string,PhoneApp>()
+  private readonly hooks=new Map<string,string>()
+  constructor(private notify:(id?:string,action?:string)=>void){this.reset()}
+  reset(){
+    this.extra.clear();this.hooks.clear()
+    for(const tool of ['alarm_set','alarm_cancel','alarm_list'])this.link(tool,'clock')
+    for(const tool of ['write_file','edit_file','append_file','read_file','list_files','glob_files','grep_files','move_file','delete_file'])
+      this.link(tool,'memory')
+  }
+  list(){return [...installed,...this.extra.values()].map(({id,name,icon})=>({id,name,icon}))}
+  has(id:string){return id==='home'||base.has(id)||this.extra.has(id)}
+  owner(op:string){return owners.get(op)}
+  mapped(tool:string){return this.hooks.get(tool)}
+  link(tool:string,id:string){
+    if(!/^[\w.:-]{1,100}$/.test(tool)||tool==='pocket_use'||!this.has(id)||this.hooks.has(tool))throw Error('请检查工具名和应用')
+    this.hooks.set(tool,id)
+    return ()=>{if(this.hooks.get(tool)===id)this.hooks.delete(tool)}
+  }
+  present(id:string,action='open'){
+    if(!this.has(id))return false
+    queueMicrotask(()=>{if(this.has(id))this.notify(id,action)})
+    return true
+  }
+  register(input:PhoneApp){
+    const {run,render,...meta}=input
+    const desc=app.parse(meta)
+    const {id,actions}=desc
+    if(blocked(id)||this.has(id)||typeof run!=='function'||typeof render!=='function'||
+      actions.some(a=>blocked(a.op))||new Set(actions.map(a=>a.op)).size!==actions.length)throw Error('重复或非法应用声明')
+    const entry={...desc,run,render}
+    this.extra.set(id,entry)
+    this.notify()
+    return ()=>{
+      if(this.extra.get(id)!==entry)return
+      this.extra.delete(id)
+      for(const [tool,target] of this.hooks)if(target===id)this.hooks.delete(tool)
+      this.notify()
+    }
+  }
+  builtin(id:string){return base.get(id)}
+  async page(id:string,signal:AbortSignal,op?:string,args:unknown={}){
+    const extension=this.extra.get(id)
+    if(!extension)throw Error('应用未安装')
+    signal.throwIfAborted()
+    if(op){
+      const action=extension.actions.find(a=>a.op===op)
+      if(!action)throw Error('应用未开放此操作')
+      const parsed=(action.input?z.strictObject({q:z.string().trim().min(1).max(180)}):z.strictObject({})).safeParse(args)
+      if(!parsed.success)throw Error(action.input?'请提供 q':'此操作无需参数')
+      await extension.run(op,parsed.data,signal)
+    }
+    signal.throwIfAborted()
+    const page=screen.parse(await extension.render(signal))
+    signal.throwIfAborted()
+    if(this.extra.get(id)!==extension)throw Error('应用已卸载')
+    return {...page,actions:extension.actions}
+  }
+}

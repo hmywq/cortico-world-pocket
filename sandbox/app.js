@@ -20,6 +20,14 @@ async function api(method,arg={}){
  if(!response.ok)throw Error(data.error||'请求失败')
  return data
 }
+$('#verifyWindow').onclick=async()=>{
+  try{
+    const {standalone,desktop:d,phone}=await api('state')
+    const info=d?'手机 '+d.pid+' · WebView2 '+d.browser+' · '+(d.folded?'贴边':d.ready?'已就绪':'启动中')
+      :phone.phase==='rest'?'已收起 · 无小窗进程':'未打开独立小窗'
+    $('#runtime').textContent=(standalone?'独立模式':'桌宠联动')+' · '+info
+  }catch{$('#runtime').textContent='无法核对小窗'}
+}
 let stage
 async function init(){
   const tab=new URLSearchParams(location.search).get('app')

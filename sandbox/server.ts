@@ -5,12 +5,15 @@ import assert from 'node:assert/strict'
 import {extname,join,resolve} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {fileURLToPath} from 'node:url'
+import {workspace} from './workspace.ts'
 import {PocketWorld} from '../src/index.ts'
 import {alarmPath,memoryPath,type Alarm} from '../src/native.ts'
 import type {WorldHost} from 'cortico/core/types.ts'
 
 const root=fileURLToPath(new URL('../',import.meta.url))
-const local=join(root,'.sandbox',process.argv.includes('--smoke')?'smoke-'+randomUUID():'lab')
+const source=process.env.POCKET_CORMINI
+const isolated=process.argv.includes('--smoke')||!!source||process.argv.includes('--desktop')
+const local=join(root,'.sandbox',isolated?'lab-'+randomUUID():'lab')
 const base=resolve(process.env.POCKET_FIGURE??'.sandbox/xingli-pocket')
 const kit=resolve(process.env.POCKET_KIT??'.sandbox/kit')
 const smoke=process.argv.includes('--smoke')
@@ -19,10 +22,7 @@ let origin=''
 const cookie=randomUUID()
 const file=join(local,'alarms.json')
 await mkdir(local,{recursive:true})
-const journal:Record<string,string>={
-  '陪伴手记.md':'星期六，晴。\n\n主人复习高等数学，我在窗边把积分公式记进了口袋手机。\n\n这是独立沙盒的示例，和正式记忆完全隔离。',
-  '计划/本周.md':'周一整理错题，周六重温定积分。\n\n只读示例，不会写入桌宠。'
-}
+const invoke=await workspace(local,source)
 let alarmState:{next:number,alarms:Alarm[]}
 try {alarmState=JSON.parse(await readFile(file,'utf8'))}
 catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;alarmState={next:1,alarms:[]}}
@@ -37,7 +37,7 @@ function json(res:ServerResponse,data:unknown,status=200){
 async function readArgs(req:IncomingMessage) {
   let body=''
   req.setEncoding('utf8')
-  for await(const part of req){body+=part;if(body.length>32768)throw Error('内容太长')}
+  for await(const part of req){body+=part;if(body.length>7000000)throw Error('内容太长')}
   const value=JSON.parse(body||'{}')
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('请求无效')
   return value as Record<string,unknown>
@@ -47,10 +47,10 @@ const mock=createServer(async(req,res)=>{
   try{
     if(req.headers.host!==new URL(mockUrl).host)return json(res,{},403)
     if(req.method==='GET'&&req.url===alarmPath)return json(res,{timezone:'Asia/Shanghai',alarms:alarmState.alarms.slice().sort((a,b)=>a.at-b.at)})
-    if(req.method==='POST'&&req.url===memoryPath+'tree')return json(res,{nodes:Object.keys(journal).map(path=>({type:'file',path}))})
-    if(req.method==='POST'&&req.url===memoryPath+'read'){
-      const path=String(((await readArgs(req)).args as string[])[0])
-      if(Object.hasOwn(journal,path))return json(res,{path,content:journal[path],revision:'demo-1'})
+    if(req.method==='GET'&&req.url==='/api/worlds')return json(res,{worlds:[{id:'desktop-pet',status:'inactive'}]})
+    if(req.method==='POST'&&req.url?.startsWith(memoryPath)&&req.headers.origin===mockUrl){
+      const method=req.url.slice(memoryPath.length)
+      if(['tree','read','write','remove'].includes(method))return json(res,await invoke(method,(await readArgs(req)).args as unknown[]))
     }
     json(res,{},404)
   }catch{json(res,{},400)}
@@ -58,7 +58,10 @@ const mock=createServer(async(req,res)=>{
 mock.listen(0,'127.0.0.1');await once(mock,'listening')
 const mockUrl='http://127.0.0.1:'+(mock.address() as {port:number}).port
 const world=new PocketWorld({dataDir:local,botDir:local,cfg:{enabled:true,consoleUrl:mockUrl}})
-await world.start({} as WorldHost)
+const host={} as WorldHost
+if(!smoke&&process.argv.includes('--desktop'))Object.assign(host,{modelFacts:{accepts:()=>false}})
+await world.start(host)
+console.log('记忆样本 · '+(source?'原生 GitMem':'模拟接口')+' · 原生桌宠 inactive')
 const clients=new Set<ServerResponse>()
 const unsubscribe=world.subscribe(e=>{
   for(const res of clients)if(!res.writableEnded && !res.destroyed)res.write('data: '+JSON.stringify(e)+'\n\n')
@@ -83,7 +86,7 @@ const fixed:Record<string,string>={
   '/':'sandbox/index.html','/app.js':'sandbox/app.js','/lab.css':'sandbox/lab.css','/stage.js':'sandbox/stage.js',
   '/shape.js':'sandbox/shape.js','/pocket-prop.js':'integrations/figure-shared/pocket-prop.js',
   '/companion.js':'integrations/figure-shared/companion.js','/gemini.js':'integrations/figure-shared/gemini.js','/icons.js':'node_modules/lucide/dist/umd/lucide.min.js',
-  '/panel.js':'dist/panel.js','/style.svg':'sandbox/style.svg','/phone.js':'web/phone.js',
+  '/memory.js':'web/memory.js','/phone.css':'web/phone.css','/panel.js':'dist/panel.js','/style.svg':'sandbox/style.svg','/phone.js':'web/phone.js',
   '/panel-test.js':'sandbox/panel-test.js','/panel-test':'sandbox/panel-test.html',
   '/figure-test':'sandbox/figure-test.html','/figure-test.js':'sandbox/figure-test.js',
   '/integrations/figure-shared/pocket-prop.js':'integrations/figure-shared/pocket-prop.js'
@@ -158,6 +161,7 @@ async function stop(){
   await world.stop()
   lab.closeAllConnections();mock.closeAllConnections()
   await Promise.all(done)
+  if(isolated)await rm(local,{recursive:true,maxRetries:3})
   console.log('沙盒已退出，手机与两个监听均已关闭')
 }
 process.once('SIGINT',stop);process.once('SIGTERM',stop)
@@ -184,13 +188,42 @@ if(smoke){
     }
     assert.equal((await call('state')).rev,0)
     assert.equal((await call('demo-alarm')).data.items[0].verified,true)
-    assert.equal((await call('memory')).items.length,2)
+    const rows=(await call('memory')).rows
+    assert.equal(rows.length,6)
+    assert.equal((await call('state')).standalone,true)
+    const path='handoffs/星图计划.md'
+    const before=await call('memory',{path})
+    const content='中文交接更新'
+    const draft={op:'write',path,baseRevision:before.revision,content}
+    const plan=await call('memory-prepare',draft)
+    assert.equal((await call('memory',{path})).content,before.content)
+    const confirm=async(token:string)=>call('memory-confirm',{token,confirm:true})
+    const write=await confirm(plan.token)
+    assert.equal(write.ok,true);assert.equal(write.committed,!!source)
+    assert.equal((await call('memory',{path})).content,content)
+    for(const op of ['write','remove']){
+      const stale=await call('memory-prepare',op==='write'?draft:{op,path,baseRevision:before.revision})
+      assert.equal((await confirm(stale.token)).conflict,true)
+    }
+    const removal=await call('memory-prepare',{op:'remove',path,baseRevision:write.revision})
+    assert.equal((await call('memory',{path})).content,content)
+    const deleted=await confirm(removal.token)
+    assert.equal(deleted.ok,true);assert.equal(deleted.committed,!!source)
+    assert.ok(!(await call('memory')).items.includes(path))
+    if(source){
+      const {commits}=await invoke('history',[path]) as {commits:{fullHash:string}[]}
+      assert.equal(commits.length,3)
+      const at=async(i:number)=>(await invoke('at',[commits[i].fullHash,path]) as {content:string}).content
+      assert.equal(await at(1),content);assert.equal(await at(2),before.content)
+      console.log('原生 GitMem · 3 个版本，历史原稿、编辑稿逐字读回通过')
+    }
+    console.log('读、预览不落盘、确认写入、过期版本写/删双拒绝、确认移除通过')
     assert.equal((await call('act',{op:'save',text:'高数',rev:0,requestId:'check'})).failed,false)
     assert.equal((await call('notes',{q:'高数'})).items.length,1)
     assert.equal((await fetch(origin+'/api/state',{method:'POST'})).status,403)
     console.log('页面、推送、状态、闹钟、记忆、保存与检索 200，未授权请求 403')
   }finally{
     await stop()
-    await rm(local,{recursive:true})
+
   }
 }

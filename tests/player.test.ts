@@ -20,7 +20,7 @@ test('普通播放不取画面，watch 单次送帧，模型文字回执不含�
    await w.execute('read',{kind:'state'})
    expect((await w.execute('read',{kind:'watch',url:'https://example.org'})).failed).toBe(true)
    expect(frame).not.toHaveBeenCalled()
-   const got=await w.tools()[0].handler({kind:'watch'},{role:'test'} as never)
+   const got=await w.tools()[0].handler({op:'watch'},{role:'test'} as never)
    expect(got).not.toHaveProperty('blobs')
    expect(JSON.parse((got as {text:string}).text)).toMatchObject({description:'紫色星星',captions:'途经天琴座',currentTime:48.26})
    expect(frame).toHaveBeenCalledOnce()

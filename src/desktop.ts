@@ -23,7 +23,7 @@ const bounds=z.object({x:z.number().int(),y:z.number().int(),w:z.number().int(),
   folded:z.boolean(),scale:z.number().int(),browser:z.number().int()})
 export type Bounds=z.infer<typeof bounds>
 type Args=Record<string,unknown>
-const rpc=z.object({id:z.number().int(),method:z.enum(['state','notes','history','preview','organize','export','memory','read','act','pin','preview-app','alarms','video','touch']),arg:z.record(z.string(),z.unknown())})
+const rpc=z.object({id:z.number().int(),method:z.enum(['state','notes','history','preview','organize','export','memory','memory-excerpts','memory-prepare','memory-cancel','memory-confirm','app-page','app-action','read','act','pin','preview-app','alarms','video','touch']),arg:z.record(z.string(),z.unknown())})
 
 export class Desktop {
   private child?:ChildProcessWithoutNullStreams
@@ -52,7 +52,7 @@ export class Desktop {
     child.stderr.resume()
     child.once('error',()=>{this.wanted=false})
     createInterface({input:child.stdout}).on('line',line=>{
-      if(child!==this.child||this.exiting||line.length>65536)return
+      if(child!==this.child||this.exiting||line.length>7000000)return
       let event
       try{event=JSON.parse(line)}catch{return}
       if(event?.type==='bounds'){
@@ -69,7 +69,7 @@ export class Desktop {
         if(method!=='state')this.activity()
         this.invoke(method,arg).then(value=>{
           if(child===this.child)this.send({id,value})
-        },()=>{if(child===this.child)this.send({id,error:'操作未完成，请检查当前状态'})})
+        },()=>{if(child===this.child)this.send({id,error:method==='memory-confirm'?'未核实写入结果，请重读文件后核对':'操作未完成，请检查内容与状态'})})
       }
     })
     child.once('close',()=>{
