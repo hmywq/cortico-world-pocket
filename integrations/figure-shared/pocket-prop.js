@@ -1,6 +1,6 @@
 // Both the sandbox and the optional API 2 companion consume this event-driven clock.
 const profiles = new Map([
-  ['xingli', { kind:'rig', hand:[147,169], shoulder:[107,164.4], neck:[128,158.8] }],
+  ['xingli', { kind:'rig', hand:[163,194], shoulder:[107,164.4], neck:[128,158.8] }],
   ...['coo','kitten','whale','gemini-pet'].map(id => [id, { kind:'bubble', pending:true }])
 ])
 export const profileFor = id => profiles.get(id) ?? { kind:'bubble' }
@@ -61,11 +61,12 @@ export function createPhone(onChange) {
 // Prop uses the same 256-unit space as the figure. The label never contains private notes.
 export function mountProp(root, profile) {
   const el = root.ownerDocument.createElement('div')
+  el.hidden=true
   el.setAttribute('aria-hidden','true')
   const isRig = profile.kind==='rig'
   el.style.cssText = 'position:absolute;pointer-events:none;transform-origin:50% 85%;z-index:4;transition:opacity .16s, transform .2s cubic-bezier(.23,1,.32,1);opacity:0;'
   if (isRig) {
-    el.style.cssText+='width:31px;height:52px;border-radius:7px;box-sizing:border-box;background:linear-gradient(135deg,#fff,#bfacff 48%,#a6e7ff);padding:2px;box-shadow:0 0 0 1px #454268,0 3px 7px #3b216d52;'
+    el.style.cssText+='width:29px;height:48px;border-radius:7px;box-sizing:border-box;background:linear-gradient(135deg,#fff,#bfacff 48%,#a6e7ff);padding:2px;box-shadow:0 0 0 1px #454268,0 3px 7px #3b216d52;'
     el.innerHTML='<div style="height:100%;border-radius:5px;background:linear-gradient(155deg,#373076,#8e79ea 65%,#5ecddc);color:white;display:grid;justify-items:center;align-content:center;gap:2px;font:600 6px system-ui"><span style="background:#202041;width:9px;height:2px;position:absolute;top:4px;border-radius:3px"></span><b style="font-size:15px"></b><small style="font-size:6px"></small><span style="border-bottom:1px solid white;width:9px;position:absolute;bottom:4px"></span></div><i style="display:block;position:absolute;background:#ffe9e3;border:1px solid #665273;border-radius:9px;width:8px;height:6px;bottom:6px;left:-4px"></i>'
   } else {
     el.style.cssText+='white-space:nowrap;background:#fff;color:#3b3566;border:1px solid #cec7ef;border-radius:17px;padding:7px 12px;font:600 14px system-ui;box-shadow:0 3px 10px #66568822'
@@ -75,16 +76,21 @@ export function mountProp(root, profile) {
   let last=''
   return {
     update(s, x, y, size=1, facing=1) {
+      const entering=el.hidden
       const visible=s.held && s.phase!=='putting'
-      const key=[s.phase,s.app,x,y,size,facing].join('/')
+      const key=[s.phase,s.app,s.held,x,y,size,facing].join('/')
       if (last===key) return
       last=key
       el.hidden=!s.held
       el.style.left=x+'px'; el.style.top=y+'px'
       el.style.opacity=visible?'1':'0'
-      el.style.transform=isRig
-        ? 'translate(-50%,-85%) scale('+size+') translateY('+(visible?0:24)+'px) rotate('+(visible?10:38)*facing+'deg)'
+      const transform=isRig
+        ? 'translate(-50%,-85%) scale('+size+') translateY('+(visible?0:24)+'px) rotate('+(visible?9:38)*facing+'deg)'
         : 'translate(-50%,-100%)'
+      el.style.transform=transform
+      if(entering&&visible&&isRig&&!matchMedia('(prefers-reduced-motion: reduce)').matches){
+        el.animate([{opacity:0,transform:'translate(-100%,-30%) scale('+size+') rotate(45deg)'},{opacity:1,transform}],{duration:delay.draw,easing:'cubic-bezier(.23,1,.32,1)'})
+      }
       if (isRig) {
         el.querySelector('b').textContent=({clock:'◷',notes:'✎',browser:'◎',memory:'▤'})[s.app]??'✦'
         el.querySelector('small').textContent=apps[s.app]??'手机'
@@ -106,7 +112,7 @@ export function poseKit(kit, pose) {
       const {amount:k,tap}=pose()
       if(k>0) {
         st.neck.a+=8*k; st.neck.ty+=3*k
-        st.armNear.a+=( -78+tap*9-st.armNear.a)*k
+        st.armNear.a+=( -75+tap*12-st.armNear.a)*k
         st.armFar.a+=( -28-st.armFar.a)*k
         st.waist.a+=3*k
       }
