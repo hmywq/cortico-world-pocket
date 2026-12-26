@@ -10,6 +10,7 @@ const installed=[
     info:'bvid',comments:'bvid rpid? sort?',subtitles:'bvid cid?/p?',play:'bvid page?',watch:'看当前帧',cowatch:'on'
   }},
   {id:'memory',name:'记忆',icon:'library',actions:{}},
+  {id:'stickers',name:'表情',icon:'smile',actions:{pick:'emotion? q? 按情绪或短别名挑图，复制标记给 QQ'}},
   {id:'about',name:'关于本机',icon:'smartphone',actions:{rename:'name'}}
 ] as const
 const key=z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/)
@@ -23,7 +24,7 @@ export type PhoneApp=z.input<typeof app>&{
   render:(signal:AbortSignal)=>Promise<z.input<typeof screen>>|z.input<typeof screen>
   run:(op:string,args:{q?:string},signal:AbortSignal)=>void|Promise<void>
 }
-export const slots={browser:'edge',watch:'co-watch',messages:'qq',stickers:'stickers',duo:'duo-game'} as const
+export const slots={browser:'edge',watch:'co-watch',messages:'qq',stickers:'stickers',gallery:'gallery',duo:'duo-game'} as const
 const reserved=new Set(['home','video','state','open','close','__proto__','constructor','prototype'])
 const blocked=(id:string)=>reserved.has(id)||Object.hasOwn(Object.prototype,id)
 const base=new Map<string,typeof installed[number]>(installed.map(a=>[a.id,a]))

@@ -28,6 +28,7 @@ export function memoryInfo(path:string){
   }
   return {path,category,impact,title:/^[a-z_-]+$/i.test(name)?category:name.replaceAll('_',' ')}
 }
+const duplicate=/^[（(]\s*同样的一条共出现\s*\d+\s*次\s*[,，]\s*只留这一次\s*[）)]$/
 export function summary(text:string){
   const handoff=/这一段已经过去了[，,]\s*只作参考/.test(text.slice(0,600))
   if(handoff){
@@ -43,7 +44,7 @@ export function summary(text:string){
       else if(line.startsWith('minecraft.chat:'))body=line.replace(/^minecraft\.chat:\s*(?:\[[^\]]+\]\s*)*[^:：]+[:：]\s*/,'')
       else if(/^(?:\[|【|<|\{|[a-z_]+\.[a-z_]+:)/i.test(line))continue
       body=body.replace(/^[>+*-]+\s+/,'').replace(/\[blob [^\]]+\]|https?:\/\/\S+/g,'').replace(/\d{7,}/g,'…').trim()
-      if(body.length<5||!/\p{Script=Han}/u.test(body)||/[{}]|(?:QQ|token)[:：]/i.test(body))continue
+      if(body.length<5||duplicate.test(body)||!/\p{Script=Han}/u.test(body)||/[{}]|(?:QQ|token)[:：]/i.test(body))continue
       topics.push(body)
       if(topics.length===3)break
     }
@@ -52,7 +53,7 @@ export function summary(text:string){
   }
   const lines=text.slice(0,4000).replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\s*/,'')
     .replace(/^#{1,6}\s+.*$/gm,'').replace(/^\s*[>+\-\d.]+\s+/gm,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/[*_\x60]/g,'')
-    .split(/\r?\n/).map(l=>l.trim()).filter(l=>l&&!/^(?:这一段已经过去了[，,]\s*只作参考|里面是外来事件和工具调用与回执|[-=]{3,}$)/.test(l))
+    .split(/\r?\n/).map(l=>l.trim()).filter(l=>l&&!duplicate.test(l)&&!/^(?:这一段已经过去了[，,]\s*只作参考|里面是外来事件和工具调用与回执|[-=]{3,}$)/.test(l))
   return Array.from(lines.find(l=>/\p{Script=Han}/u.test(l))??lines[0]??'空白文档').slice(0,64).join('')
 }
 const pathRule=z.string().max(500).refine(safeMemoryPath)

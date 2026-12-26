@@ -2,6 +2,12 @@ import {it,expect,vi} from 'vitest'
 import {Native,memoryInfo,summary} from '../src/native.ts'
 
 const path='handoffs/2026-12-27.md',baseRevision='a'.repeat(64),content='新的交接内容'
+it('去重通知不占交接摘要，保留提到重复的真实对话',()=>{
+  const text='(同样的一条共出现 12 次,只留这一次)\n- （同样的一条共出现3次，只留这一次）\n明天要继续整理相册。'
+  expect(summary('这一段已经过去了，只作参考。\n'+text)).toBe('明天要继续整理相册。')
+  expect(summary(text)).toBe('明天要继续整理相册。')
+  expect(summary('聊到同样的一条共出现 3 次的原因')).toContain('聊到')
+})
 it('交接时间按系统时区展示，跳过固定引言，保留正文',()=>{
   const d=new Date('2026-12-16T01:45:35Z')
   expect(memoryInfo('handoffs/2026-12-16T01-45-35Z.md').title).toBe(

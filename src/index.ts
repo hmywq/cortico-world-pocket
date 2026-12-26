@@ -12,8 +12,10 @@ import {viewer,type Inspect} from './vision.ts'
 import {Gesture} from './gesture.ts'
 import {VideoWindow,play,command,type Player} from './player.ts'
 import {PhoneApps} from './apps.ts'
+import {QqStage,qqTool} from './qq.ts'
 export {slots,type PhoneApp} from './apps.ts'
 import {Notes} from './notes.ts'
+import {Stickers} from './stickers.ts'
 import {Native} from './native.ts'
 import {Reader,receipt} from './reader.ts'
 import {createPhone} from '../integrations/figure-shared/pocket-prop.js'
@@ -51,6 +53,21 @@ export class PocketWorld implements World {
   private watchJob?:AbortController
   private title=''
   private desktop?:Desktop
+  // A transient panel overlay never enters the figure state machine, the
+  // model's screen, the receipt stream or the persistent gesture channel.
+  private qq=new QqStage(show=>{
+    const {phase,mode,pinned}=this.phone.state()
+    if(show&&(!this.life||pinned||this.player.state()||this.mobile||this.browsing||phase==='putting'||['drag','hidden','sleep'].includes(mode))){
+      this.qq.clear()
+      return
+    }
+    if(show){
+      this.desktop?.open()
+      this.desktop?.command('unfold')
+    }
+    this.send({type:'qq',show})
+    if(!show&&phase==='rest')void this.desktop?.close()
+  })
   private host?:WorldHost
   private lastDisplay?:Payload
   private standalone=false
@@ -103,6 +120,7 @@ export class PocketWorld implements World {
       if((!active||state.app!=='video')&&this.together.state().enabled)this.together.set(false)
     }
     if(!active){
+      this.qq.clear()
       if(this.player.state()&&this.life)void this.player.close().catch(()=>this.host?.log.warn('等待播放窗退出'))
       this.watchJob?.abort()
       this.reading?.abort();this.lastDisplay=undefined
@@ -116,6 +134,7 @@ export class PocketWorld implements World {
     this.send({type:'phone',state})
   })
   private db?:Notes
+  private stickers?:Stickers
   private life?:AbortController
   private running:string[]=[]
   private sockets=new Set<WorldStreamSocket>()
@@ -144,11 +163,12 @@ export class PocketWorld implements World {
     this.inspect??=viewer(this.ctx.botDir,_host)
     if(_host.modelFacts&&process.platform==='win32'){
       this.desktop=new Desktop(this.ctx.botDir,this.ctx.dataDir,(method,arg)=>this.panel(method,arg),
-        ()=>{this.phone.close();this.watchJob?.abort();void this.player.close().catch(()=>this.host?.log.warn('播放窗未及时退出'))},position=>{this.player.dock?.(position);if(position.folded)this.together.set(false)},()=>this.phone.touch(),this.onMedia,this.toggle)
+        ()=>{this.qq.clear();this.phone.close();this.watchJob?.abort();void this.player.close().catch(()=>this.host?.log.warn('播放窗未及时退出'))},position=>{this.player.dock?.(position);if(position.folded)this.together.set(false)},()=>this.phone.touch(),this.onMedia,this.toggle)
     }
     const path=join(this.ctx.dataDir,'pocket')
     mkdirSync(path,{recursive:true})
     this.db=new Notes(join(path,'notes.sqlite'))
+    this.stickers=new Stickers(this.ctx.dataDir,this.ctx.botDir,this.db)
     this.life=new AbortController()
     await this.checkPet(this.life)
   }
@@ -168,6 +188,7 @@ export class PocketWorld implements World {
   }
   async stop(){
     this.life?.abort(); this.life=undefined; this.seq++
+    this.qq.clear()
     this.together.set(false);this.reader.clear()
     this.reading?.abort();this.reading=undefined;this.running=[];this.pendingPlan=undefined
     this.phone.reset();this.phone.pin(false);this.phone.pose('idle')
@@ -175,6 +196,8 @@ export class PocketWorld implements World {
     this.sockets.clear();this.listeners.clear()
     this.apps.reset()
     this.native.cancel()
+    const stickers=this.stickers;this.stickers=undefined
+    await stickers?.close()
     this.db?.close();this.db=undefined
     await Promise.all([this.player.close(),this.desktop?.close()])
     this.desktop=undefined;this.host=undefined
@@ -195,8 +218,13 @@ export class PocketWorld implements World {
     },450).unref()
   }
   outputTap():OutputTap{
-    return {externalizes:()=>false,onEvent:e=>{
-      if(e.type!=='response.output_item.done'||e.item?.type!=='function_call'||!['pet_say','pet_act'].includes(e.item.name))return
+    return {externalizes:()=>false,onAbort:()=>this.qq.clear(),onEvent:e=>{
+      // Core ends the model round before dispatching non-eager tools.
+      if(e.type==='response.created')this.qq.clearPending()
+      if(e.type!=='response.output_item.done'||e.item?.type!=='function_call')return
+      if(this.life&&qqTool(e.item.name)&&e.item.status==='completed'&&!this.apps.mapped(e.item.name))
+        return this.qq.capture(e.item.name,e.item.arguments)
+      if(!['pet_say','pet_act'].includes(e.item.name))return
       try{
         const a=JSON.parse(e.item.arguments)
         const actions=e.item.name==='pet_act'?[a.actions].flat():String(a.script??'').match(/[【<＜][^】>＞\n]{1,32}[】>＞]/g)?.flatMap(x=>x.slice(1,-1).split(/[,，\s]+/))
@@ -231,9 +259,11 @@ export class PocketWorld implements World {
       if(name==='pet_move_to')continue
       if(name.startsWith('alarm_'))this.seq++
       const app=this.apps.mapped(name)
+      if(!app&&qqTool(name)){this.qq.start(name);continue}
       if(app==='memory'||app==='clock')this.present(app,name)
       else if(app)this.apps.present(app,name)
     }
+    for(const name of previous)if(qqTool(name))this.qq.finish(name)
     if(previous.some(n=>this.apps.mapped(n)==='memory')&&!this.running.some(n=>this.apps.mapped(n)==='memory')&&this.phone.state().app==='memory'){
       this.phone.open('memory','同步原生记忆目录',!!this.player.state())
       this.display('memory',{action:'refresh'})
@@ -381,9 +411,16 @@ export class PocketWorld implements World {
             this.desktop?.command('unfold')
             this.display(app,{action:'open'})
           }
-          else {this.reading?.abort();this.watchJob?.abort();this.phone.close();await Promise.all([this.player.close(),this.desktop?.close()])}
+          else {this.qq.clear();this.reading?.abort();this.watchJob?.abort();this.phone.close();await Promise.all([this.player.close(),this.desktop?.close()])}
           result=await this.screen(signal)
         }
+      }else if(args.kind==='pick'){
+        const {items,files}=await this.stickers!.pick(args)
+        signal.throwIfAborted()
+        this.phone.open('stickers','正在挑表情包',!!this.player.state())
+        this.desktop?.command('unfold')
+        this.display('stickers',{action:'pick',files})
+        result={ok:true,items,...(!items.length?{hint:'没有匹配的表情，可换个词或不带条件试试'}:{})}
       }else if(args.kind==='cowatch'){
         const data=z.strictObject({kind:z.literal('cowatch'),on:z.boolean()}).parse(args)
         this.mode(data.on)
@@ -488,7 +525,14 @@ export class PocketWorld implements World {
     const db=this.store
     switch(method){
       case 'state':return {standalone:this.standalone,name:db.name,apps:this.apps.list(),rev:db.rev,phone:this.phone.state(),undo:db.canUndo,video:this.player.state(),progress:this.progress(),
-        desktop:this.desktop?.state(),cowatch:this.together.state(),framesRequested:this.frameCount,display:this.lastDisplay}
+        desktop:this.desktop?.state(),cowatch:this.together.state(),framesRequested:this.frameCount,display:this.lastDisplay,qq:this.qq.state()}
+      case 'qq-dismiss':this.qq.clear();return true
+      case 'stickers':return this.stickers!.list()
+      case 'sticker-picture':return this.stickers!.picture(arg)
+      case 'sticker-edit':return this.stickers!.change(arg)
+      case 'sticker-prepare':return this.stickers!.prepare(arg)
+      case 'sticker-cancel':this.stickers!.cancel();return true
+      case 'sticker-delete':return this.stickers!.change(arg,true)
       case 'touch':this.phone.touch();return true
       case 'alarms':return this.native.alarms(this.life!.signal)
       case 'window':this.desktop?.command(z.enum(['fold','unfold','scale']).parse(arg.command));this.phone.touch();return true

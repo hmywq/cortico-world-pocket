@@ -1,4 +1,5 @@
 import {memoryView} from './memory.js'
+import {stickerView,qqView} from './stickers.js'
 import {phases} from '../integrations/figure-shared/pocket-prop.js'
 export async function mountPhone(root,api,{lab=false,desktop=false,detached=false,icons=()=>{},onState=()=>{},listen,tab}={}) {
 const $=selector=>root.querySelector(selector)
@@ -135,8 +136,9 @@ function scene(label,content,direction=1){
  view.innerHTML=content;view.scrollTop=0;drawIcons()
  if(direction)animate(view,[{transform:'translateX('+direction*27+'px)',opacity:.25},{transform:'none',opacity:1}],220)
 }
-function openTab(tab,manual=true){
+function openTab(tab,manual=true,picks){
  if($('.curtain')||!['home',...installed.map(i=>i.id)].includes(tab))return
+ stickers.disconnect()
  const key=++screenKey
  active=tab
  activity.textContent=''
@@ -146,7 +148,7 @@ function openTab(tab,manual=true){
  if(manual&&!detached)void api('preview-app',{app:tab}).catch(e=>toast(e.message))
  $('#source').textContent=({home:lab?'隔离沙盒':'本机手机',clock:'原生闹钟',notes:'临时便签 · 不写入记忆',browser:'独立播放',memory:'原生记忆与交接',about:'设备名称'})[tab]??title(tab)
  scene(title(tab),'<div class="skeleton" aria-label="加载中"></div>',0)
- return (({home:homePage,clock:clockPage,notes:notePage,browser:browserPage,memory:memoryPage,about:aboutPage})[tab]??extensionPage)(key).catch(e=>{
+ return (({home:homePage,clock:clockPage,notes:notePage,browser:browserPage,memory:memoryPage,stickers:stickers.open,about:aboutPage})[tab]??extensionPage)(key,picks).catch(e=>{
    if(key===screenKey)scene(title(tab),'<p class="card">'+esc(e.message)+'</p>')
  })
 }
@@ -165,7 +167,7 @@ async function homePage(key){
  for(const id of ['#first','#jot'])bind(id,async()=>{await openTab('notes');await editor()})
 }
 async function aboutPage(){
- scene('关于本机','<div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 · M4-B</small></div><form id="rename"><label>名称或型号<input name="name" maxlength="32" required value="'+esc(deviceName)+'"></label><button class="primary">'+icon('check')+' 保存名称</button></form>')
+ scene('关于本机','<div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 · M5</small></div><form id="rename"><label>名称或型号<input name="name" maxlength="32" required value="'+esc(deviceName)+'"></label><button class="primary">'+icon('check')+' 保存名称</button></form>')
  const form=$('#rename')
  form.onsubmit=async e=>{
    e.preventDefault()
@@ -271,6 +273,8 @@ async function editor(n){
  })
 }
 const memoryPage=memoryView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,current:key=>key===screenKey})
+const stickers=stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,highlight,current:key=>key===screenKey})
+const qq=qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate})
 async function browserPage(){
  const mobile=desktop?'<div class="quick"><button id="openBili">刷 B 站</button><button id="openDouyin">看抖音</button><button id="openWeb">打开网址</button></div>':'<small class="muted">此处可查资料、看图和读 PDF，竖屏浏览请用 Windows 手机。</small>'
  scene('浏览器',mobile+'<form id="lookup"><div class="row"><select name="kind" aria-label="来源"><option value="bili">B 站视频</option><option value="search">五站查梗</option><option value="page">网页 / 图片 / PDF</option><option value="visual">网页画面</option><option value="info">BV 号</option></select><button class="primary" id="go">'+icon('search')+' 搜索</button></div><input name="value" placeholder="输入关键词、网址或 BV 号" aria-label="搜索或网址" required value="'+esc(lastParams?.q??lastParams?.url??lastParams?.bvid??'')+'"></form>'+
@@ -291,7 +295,7 @@ async function browserPage(){
    return watch(selected.bvid,selected.page)
  })
  renderPlayer()
- if(lastParams)form.elements.kind.value=lastParams.bvid?'info':lastParams.kind
+ if(lastParams)restoreSource(form,lastParams)
  form.onsubmit=e=>{
    e.preventDefault()
    const value=form.elements.value.value.trim()
@@ -305,6 +309,10 @@ async function browserPage(){
  }
  if(lastRead)renderReading(lastRead)
  else $('#results').innerHTML=''
+}
+function restoreSource(form,{kind}){
+ const select=form.elements.kind
+ select.value=Array.from(select.options).some(o=>o.value===kind)?kind:'bili'
 }
 function parseVideo(value){
  if(/^BV[0-9A-Za-z]{10}$/.test(value))return {bvid:value,page:1}
@@ -337,7 +345,7 @@ async function browse(params){
  lastParams=params;lastRead=null
  const fields=$('#lookup').elements
  fields.value.value=params.q??params.url??params.bvid??''
- fields.kind.value=params.bvid?'info':params.kind
+ restoreSource($('#lookup'),params)
  $('#results').innerHTML='<div class="card">正在读取公开资料…</div>'
  $('#go').disabled=true
  try{
@@ -407,13 +415,14 @@ if(desktop){
  animate(screen,[{transform:'translateY(24px) scale(.94)',opacity:.55},{transform:'none',opacity:1}],275,elastic)
  welcome()
 }
-const isEditing=()=>!!$('#edit, #memoryDetail, .curtain')||!!$('#rename input:focus')
+const isEditing=()=>!!$('#edit, #memoryDetail, .curtain, .stickerHead.selecting')||!!$('#rename input:focus')
 async function follow(e){
  if(!e||e.sequence<=latest||isEditing()||detached||pinned&&active!==e.app&&latest>0)return
  latest=e.sequence
  const action=e.action
  if(action==='tab'&&e.app===active&&view.childElementCount)return
  if(active==='home'&&e.app!=='home')highlight(title(e.app),'[data-open="'+e.app+'"]')
+ if(e.app==='stickers'&&action==='pick')return openTab('stickers',false,e.files)
  if(e.app==='browser'){
    if(e.params){lastParams=e.params;lastRead=e.page??null}
    if(action==='play'&&e.bvid){lastParams={kind:'info',bvid:e.bvid};lastRead=null}
@@ -441,6 +450,7 @@ async function follow(e){
  highlight(hint[e.app]||title(e.app),target)
 }
 listen(e=>{
+  if(e.type==='qq'&&(!e.show||!isEditing()&&!pinned&&!detached))qq(e.show)
   if(e.type==='put')animate(screen,[{transform:'none'},{transform:'translateY(19px) scale(.95)',opacity:.55}],165)
   if(e.type==='name')setDevice(e.name)
   if(e.type==='apps'){
@@ -460,7 +470,8 @@ listen(e=>{
   if(e.type==='display')void follow(e).catch(err=>toast(err.message))
   if(e.type==='phone'&&!$('#edit')&&!detached&&pinned!==e.state.pinned)editPin(e.state.pinned)
 })
+if(data.qq&&!pinned&&!detached)qq(data.qq)
 if(data.display&&!detached)await follow(data.display)
-else await openTab(nav.some(n=>n[0]===tab)?tab:'home',false)
+else await openTab(installed.some(n=>n.id===tab)?tab:'home',false)
 return {state:()=>phone,refresh:()=>phoneUpdate(phone),openTab}
 }

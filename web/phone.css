@@ -130,3 +130,79 @@
 .previewImage img{display:block;margin:auto;max-width:100%;height:auto}
 .previewImage.zoomed img{max-width:none}
 #autoWatch[aria-pressed=true]{background:#6649bc;color:white}
+.stickerHead{position:sticky;top:0;z-index:2;padding-bottom:5px;background:linear-gradient(165deg,#eceeff,#f5f6fd 85%)}
+.stickerHead .searchBar{flex:1;min-width:0;margin:0}
+.stickerHead input{min-width:0;font-size:13px}
+#view #multi{border:0;background:#e2dffc;color:#5244a4;padding:11px 14px}
+.moodStrip{display:flex;gap:6px;overflow-x:auto;scrollbar-width:thin;scrollbar-color:#d5d4ed transparent;padding:10px 0 5px}
+#view .moodStrip button,.choiceGrid button{border-radius:20px;white-space:nowrap;padding:7px 12px;font-weight:500;background:#ffffffdf;color:#5d5979}
+#view .moodStrip button[aria-pressed=true],.choiceGrid button[aria-pressed=true]{color:white;background:#5346a5;border-color:#5346a5}
+.stickerCount{min-height:32px;display:flex;gap:6px;align-items:center;color:#716e91;font-size:12px;margin:2px}
+.stickerCount strong{margin-right:auto;font-size:13px;color:#4a4571}
+#view .stickerCount button{border-radius:10px;padding:6px 10px}
+#removeStickers,#discardStickers{color:#ab2645;border-color:#ffdbde;background:#fff2f5}
+.stickerGrid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+.stickerGrid>p{grid-column:1/-1;text-align:center;padding:24px 5px}
+#view .stickerTile{position:relative;min-width:0;display:flex;flex-direction:column;gap:3px;padding:6px 6px 9px;border-radius:17px;background:white;border:1px solid #e9e8f4;box-shadow:0 5px 12px -8px #49477b29}
+#view .stickerTile:hover{border-color:#a092ed}
+.stickerTile span{display:block;aspect-ratio:1;width:100%;border-radius:11px;overflow:hidden;background:#faf9ff;margin-bottom:3px}
+.stickerTile img,.qqSticker img,.miniPrints img{width:100%;height:100%;object-fit:contain;display:block}
+.stickerTile strong,.stickerTile small{display:block;max-width:100%;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+.stickerTile strong{font-size:13px;font-weight:600}
+.stickerTile small{color:#65589a;font-weight:500;font-size:11px}
+.stickerTile .unsorted{color:#a7552d}
+.selecting+.stickerGrid .stickerTile:before{content:'';position:absolute;top:6px;right:6px;width:18px;height:18px;border:1.5px solid #bcbad2;background:#ffffffed;border-radius:50%}
+#view .stickerTile[aria-pressed=true]{background:#f1efff;border-color:#7760df;box-shadow:inset 0 0 0 1px #7760df}
+.selecting+.stickerGrid .stickerTile[aria-pressed=true]:before{content:'✓';display:grid;place-items:center;color:#fff;border-color:white;background:#6851ce}
+.emptyStickers{text-align:center;line-height:1.8;padding:36px 18px;color:#686586}
+.emptyStickers svg.lucide{width:54px;height:54px;color:#7461d5;stroke-width:1.4;margin:10px}
+.emptyStickers h3{color:#39355e;font-size:18px}
+.emptyStickers p{font-size:13px;overflow-wrap:anywhere}
+.miniPrints{display:flex;align-items:center;gap:8px;margin:12px 0 16px}
+.miniPrints img{width:min(20%,56px);height:auto;aspect-ratio:1;border-radius:12px;box-shadow:0 1px 5px #4848751a;background:white}
+.stickerSheet{background:linear-gradient(160deg,#eeeaff,#fff 41%);padding:16px 19px 20px}
+.stickerSheet h3{margin:0;color:#332e5c}
+.choiceGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-bottom:12px}
+.choiceGrid button{padding:7px 0;font-size:12px;display:block;overflow:hidden;text-overflow:ellipsis}
+.stickerSheet label{display:grid;align-items:center;grid-template-columns:55px minmax(0,1fr);font-size:13px;font-weight:600;margin:8px 0;color:#4b456a}
+.stickerSheet input{font-weight:400;font-size:13px}
+.stickerSheet small{display:block;margin:11px 0 15px;font-size:12px}
+.risk .sheetError:empty{display:none}
+.risk .sheetError{color:#ac233e}
+.curtain[data-busy]{pointer-events:none}
+#qqStage{position:absolute;inset:38px 0 0;display:flex;flex-direction:column;padding:0 18px 16px;z-index:13;background:radial-gradient(ellipse 100% 50% at 95% 82%,#e1f0ff,transparent),linear-gradient(150deg,#e9eaff,#f8f7ff 60%,#e8e5ff)}
+#qqStage header{display:flex;align-items:center;gap:8px;min-height:54px;border:0;background:none}
+#qqStage header b{font-size:21px;flex:1}
+#qqStage header button{margin-left:-9px}
+#qqStage header svg{width:22px;height:22px}
+#qqStage header small{border-radius:20px;padding:5px 10px;background:#dedbf9;color:#534890;font-weight:600}
+.conversation,.composer{display:flex;align-items:center;gap:12px;background:#ffffffdf;border-radius:20px;padding:13px;border:1px solid white;box-shadow:0 8px 22px -12px #53408d33}
+.qqBadge,.composer b,.starFace{display:grid;place-items:center;flex:none;width:42px;height:42px;border-radius:14px;color:white;background:linear-gradient(138deg,#6adef1,#448ae1)}
+.qqBadge svg.lucide{width:25px;height:25px;stroke-width:2}
+.conversation strong{font-size:15px}
+.conversation small{display:block;font-size:11px;color:#777394;margin-top:3px}
+.qqPhase{margin-left:auto;font-size:11px;color:#5d54a5}
+.chatBody{flex:1;min-height:0;overflow-y:auto;padding:20px 0;scrollbar-width:thin}
+.chatBody time{display:block;text-align:center;font-size:11px;color:#817a9d;margin-bottom:18px}
+.utterance{display:flex;gap:9px;justify-content:flex-end;align-items:flex-start}
+.chatStack{display:grid;justify-items:end;gap:12px;max-width:78%}
+.starFace,.composer b{width:36px;height:36px;font-size:20px;border-radius:50%;background:radial-gradient(circle at 75% 20%,#febec8,transparent 60%),linear-gradient(145deg,#988bf8,#5844bd);box-shadow:0 4px 10px #6b5cba35}
+.qqBubble{background:linear-gradient(125deg,#7760dc,#6251c4);border-radius:18px 5px 18px 18px;color:#fff;line-height:1.65;padding:12px 16px;font-size:15px;overflow-wrap:anywhere;box-shadow:0 6px 12px -6px #6c5ab650}
+.qqBubble.typing:after{content:'';display:inline-block;width:2px;height:1em;vertical-align:middle;margin-left:3px;background:#fff;animation:veil .45s alternate infinite}
+.qqSticker{padding:8px;border-radius:20px;background:#fff;width:clamp(100px,25dvh,164px);aspect-ratio:1;overflow:hidden;box-shadow:0 9px 18px -8px #47448d33}
+.qqSticker img{border-radius:14px}
+.composer{padding:8px 10px 8px 14px;color:#70649c}
+.composer span{flex:1;font-size:13px}
+.composer b{border-radius:12px}
+@media(max-height:540px){
+  #qqStage{inset:29px 0 0;padding-bottom:10px}
+  #qqStage header{min-height:43px}
+  .conversation{padding:8px 11px}
+  .chatBody{padding:9px 0}
+  .chatBody time{margin-bottom:9px}
+  .qqSticker{width:104px}
+  .stickerSheet{padding:12px}
+  .stickerSheet .miniPrints{margin:6px 0}
+  .stickerSheet .miniPrints img{width:32px}
+  .choiceGrid button,.stickerSheet input{padding-block:6px}
+}

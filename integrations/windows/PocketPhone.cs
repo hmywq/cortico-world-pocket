@@ -149,7 +149,7 @@ sealed class PocketPhone : Form {
             if(core!=null&&ready){
                 bool editing=true;
                 try{
-                    editing=await core.ExecuteScriptAsync("Boolean(document.querySelector('main>div')?.shadowRoot?.querySelector('#edit,#memoryDraft,.curtain,#rename input:focus'))")!="false";
+                    editing=await core.ExecuteScriptAsync("Boolean(document.querySelector('main>div')?.shadowRoot?.querySelector('#edit,#memoryDraft,.curtain,.stickerHead.selecting,#rename input:focus'))")!="false";
                 }catch{}
                 if(closing||!folded)return;
                 if(!editing){

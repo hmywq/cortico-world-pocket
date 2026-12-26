@@ -1,11 +1,11 @@
-# 口袋手机协议 3 · M4-B
+# 口袋手机协议 4 · M5
 
 World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 的前缀约定。声明固定为 `{op, app?, args?}`。切页、装卸应用和手机名称只改变回执或界面。根目录 ENV_PROMPT.md 为静态提示，环境变量表始终为空。部署有覆盖提示时应同步核对旧工具名。缓存命中率由上游计量。
 
 ## 使用顺序
 
 1. `{"op":"state"}` 在收起时仅返回 `{"ok":true,"phase":"rest"}`。
-2. `{"op":"open"}` 展开桌面，只列已安装的应用。示例有 clock、notes、browser、memory 和 about。
+2. `{"op":"open"}` 展开桌面，只列已安装的应用。示例有 clock、notes、browser、memory、stickers 和 about。
 3. `{"op":"open","app":"notes"}` 只给便签版本和本屏动作。调用动作的参数放在 args 下。内置动作允许省略 app，显式指定时必须匹配。扩展动作须指定 app。
 4. `{"op":"close"}` 一并关闭手机和播放窗。失败文本仍为 JSON，工具标记 failed。
 
@@ -21,6 +21,7 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 | browser | info / comments / subtitles | bvid、aid 或视频链接 url。字幕可指定 cid 或 p。评论 sort 选 hot、time，指定 rpid 或 root 看楼中楼。续读保留原参数，附 cursor，去掉 page |
 | browser | wide / play / watch / cowatch | wide 用 on 布尔值切换横竖屏。play 带 bvid 和可选 page 打开独立播放器。watch 单看当前帧。cowatch 用 on 开关主动陪看 |
 | memory | open | 提醒沿用原生记忆工具。模型拿不到面板正文和确认凭证 |
+| stickers | pick | 可选 emotion、q，返回至多 6 个候选，别名与真实 QQ 标记分开。无编辑和删除权限 |
 | about | rename | name 为 1～32 个字符，示例「星海 Pro」 |
 
 ```json
@@ -39,26 +40,14 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 
 ## 接入 Phone App SDK
 
-可信的同进程适配器在启动时取得 `PocketWorld` 实例，使用 `world.apps`。外部独立进程可用已接线的工具名映射，不能直接跨进程传函数。注册在停用时释放，重新启动后按需重挂。两条路径均无需添加模型工具。
+详见[接入指南](EXTENSION_GUIDE.md)。内置应用占用 `stickers`。QQ 使用瞬时演出层，不注册常驻消息入口。旧版公开的 `slots.messages` 仍可由自定义应用注册，显式绑定的工具优先。
 
-**轻量演出** 只需调用 `world.apps.link('your_tool','notes')` 将工具名映射到已安装的应用。返回函数用于解绑。也可由本地事件订阅调用 `world.apps.present('notes','preview')`。onRunPhase 只取新增的工具名，外部映射用微任务交付演出，不等待窗口渲染、执行原动作或调用模型，不推送工具回执。事件只说明动作发生，不能充当发信成功证明。
+## QQ 与本地图库
 
-**标准应用** 使用受限的图标和纯文本界面。最多六个动作，声明 input 时参数为 `args.q`，其余动作不接收参数。run 处理动作，render 必须只读，支持 AbortSignal。扩展自行处理授权，不把私密材料填入模型可见的渲染结果。
-
-```ts
-import {slots} from './src/apps.ts'
-let selected = '未选择'
-const remove = world.apps.register({
-  id: slots.stickers, name: '表情库', icon: 'smile',
-  actions: [{op:'find', label:'查找', input:'关键词'}],
-  render: () => ({title:'表情库', text:selected}),
-  run: (_op, {q}) => { selected = q ?? '未选择' }
-})
-const unlink = world.apps.link('example_preview', slots.stickers)
-// 停用时依次调用 unlink() 和 remove()
-```
-
-上例仅展示接入形态。预留标识为 edge、co-watch、qq、stickers、duo-game，对应 M4-B、M5 和 M6。没有注册时不会在桌面出现。消息、相册、游戏、指南针、笑脸、星光和手机图标的取值见 `src/apps.ts`。
+- QQ 仅处理 `qq_send`、`qq_inbox`、`qq_poke`、`qq_qzone` 和 `qq_sticker*`。模型流仅在函数项完成时提取摘要，运行阶段触发展示。回调同步入队，界面在后续事件循环显示，系统启动窗口和绘制需时。工具结束只表明调用结束。
+- 仅在受信的手机页面或宿主面板中调用 `stickers`、`sticker-picture`。图片请求只传登记的 file，以 `sticker-` 加散列前 16 位和扩展名定位。支持 PNG、JPEG、GIF、WebP，单张须小于 5 MiB，拒绝链接和伪造格式。缺图跳过，额外的原始索引字段不发给页面。
+- 主人批改用 `sticker-edit`，提交 rev、files 和 patch，字段可选 emotion、tag、label（也接受 alias）。删除先用 `sticker-prepare` 绑定版本和图片状态，再用 `sticker-delete` 提交 90 秒内有效的一次性 token 及 confirm=true。取消用 `sticker-cancel`。
+- 同目录临时文件刷新后原子替换。删除先暂移图片，提交失败尝试复原。请避开其他程序批量写入。QQ 插件有独立内存缓存，手机只在本机数据库中记住手改字段，旧值被写回时优先使用这些标注。QQ 若写入第三种新值，以新值为准。删除文件缺失后不会再推荐。切换插件版本前备份图片、索引和手机数据库。
 
 ## 主人面板与原生文件
 
