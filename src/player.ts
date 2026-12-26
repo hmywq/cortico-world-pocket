@@ -1,7 +1,7 @@
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process'
 import {existsSync,mkdirSync} from 'node:fs'
 import {join} from 'node:path'
-import {fileURLToPath} from 'node:url'
+import {childEnv,executable,type Bounds} from './desktop.ts'
 import {createInterface} from 'node:readline'
 import {z} from 'zod'
 import {randomUUID} from 'node:crypto'
@@ -18,6 +18,7 @@ export interface Player {
   open(bvid:string,page:number):Promise<void>
   close():Promise<void>
   control(op:Command):void
+  dock?(position:Bounds):void
   state():Video|null
   frame(signal:AbortSignal):Promise<Shot>
 }
@@ -27,12 +28,16 @@ export class VideoWindow implements Player {
   private video:Video|null=null
   private exited?:Promise<void>
   private changing=false
+  private position?:Bounds
+  dock(position:Bounds){
+    this.position=position
+    if(this.child?.stdin.writable)this.child.stdin.write('dock:'+position.x+','+position.w+'\n')
+  }
   private reply?:(raw?:string)=>void
   constructor(private root:string,private closed:()=>void){}
   state(){return this.video}
   async open(bvid:string,page:number){
-    const built=fileURLToPath(new URL('../player/PocketPlayer.exe',import.meta.url))
-    const bin=existsSync(built)?built:fileURLToPath(new URL('../dist/player/PocketPlayer.exe',import.meta.url))
+    const bin=executable('PocketPlayer')
     if(process.platform!=='win32'||!existsSync(bin))throw Error('需安装带 Windows 播放组件的口袋手机')
     if(this.changing)throw Error('正在切换视频')
     this.changing=true
@@ -40,11 +45,11 @@ export class VideoWindow implements Player {
       await this.close()
       const profile=join(this.root,'pocket','webview')
       mkdirSync(profile,{recursive:true})
-      const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>
-        /^(SystemRoot|windir|LOCALAPPDATA|APPDATA|USERPROFILE|TEMP|TMP|PROGRAMFILES(?:\(X86\))?|PROGRAMDATA|SystemDrive|COMSPEC|PATH)$/i.test(key)))
+      const env=childEnv()
       const child=this.child=spawn(bin,[bvid,String(page),profile],{env,stdio:'pipe',shell:false})
       this.video={bvid,page,pid:child.pid}
       child.stdin.on('error',()=>{})
+      if(this.position)this.dock(this.position)
       child.stderr.resume()
       createInterface({input:child.stdout}).on('line',line=>{
         if(this.child!==child||!this.video||line.length>380000)return

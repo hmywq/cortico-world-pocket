@@ -1,0 +1,174 @@
+using System;
+using System.IO;
+using System.Drawing;
+using System.Drawing.Drawing2D;
+using System.Text;
+using System.Threading.Tasks;
+using System.Windows.Forms;
+using System.Web.Script.Serialization;
+using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.WinForms;
+
+sealed class PocketPhone : Form {
+    readonly WebView2 view=new WebView2();
+    readonly Panel bar=new Panel();
+    readonly Label grip=new Label();
+    readonly Button restore=new Button(),sizeButton=new Button();
+    readonly JavaScriptSerializer json=new JavaScriptSerializer();
+    readonly TaskCompletionSource<bool> drained=new TaskCompletionSource<bool>();
+    readonly string storage,position;
+    CoreWebView2 core;
+    CoreWebView2Environment environment;
+    bool folded,closing,released,ready,moving;
+    int scale=1;
+    Point anchor,offset;
+    readonly string[] names={"紧凑","标准","放大"};
+    readonly int[] widths={330,382,444};
+    readonly int[] heights={504,656,766};
+    protected override bool ShowWithoutActivation {get{return true;}}
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern bool SetProcessDPIAware();
+    [STAThread] static void Main(string[] args){
+        double x;
+        if(args.Length!=2||!Path.IsPathRooted(args[0])||!double.TryParse(args[1],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out x)||!(x>=0&&x<=1))return;
+        SetProcessDPIAware();
+        Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
+        Console.SetIn(new StreamReader(Console.OpenStandardInput(),Encoding.UTF8));
+        Application.EnableVisualStyles();
+        Application.SetCompatibleTextRenderingDefault(false);
+        Application.Run(new PocketPhone(args[0],x));
+    }
+    void AddButton(Button b,string text,int width,Action action){
+        b.Dock=DockStyle.Right;b.Text=text;b.Width=width;b.Cursor=Cursors.Hand;b.TabStop=false;
+        b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=0;
+        b.ForeColor=Color.White;b.BackColor=bar.BackColor;
+        b.FlatAppearance.MouseOverBackColor=Color.FromArgb(95,79,155);
+        b.Click+=delegate{action();};
+        bar.Controls.Add(b);
+    }
+    PocketPhone(string path,double pet){
+        storage=path;position=Path.Combine(path,"window.json");
+        Text="口袋手机";StartPosition=FormStartPosition.Manual;
+        FormBorderStyle=FormBorderStyle.None;TopMost=true;
+        BackColor=Color.FromArgb(245,244,253);Font=new Font("Microsoft YaHei UI",9);
+        var area=Screen.PrimaryScreen.WorkingArea;
+        int x=area.Left+(int)(area.Width*pet);
+        anchor=new Point(pet<.5?x+125:x-520,area.Bottom-heights[scale]-18);
+        try{
+            if(File.Exists(position)){
+                var saved=json.Deserialize<int[]>(File.ReadAllText(position));
+                if(saved.Length==3&&saved[2]>=0&&saved[2]<=2){
+                    anchor=new Point(saved[0],saved[1]);scale=saved[2];
+                }
+            }
+        }catch{}
+        bar.Dock=DockStyle.Top;bar.Height=40;bar.BackColor=Color.FromArgb(54,46,92);
+        grip.Text="  ✦  口袋手机";grip.ForeColor=Color.White;grip.Dock=DockStyle.Fill;
+        grip.TextAlign=ContentAlignment.MiddleLeft;grip.Cursor=Cursors.SizeAll;
+        grip.MouseDown+=(s,e)=>{if(e.Button==MouseButtons.Left){offset=e.Location;grip.Capture=moving=true;}};
+        grip.MouseMove+=(s,e)=>{if(moving)Location=new Point(Left+e.X-offset.X,Top+e.Y-offset.Y);};
+        grip.MouseUp+=(s,e)=>{if(moving){grip.Capture=moving=false;anchor=Location;Arrange(true);}};
+        bar.Controls.Add(grip);
+        AddButton(sizeButton,"标准",60,()=>{scale=(scale+1)%3;Arrange(true);});
+        AddButton(new Button(),"贴边",47,()=>Fold(true));
+        AddButton(new Button(),"收起",53,Close);
+        restore.Text="✦";restore.Font=new Font("Segoe UI Symbol",19);
+        restore.ForeColor=Color.White;restore.BackColor=bar.BackColor;restore.Dock=DockStyle.Fill;
+        restore.AccessibleName="展开手机";restore.FlatStyle=FlatStyle.Flat;restore.FlatAppearance.BorderSize=0;
+        restore.Visible=false;restore.Click+=delegate{Fold(false);};
+        view.Dock=DockStyle.Fill;view.DefaultBackgroundColor=BackColor;
+        Controls.Add(view);Controls.Add(bar);Controls.Add(restore);
+        Arrange(false);
+        Shown+=delegate{ReadPipe();LoadPhone();};
+        FormClosing+=Finish;
+    }
+    static int Clamp(int n,int lo,int hi){return Math.Max(lo,Math.Min(hi,n));}
+    void Arrange(bool save){
+        var a=Screen.FromPoint(anchor).WorkingArea;
+        int w=Math.Min(a.Width,widths[scale]),h=Math.Min(a.Height,heights[scale]);
+        anchor=new Point(Clamp(anchor.X,a.Left,a.Right-w),Clamp(anchor.Y,a.Top,a.Bottom-h));
+        var big=new Rectangle(anchor,new Size(w,h));
+        Bounds=folded?new Rectangle(big.Left+w/2<a.Left+a.Width/2?a.Left:a.Right-48,Clamp(big.Top+72,a.Top,a.Bottom-54),48,54):big;
+        sizeButton.Text=names[scale];
+        var old=Region;
+        using(var curve=new GraphicsPath()){
+            int d=folded?38:34;
+            curve.AddArc(0,0,d,d,180,90);curve.AddArc(Width-d,0,d,d,270,90);
+            curve.AddArc(Width-d,Height-d,d,d,0,90);curve.AddArc(0,Height-d,d,d,90,90);curve.CloseFigure();
+            Region=new Region(curve);
+        }
+        if(old!=null)old.Dispose();
+        if(save)try{File.WriteAllText(position,json.Serialize(new[]{anchor.X,anchor.Y,scale}));}catch{}
+        if(core!=null)view.ZoomFactor=scale==0?.9:scale==2?1.10:1;
+        Report(new {type="bounds",x=Left,y=Top,w=Width,h=Height,scale=scale,folded=folded,browser=core==null?0:core.BrowserProcessId});
+    }
+    void Fold(bool next){
+        folded=next;
+        restore.Visible=next;bar.Visible=view.Visible=!next;
+        Arrange(false);
+        Report(new {type="touch"});
+    }
+    void Report(object data){
+        if(closing)return;
+        try{Console.WriteLine(json.Serialize(data));Console.Out.Flush();}catch(IOException){Close();}
+    }
+    async void ReadPipe(){
+        try{
+            while(!closing){
+                var data=await Task.Run(()=>Console.ReadLine());
+                if(closing)return;
+                if(data==null||data=="close"){Close();return;}
+                if(data=="unfold"){if(folded)Fold(false);continue;}
+                if(data=="fold"){Fold(true);continue;}
+                if(data=="scale"){scale=(scale+1)%3;Arrange(true);continue;}
+                if(ready&&data.Length<2000000)core.PostWebMessageAsJson(data);
+            }
+        }catch{if(!closing)Close();}
+    }
+    async void LoadPhone(){
+        try{
+            var env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(storage,"runtime"));
+            if(closing)return;
+            await view.EnsureCoreWebView2Async(env);
+            if(closing)return;
+            environment=env;env.BrowserProcessExited+=(s,e)=>drained.TrySetResult(true);
+            core=view.CoreWebView2;
+            core.Settings.AreDevToolsEnabled=false;core.Settings.AreDefaultContextMenusEnabled=false;
+            core.Settings.AreHostObjectsAllowed=false;core.Settings.IsPasswordAutosaveEnabled=false;
+            core.Settings.IsGeneralAutofillEnabled=false;core.Settings.IsStatusBarEnabled=false;
+            core.NewWindowRequested+=(s,e)=>e.Handled=true;
+            core.PermissionRequested+=(s,e)=>e.State=CoreWebView2PermissionState.Deny;
+            const string page="https://phone.pocket.invalid/";
+            var html=File.ReadAllBytes(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"phone.html"));
+            core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
+            core.WebResourceRequested+=(s,e)=>{
+                e.Response=e.Request.Uri==page
+                    ?env.CreateWebResourceResponse(new MemoryStream(html),200,"OK","Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store")
+                    :env.CreateWebResourceResponse(null,403,"Blocked","");};
+            core.NavigationStarting+=(s,e)=>{if(e.Uri!=page)e.Cancel=true;};
+            core.NavigationCompleted+=(s,e)=>{if(!e.IsSuccess)Report(new {type="navigation",reason=e.WebErrorStatus.ToString()});};
+            core.DownloadStarting+=(s,e)=>e.Cancel=true;
+            core.WebMessageReceived+=(s,e)=>{
+                if(closing||e.Source!=page)return;
+                var data=e.WebMessageAsJson;
+                if(data.Length>65536)return;
+                ready=true;
+                Console.WriteLine(data);Console.Out.Flush();
+            };
+            Arrange(false);
+            core.Navigate(page);
+        }catch{Report(new {type="error"});Close();}
+    }
+    async void Finish(object sender,FormClosingEventArgs e){
+        if(released)return;
+        e.Cancel=true;if(closing)return;
+        Report(new {type="dismiss"});
+        closing=true;
+        if(!SystemInformation.HighContrast&&SystemInformation.IsMenuAnimationEnabled){
+            for(int step=3;step>=1;step--){Opacity=step*.23;await Task.Delay(28);}
+        }
+        Hide();view.Dispose();
+        if(environment!=null)await Task.WhenAny(drained.Task,Task.Delay(3600));
+        released=true;BeginInvoke(new Action(Close));
+    }
+}

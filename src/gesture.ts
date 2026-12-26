@@ -8,7 +8,7 @@ export class Gesture {
   private app=''
   private timer?:NodeJS.Timeout
   constructor(private dataDir:string){}
-  sync(app:string,held:boolean,_owned:boolean){
+  sync(app:string,held:boolean){
     if(!held&&!this.app)return
     if(held&&app===this.app)return
     clearInterval(this.timer)

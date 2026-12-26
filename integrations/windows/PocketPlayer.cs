@@ -25,7 +25,7 @@ sealed class PocketPlayer : Form {
     CoreWebView2Environment environment;
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
-    int volume = 25;
+    int volume = 25,phoneX,phoneWidth;
     DateTime opened = DateTime.UtcNow;
     protected override bool ShowWithoutActivation { get { return true; } }
 
@@ -34,7 +34,8 @@ sealed class PocketPlayer : Form {
         if (args.Length != 3 || !Regex.IsMatch(args[0], @"\ABV[0-9a-zA-Z]{10}\z") ||
             !int.TryParse(args[1], out part) || part < 1 || part > 10000 || !Path.IsPathRooted(args[2])) return;
         SetProcessDPIAware();
-        Console.OutputEncoding=new UTF8Encoding(false);
+        Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
+        Console.SetIn(new StreamReader(Console.OpenStandardInput(),Encoding.UTF8));
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new PocketPlayer(args[0],part,args[2]));
@@ -92,6 +93,18 @@ sealed class PocketPlayer : Form {
         Left=first?a.Left+Math.Max(12,(a.Width-Width)/3):Math.Max(a.Left,Math.Min(Left,a.Right-Width));
         Top=first?a.Top+Math.Max(12,(a.Height-Height)/3):Math.Max(a.Top,Math.Min(Top,a.Bottom-Height));
         zoom.Text=compact?"展开":"小窗";
+        DockVideo();
+    }
+    void DockVideo(){
+        if(phoneWidth<1||WindowState!=FormWindowState.Normal)return;
+        var a=Screen.FromControl(this).WorkingArea;
+        if(phoneX>=a.Right||phoneX+phoneWidth<=a.Left)return;
+        int left=phoneX-a.Left-16,right=a.Right-phoneX-phoneWidth-16;
+        if(Math.Max(left,right)<Width&&Math.Max(left,right)>=MinimumSize.Width){
+            Width=Math.Max(left,right);Height=Width*9/16+bar.Height+40;
+        }
+        Left=right>=Width?phoneX+phoneWidth+12:Math.Max(a.Left,phoneX-Width-12);
+        Top=Math.Max(a.Top,Math.Min(Top,a.Bottom-Height));
     }
     async void ReadPipe(){
         try {
@@ -146,6 +159,11 @@ sealed class PocketPlayer : Form {
         if(closing)return;
         if(op=="close"){Close();return;}
         if(op=="zoom"&&WindowState!=FormWindowState.Minimized){compact=!compact;SizePlayer(false);return;}
+        if(op.StartsWith("dock:")){
+            var parts=op.Substring(5).Split(',');
+            if(parts.Length==2&&int.TryParse(parts[0],out phoneX)&&int.TryParse(parts[1],out phoneWidth))DockVideo();
+            return;
+        }
         if(op.StartsWith("watch:")){await Watch(op.Substring(6));return;}
         if(core==null)return;
         try{

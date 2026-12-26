@@ -19,7 +19,7 @@ export function createPhone(onChange) {
   }
   function close() {
     if (phase==='putting' || phase==='rest') return
-    if (phase==='waiting') return reset()
+    if (phase==='waiting') {pinned=false;return reset()}
     cancel(); phase='putting'; owned=false; pinned=false; timer=setTimeout(reset,delay.put); emit()
   }
   function renew() {

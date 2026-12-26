@@ -37,7 +37,7 @@ export function receipt(value:Record<string,unknown>,cap=200){
       if(estimateTokens(page(mid))<=cap)lo=mid
       else hi=mid-1
     }
-    let end=text.slice(0,lo).replace(/\[(?:L\d*)?$|[\ud800-\udbff]$/,'').length
+    const end=text.slice(0,lo).replace(/\[(?:L\d*)?$|[\ud800-\udbff]$/,'').length
     if(!end){
       // One exceptionally long URL may exceed the whole allowance. Skip only its marker.
       const skip=text.match(/^\[L\d+\]/)?.[0].length??1
@@ -120,7 +120,7 @@ export class Reader {
       const links=Object.entries(m.links??{}).map(([id,url])=>({id,url}))
       const chunk=body.slice(offset,offset+24000)
       const part=body.length>offset+chunk.length?chunk.replace(/\[(?:L\d*)?$|[\ud800-\udbff]$/,''):chunk
-      const shown=links.length?linked(part,links):{text:part,links:[]}
+      const shown=linked(part,links)
       return {kind:a.kind,title:cut(m.title,96),...shown,offset,
         next:body.length>offset+part.length?offset+part.length:undefined,items,author:m.scope.author,bvid:m.scope.bvid,nextPage:m.nextBatch}
     } catch(e) {

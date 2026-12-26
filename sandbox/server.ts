@@ -11,8 +11,8 @@ import type {WorldHost} from 'cortico/core/types.ts'
 
 const root=fileURLToPath(new URL('../',import.meta.url))
 const local=join(root,'.sandbox',process.argv.includes('--smoke')?'smoke-'+randomUUID():'lab')
-const base=resolve(process.env.POCKET_FIGURE??'D:/Xingli-Coopanion/data/home/companion/data/figures/xingli')
-const kit=resolve(process.env.POCKET_KIT??'D:/Xingli-Coopanion/resources/app/node_modules/cortico-world-desktop-pet/web/kit')
+const base=resolve(process.env.POCKET_FIGURE??'.sandbox/xingli-pocket')
+const kit=resolve(process.env.POCKET_KIT??'.sandbox/kit')
 const smoke=process.argv.includes('--smoke')
 let port=smoke?0:Number(process.env.POCKET_PORT??43127)
 let origin=''
