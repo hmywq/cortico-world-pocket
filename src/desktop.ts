@@ -4,6 +4,9 @@ import {existsSync,mkdirSync,readFileSync} from 'node:fs'
 import {join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {z} from 'zod'
+import {randomUUID} from 'node:crypto'
+import {waitWithSignal} from './surf/network.ts'
+import {mediaSchema,networkGuard,type Media} from './edge.ts'
 
 export const executable=(name:string)=>{
   const file=fileURLToPath(new URL('../player/'+name+'.exe',import.meta.url))
@@ -23,7 +26,7 @@ const bounds=z.object({x:z.number().int(),y:z.number().int(),w:z.number().int(),
   folded:z.boolean(),scale:z.number().int(),browser:z.number().int()})
 export type Bounds=z.infer<typeof bounds>
 type Args=Record<string,unknown>
-const rpc=z.object({id:z.number().int(),method:z.enum(['state','notes','history','preview','organize','export','memory','memory-excerpts','memory-prepare','memory-cancel','memory-confirm','app-page','app-action','read','act','pin','preview-app','alarms','video','touch']),arg:z.record(z.string(),z.unknown())})
+const rpc=z.object({id:z.number().int(),method:z.enum(['state','notes','history','preview','organize','export','memory','memory-excerpts','memory-prepare','memory-cancel','memory-confirm','app-page','app-action','read','act','pin','preview-app','alarms','video','touch','picture']),arg:z.record(z.string(),z.unknown())})
 
 export class Desktop {
   private child?:ChildProcessWithoutNullStreams
@@ -31,8 +34,58 @@ export class Desktop {
   private ready=false
   private wanted=false
   private position?:Bounds
+  private guard?:ReturnType<typeof networkGuard>
+  private waiting=new Map<string,(data?:Args)=>void>()
+  private listeners=new Set<()=>void>()
+  private markReady(){
+    this.ready=true
+    for(const notify of this.listeners)notify()
+    this.listeners.clear()
+  }
+  private release(){
+    for(const notify of this.listeners)notify()
+    this.listeners.clear()
+    const guard=this.guard
+    this.guard=undefined
+    void guard?.then(g=>g.close()).catch(()=>{})
+    for(const finish of this.waiting.values())finish()
+    this.media()
+  }
+  leave(){
+    if(this.guard)this.send({type:'edge-stop'})
+    this.release()
+  }
+  async edge(action:Args,parent:AbortSignal){
+    parent.throwIfAborted()
+    if(!this.guard&&!['go','visual'].includes(String(action.kind)))throw Error('请先用 go 打开网页')
+    this.open()
+    const child=this.child
+    if(this.position?.folded)this.command('unfold')
+    if(!child||this.exiting)throw Error('需要 Windows 独立手机，请使用 page 文字阅读')
+    const signal=AbortSignal.any([parent,AbortSignal.timeout(action.kind==='frame'?3500:21000)])
+    const guard=this.guard??=networkGuard()
+    let notify:(()=>void)|undefined
+    try{
+      const [net]=await waitWithSignal(Promise.all([guard,this.ready?Promise.resolve():new Promise<void>(resolve=>{
+        this.listeners.add(notify=resolve)
+      })]),signal)
+      if(this.child!==child||!this.ready||guard!==this.guard||this.exiting||!child.stdin.writable)throw Error('手机已收起')
+      const ticket=randomUUID()
+      return await new Promise<Args>((resolve,reject)=>{
+        const abort=()=>{if(action.kind!=='frame')this.send({type:'edge-cancel',ticket});this.waiting.get(ticket)?.()}
+        this.waiting.set(ticket,data=>{
+          this.waiting.delete(ticket)
+          signal.removeEventListener('abort',abort)
+          if(!data||data.error)reject(Error(typeof data?.error==='string'?data.error.slice(0,96):'本次浏览已停止'))
+          else resolve(data)
+        })
+        signal.addEventListener('abort',abort,{once:true})
+        this.send({type:'edge',ticket,action,proxy:net.server})
+      })
+    }finally{if(notify)this.listeners.delete(notify);if(action.kind==='visual'&&guard===this.guard)this.release()}
+  }
   constructor(private bot:string,private root:string,private invoke:(method:string,arg:Args)=>Promise<unknown>,
-              private dismiss:()=>void,private place:(pos:Bounds)=>void,private activity:()=>void){}
+              private dismiss:()=>void,private place:(pos:Bounds)=>void,private activity:()=>void,private media:(m?:Media)=>void,private toggle:(enabled:boolean)=>void){}
   state(){return this.child?{pid:this.child.pid,ready:this.ready,...this.position}:null}
   send(event:Args){
     if(this.ready&&this.child?.stdin.writable&&!this.exiting)this.child.stdin.write(JSON.stringify(event)+'\n')
@@ -57,15 +110,24 @@ export class Desktop {
       try{event=JSON.parse(line)}catch{return}
       if(event?.type==='bounds'){
         const b=bounds.safeParse(event)
-        if(b.success){this.position=b.data;this.place(b.data)}
-      }else if(event?.type==='dismiss'){this.wanted=false;this.dismiss()}
+        if(b.success){
+          this.position=b.data;this.place(b.data)
+          if(b.data.folded){if(!b.data.browser)this.ready=false;this.leave()}
+        }
+      }else if(event?.type==='edge-result'){
+        if(typeof event.ticket==='string')this.waiting.get(event.ticket)?.(event.data)
+      }else if(event?.type==='edge-media'){
+        if(this.guard)this.media(mediaSchema.safeParse(event.data).data)
+      }else if(event?.type==='edge-close')this.release()
+      else if(event?.type==='cowatch')this.toggle(event.enabled===true)
+      else if(event?.type==='dismiss'){this.wanted=false;this.dismiss()}
       else if(event?.type==='touch')this.activity()
-      else if(event?.type==='ready')this.ready=true
+      else if(event?.type==='ready')this.markReady()
       else{
         const request=rpc.safeParse(event)
         if(!request.success)return
         const {id,method,arg}=request.data
-        this.ready=true
+        this.markReady()
         if(method!=='state')this.activity()
         this.invoke(method,arg).then(value=>{
           if(child===this.child)this.send({id,value})
@@ -73,6 +135,7 @@ export class Desktop {
       }
     })
     child.once('close',()=>{
+      this.release()
       const again=this.wanted&&!!this.exiting
       this.child=undefined;this.position=undefined;this.ready=false;this.exiting=undefined
       if(again)this.open()
@@ -80,6 +143,7 @@ export class Desktop {
   }
   async close(){
     this.wanted=false
+    this.release()
     if(this.exiting)return this.exiting
     const child=this.child
     if(!child)return

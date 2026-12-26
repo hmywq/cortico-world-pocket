@@ -4,6 +4,9 @@ import {existsSync,mkdirSync} from 'node:fs'
 import {dirname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {z} from 'zod'
+import {Cowatch,type Progress} from './cowatch.ts'
+import {edgeOps,edgeAction,edgeView,decodeShot,type Media} from './edge.ts'
+import type {BlobInput} from 'cortico/core/types.ts'
 import {Desktop,deployment} from './desktop.ts'
 import {viewer,type Inspect} from './vision.ts'
 import {Gesture} from './gesture.ts'
@@ -56,6 +59,36 @@ export class PocketWorld implements World {
   private touchTimer?:NodeJS.Timeout
   private sequence=0
   private frameCount=0
+  private mobile?:Media
+  private browsing?:AbortController
+  private together=new Cowatch(()=>this.host,signal=>this.frame(signal,true),
+    (bv,p,s,signal)=>this.reader.nearby(bv,p,s,signal),enabled=>{
+      this.desktop?.send({type:'edge-mode',enabled})
+      this.player.mode?.(enabled)
+      this.send({type:'cowatch',enabled})
+    })
+  private mode(enabled:boolean){
+    if(enabled&&!this.progress())throw Error('请先打开视频')
+    this.together.set(enabled)
+  }
+  private toggle=(enabled:boolean)=>{
+    try{this.mode(enabled)}catch{this.together.set(false)}
+  }
+  private sample=()=>{
+    if(!this.watchJob)this.together.pulse(this.progress())
+  }
+  private onMedia=(media?:Media)=>{
+    if(this.mobile&&!media){
+      this.watchJob?.abort()
+      this.together.set(false)
+    }
+    this.mobile=media
+    if(media)this.sample()
+  }
+  private async frame(signal:AbortSignal,auto=false){
+    if(!this.mobile||!this.desktop)return this.player.frame(signal,auto)
+    return decodeShot(await this.desktop.edge({kind:'frame',on:auto},signal))
+  }
   readonly phone=createPhone((state:{phase:string,app:string,owned:boolean})=>{
     const active=state.phase!=='rest'&&state.phase!=='putting'
     this.gesture.sync(state.app,active&&!this.standalone)
@@ -64,7 +97,14 @@ export class PocketWorld implements World {
       refresh()
       this.modeTimer=setInterval(refresh,15000).unref()
     }
+    if(!active||state.app!=='browser'){
+      this.browsing?.abort()
+      this.desktop?.leave()
+      if((!active||state.app!=='video')&&this.together.state().enabled)this.together.set(false)
+    }
     if(!active){
+      if(this.player.state()&&this.life)void this.player.close().catch(()=>this.host?.log.warn('等待播放窗退出'))
+      this.watchJob?.abort()
       this.reading?.abort();this.lastDisplay=undefined
       clearInterval(this.touchTimer);this.touchTimer=undefined
       clearInterval(this.modeTimer);this.modeTimer=undefined
@@ -91,10 +131,12 @@ export class PocketWorld implements World {
     this.gesture=new Gesture(ctx.dataDir)
     this.player=createPlayer(ctx.dataDir,()=>{
       this.watchJob?.abort()
+      this.together.set(false)
       this.title=''
       if(this.phone.state().app==='video'||this.phone.state().owned)this.phone.close()
       this.send({type:'video',open:false})
     })
+    this.player.listen?.(this.sample,this.toggle)
   }
   async start(_host:WorldHost){
     if(this.life)return
@@ -102,7 +144,7 @@ export class PocketWorld implements World {
     this.inspect??=viewer(this.ctx.botDir,_host)
     if(_host.modelFacts&&process.platform==='win32'){
       this.desktop=new Desktop(this.ctx.botDir,this.ctx.dataDir,(method,arg)=>this.panel(method,arg),
-        ()=>{this.phone.close();this.watchJob?.abort();void this.player.close().catch(()=>this.host?.log.warn('播放窗未及时退出'))},position=>this.player.dock?.(position),()=>this.phone.touch())
+        ()=>{this.phone.close();this.watchJob?.abort();void this.player.close().catch(()=>this.host?.log.warn('播放窗未及时退出'))},position=>{this.player.dock?.(position);if(position.folded)this.together.set(false)},()=>this.phone.touch(),this.onMedia,this.toggle)
     }
     const path=join(this.ctx.dataDir,'pocket')
     mkdirSync(path,{recursive:true})
@@ -126,6 +168,7 @@ export class PocketWorld implements World {
   }
   async stop(){
     this.life?.abort(); this.life=undefined; this.seq++
+    this.together.set(false);this.reader.clear()
     this.reading?.abort();this.reading=undefined;this.running=[];this.pendingPlan=undefined
     this.phone.reset();this.phone.pin(false);this.phone.pose('idle')
     for(const s of this.sockets)s.close('已停止')
@@ -211,7 +254,7 @@ export class PocketWorld implements World {
   }
   envPromptVars(){return {}}
   tools():ToolDef[]{
-    return [{...spec[0],handler:async(input,ctx)=>{
+    return [{...spec[0],interruptible:true,handler:async(input,ctx)=>{
       const parsed=request.safeParse(input)
       const invalid={text:'{"ok":false,"error":"请按当前屏幕提示操作"}',failed:true as const}
       if(!parsed.success)return invalid
@@ -226,8 +269,8 @@ export class PocketWorld implements World {
       else if(extension)reply=await this.execute('app',{op,app,args},ctx.signal)
       else if(['play','close','save','rename'].includes(op))reply=await this.execute('act',{op,...args},ctx.signal)
       else reply=await this.execute('read',{kind:op,...args},ctx.signal)
-      const {text,failed}=reply
-      return {text,...(failed?{failed:true as const}:{})}
+      const {text,failed,blobs}=reply
+      return {text,...(blobs?{blobs}:{}),...(failed?{failed:true as const}:{})}
     }}]
   }
   private async screen(signal:AbortSignal):Promise<Payload>{
@@ -243,28 +286,35 @@ export class PocketWorld implements World {
     if(!builtin)return {ok:true,app:id,...await this.apps.page(id,signal)}
     if(id==='memory')return {ok:true,app:id,mode:'主人面板查改，桌宠沿用原生记忆工具'}
     const video=id==='browser'?this.progress():null
+    if(video)return {ok:true,app:id,video:{...video,title:video.title.slice(0,30)},cowatch:this.together.state().enabled,
+      actions:{watch:'当前帧',cowatch:'on',...(this.mobile?{wide:'on',snapshot:'编号',tap:'id',leave:'退出网页'}:{close:'关闭播放'})}}
     return {ok:true,app:id,actions:builtin.actions,...(id==='notes'?{rev:this.store.rev}:{}),
-      ...(id==='about'?{name:this.store.name}:{}),...(video?{video:{...video,title:video.title.slice(0,40)}}:{})}
+      ...(id==='about'?{name:this.store.name}:{})}
   }
-  private progress(){
+  private progress():Progress|null{
+    if(this.mobile){
+      const {bvid,page,seconds,duration,title,frames,paused,ended}=this.mobile
+      return {bvid,page,title,currentTime:seconds,duration,frames,paused,ended}
+    }
     const current=this.player.state()
     if(!current)return null
     const {bvid,page,media}=current
     const m=media&&'seconds' in media?media:null
-    return {bvid,page,title:this.title||m?.title||bvid,currentTime:m?.seconds,duration:m?.duration,paused:m?.paused}
+    return {bvid,page,title:this.title||m?.title||bvid,currentTime:m?.seconds,duration:m?.duration,paused:m?.paused,ended:m?.ended,frames:m?.frames}
   }
   private async watch(parent:AbortSignal){
     if(this.watchJob)throw Error('正在看本次画面')
     const current=this.progress()
     if(!current||current.currentTime==null)throw Error('还没有可读的播放画面')
+    this.together.cancel()
     const job=this.watchJob=new AbortController()
     const signal=AbortSignal.any([job.signal,parent,AbortSignal.timeout(34000)])
     try{
       this.display('browser',{action:'watch',label:'正在看这一帧'})
-      const shot=await this.player.frame(signal)
+      const shot=await this.frame(signal)
       this.frameCount++
       try{
-        const near=this.reader.nearby(current.bvid,current.page,shot.seconds,AbortSignal.any([signal,AbortSignal.timeout(4200)])).catch(()=>'')
+        const near=current.bvid?this.reader.nearby(current.bvid,current.page,shot.seconds,AbortSignal.any([signal,AbortSignal.timeout(4200)])).catch(()=>''):''
         const seen=await this.inspect!(shot,signal)
         const captions=await near
         signal.throwIfAborted()
@@ -276,6 +326,8 @@ export class PocketWorld implements World {
   }
   async execute(api:'act'|'read'|'app',args:Args,parent?:AbortSignal) {
     let cap=200
+    let blobs:BlobInput[]|undefined
+    let projected:Payload|undefined
     let result:Payload
     let failed=false
     const life=this.life
@@ -300,6 +352,7 @@ export class PocketWorld implements World {
           const p=play.safeParse(args)
           if(!p.success)throw Error('请提供 BV 号和有效分 P')
           this.reading?.abort()
+          this.together.set(false);this.title=''
           this.phone.open('video','准备播放 · P'+p.data.page,true)
           this.display('browser',{action:'play',bvid:p.data.bvid,part:p.data.page})
           await this.player.open(p.data.bvid,p.data.page)
@@ -331,6 +384,38 @@ export class PocketWorld implements World {
           else {this.reading?.abort();this.watchJob?.abort();this.phone.close();await Promise.all([this.player.close(),this.desktop?.close()])}
           result=await this.screen(signal)
         }
+      }else if(args.kind==='cowatch'){
+        const data=z.strictObject({kind:z.literal('cowatch'),on:z.boolean()}).parse(args)
+        this.mode(data.on)
+        result={ok:true,...this.together.state()}
+      }else if(edgeOps.has(String(args.kind))){
+        const action=edgeAction(args)
+        if(!this.desktop)throw Error('需要 Windows 独立手机。可用 page、bili、search 阅读')
+        if(['drag','hidden','sleep'].includes(this.phone.state().mode))throw Error('请在桌宠停稳后打开')
+        if(action.kind==='leave'){
+          this.browsing?.abort();this.desktop.leave()
+          result={ok:true}
+        }else{
+          if(this.player.state())throw Error('独立播放中，请先 close 再打开网页')
+          this.reading?.abort()
+          this.phone.open('browser','手机浏览')
+          this.display('browser',{action:'web'})
+          this.browsing?.abort()
+          const operation=this.browsing=new AbortController()
+          const browsing=AbortSignal.any([signal,operation.signal])
+          let response=await this.desktop.edge(action,browsing)
+          if(action.kind==='tap'&&response.card){
+            const id=await this.reader.resolveCard(response,browsing)
+            if(!this.desktop||this.phone.state().app!=='browser'||this.phone.state().phase==='putting')throw Error('已离开浏览器')
+            response=await this.desktop.edge({kind:'go',url:'https://player.bilibili.com/player.html?bvid='+id+'&p=1&autoplay=1&muted=1&danmaku=0&refer=0'},browsing)
+          }
+          const reply=edgeView.parse(response)
+          const elements=reply.elements
+          if(reply.notice){failed=true;result={ok:false,error:reply.notice}}
+          else result={ok:true,...reply}
+          cap=600
+          if(elements)while(elements.length&&estimateTokens(JSON.stringify(result))>cap)elements.pop()
+        }
       }else if(args.kind==='watch'){
         if(Object.keys(args).length!==1)throw Error('watch 仅查看本机当前播放窗')
         cap=800
@@ -355,13 +440,19 @@ export class PocketWorld implements World {
       }else {
         if(['drag','hidden','sleep'].includes(this.phone.state().mode))throw Error('请在桌宠停稳后阅读')
         this.reading?.abort()
+        this.browsing?.abort();this.desktop?.leave()
         const request=this.reading=new AbortController()
         const combined=AbortSignal.any([signal,request.signal])
         this.phone.open('browser','正在查阅',true)
         const params={kind:args.kind,q:args.q,bvid:args.bvid,url:args.url}
         this.display('browser',{action:'loading',params})
         try{
-          const page=await this.reader.read(args,combined)
+          const {projection,attachment,...page}=await this.reader.read(args,combined,this.desktop?async(url,page,signal)=>{
+            const data=await this.desktop!.edge({kind:'visual',url,page},signal)
+            return {bytes:decodeShot(data,1150000).jpeg,pages:z.number().int().positive().parse(data.pages),title:String(data.title??'')}
+          }:undefined)
+          projected=projection
+          if(attachment)blobs=[attachment]
           combined.throwIfAborted()
           cap=800
           result={ok:true,...page}
@@ -382,33 +473,26 @@ export class PocketWorld implements World {
       result={ok:false,error:(/ENOENT|EACCES|fetch failed|ECONNREFUSED|SQLITE|[A-Z]:\\/i.test(message)?'资料暂不可用，请核对连接和权限':message).slice(0,120)}
     }
     // UI owns the full result. The model gets a bounded and separately projected view.
-    let view=result
-    if(cap===800&&args.kind!=='watch'&&!failed){
-      const {links,items,text,...page}=result
-      const rows=items as unknown[]
-      const start=rows.length?Number(page.offset):0
-      view={...page,text,items:rows.slice(start),links}
-    }
-    const text=receipt(view,cap)
+    const text=receipt(failed?result:projected??result,cap)
     const reply={text,failed,bytes:Buffer.byteLength(text),tokens:estimateTokens(text)}
     if(life===this.life && life){
       this.send({type:'receipt',...reply})
-      if(!failed&&cap===800&&args.kind!=='watch')this.display('browser',{action:'result',page:result,params:args})
+      if(!failed&&projected)this.display('browser',{action:'result',page:result,params:args})
       if(!failed&&args.kind==='watch')this.display('browser',{action:'seen',label:result.description})
       if(failed&&this.phone.state().app==='browser'&&!this.reading)this.display('browser',{action:'error',label:result.error})
       if(!failed&&(args.op==='save'||args.kind==='notes'))this.display('notes',{id:result.id,query:args.q,action:args.op??args.kind})
     }
-    return {...reply,data:result}
+    return {...reply,data:result,blobs:failed?undefined:blobs}
   }
   async panel(method:string,arg:Args={}):Promise<unknown>{
     const db=this.store
     switch(method){
       case 'state':return {standalone:this.standalone,name:db.name,apps:this.apps.list(),rev:db.rev,phone:this.phone.state(),undo:db.canUndo,video:this.player.state(),progress:this.progress(),
-        desktop:this.desktop?.state(),framesRequested:this.frameCount,display:this.lastDisplay}
+        desktop:this.desktop?.state(),cowatch:this.together.state(),framesRequested:this.frameCount,display:this.lastDisplay}
       case 'touch':this.phone.touch();return true
       case 'alarms':return this.native.alarms(this.life!.signal)
       case 'window':this.desktop?.command(z.enum(['fold','unfold','scale']).parse(arg.command));this.phone.touch();return true
-      case 'video':this.player.control(command.parse(arg.command));return {ok:true}
+      case 'video':if(arg.command==='pause')this.together.cancel();this.player.control(command.parse(arg.command));return {ok:true}
       case 'pin':this.phone.pin(arg.pin===true);return this.phone.state()
       case 'preview-app':{
         const app=z.string().parse(arg.app)
@@ -435,7 +519,11 @@ export class PocketWorld implements World {
       case 'memory-cancel':this.native.cancel(String(arg.token));return true
       case 'memory-confirm':return this.native.confirm(arg,this.life!.signal)
       case 'memory':return this.native.memory(arg.path===undefined?undefined:String(arg.path),this.life!.signal)
-      case 'read':case 'act':return this.execute(method,arg)
+      case 'picture':return this.reader.picture(String(arg.pageRef))
+      case 'read':case 'act':{
+        const {blobs,...publicReply}=await this.execute(method,arg)
+        return publicReply
+      }
       default:throw Error('未开放的面板操作')
     }
   }
@@ -459,6 +547,6 @@ export class PocketWorld implements World {
 }
 const definition:WorldDefinition<Config>={
   id:'pocket',label:'口袋手机',defaults:()=>({enabled:false,consoleUrl:'auto'}),
-  create:ctx=>new PocketWorld(ctx),describe:{tools:spec,events:[]}
+  create:ctx=>new PocketWorld(ctx),describe:{tools:spec,events:[{type:'pocket.cowatch',description:'一起看时的关键帧、附近字幕或结束提醒',trigger:'debounce'}]}
 }
 export default definition

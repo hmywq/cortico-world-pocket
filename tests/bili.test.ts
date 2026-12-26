@@ -25,6 +25,16 @@ it('B站响应解析覆盖混合搜索结果、149 分P、时间轴和热评，�
  const brief=receipt(info,800)
  expect(estimateTokens(brief)).toBeLessThanOrEqual(800)
  expect(JSON.parse(brief).items.length).toBeGreaterThan(1)
+ let slice=info.projection
+ const parts=[]
+ for(let n=0;n<149;n++){
+   parts.push(...(slice.items??[]))
+   if(!slice.cursor)break
+   slice=(await reader.read({kind:'info',bvid,cursor:slice.cursor})).projection
+ }
+ expect(parts).toEqual(info.items)
+ expect((await reader.read({kind:'subtitles',bvid,p:2})).page).toBe(2)
+ await expect(reader.read({kind:'subtitles',bvid,cid:2,p:3})).rejects.toThrow('不一致')
  expect((await reader.read({kind:'subtitles',bvid,cid:2})).text).toContain('第一节介绍极限')
  expect(await reader.nearby(bvid,1,1,new AbortController().signal)).toContain('第一节介绍极限')
  expect(await reader.nearby(bvid,1,109,new AbortController().signal)).toBe('')

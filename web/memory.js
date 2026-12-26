@@ -34,7 +34,7 @@ export function memoryView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toas
           const index=priority(row)
           const btn=list.ownerDocument.createElement('button')
           btn.className='journal';btn.title=path
-          btn.innerHTML='<span class="symbol tone'+index+'">'+icon(groups[index][2])+'</span><span class="snippet"><strong>'+esc(title)+(title!==category?'<em>'+category+'</em>':'')+'</strong><small>'+esc(snippets[i].summary)+'</small></span>'+icon('chevron-right')
+          btn.innerHTML='<span class="symbol tone'+index+'">'+icon(groups[index][2])+'</span><span class="snippet"><strong>'+esc(title)+(title!==category&&category!=='交接文档'?'<em>'+category+'</em>':'')+'</strong><small>'+esc(snippets[i].summary)+'</small></span>'+icon('chevron-right')
           btn.onclick=async()=>{
             if(btn.disabled)return
             btn.disabled=true

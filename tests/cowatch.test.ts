@@ -1,0 +1,67 @@
+import {it,expect,vi} from 'vitest'
+import type {WorldHost,DeferredEventSpec} from 'cortico/core/types.ts'
+import {Cowatch} from '../src/cowatch.ts'
+
+it('连续陪看只消费已播放的新帧，取消时撤回待交付内容并清零，片尾只发一次',async()=>{
+  vi.useFakeTimers()
+  try{
+    const queue:DeferredEventSpec[]=[]
+    const host={modelFacts:{accepts:()=>true},pushDeferred:(event:DeferredEventSpec)=>queue.push(event)} as unknown as WorldHost
+    const frames:Buffer[]=[]
+    const read=vi.fn(async()=>{
+      const jpeg=Buffer.alloc(1024,1);jpeg[0]=255;jpeg[1]=216;frames.push(jpeg)
+      return {jpeg,source:'player' as const,seconds:2}
+    })
+    const mode=new Cowatch(()=>host,read,async()=>'第一个知识点',()=>{})
+    const pulse=(currentTime:number,paused=false,ended=false)=>mode.pulse({bvid:'BV1234567890',page:1,title:'课',currentTime,paused,ended})
+    pulse(0);pulse(1);expect(read).not.toHaveBeenCalled()
+    mode.set(true)
+    pulse(1);pulse(2);pulse(3);await vi.advanceTimersByTimeAsync(1)
+    expect(read).toHaveBeenCalledOnce()
+    const deferred=queue.shift()!
+    expect(deferred.origin).toBe('external')
+    pulse(3,true)
+    expect(await deferred.render()).toBeNull()
+    expect(frames[0].some(Boolean)).toBe(false)
+    await vi.advanceTimersByTimeAsync(30000);pulse(3,true)
+    expect(read).toHaveBeenCalledOnce()
+    pulse(4);await vi.advanceTimersByTimeAsync(1)
+    const result=await queue.shift()!.render()
+    expect(result).toMatchObject({text:expect.stringContaining('第一个知识点'),blobs:[{mime:'image/jpeg'}]})
+    expect(frames[1].some(Boolean)).toBe(false)
+    pulse(5,true,true);pulse(5,true,true)
+    expect(queue).toHaveLength(1)
+    expect(await queue.shift()!.render()).toContain('已播完')
+    mode.set(false)
+    await vi.advanceTimersByTimeAsync(90000);pulse(22)
+    expect(read).toHaveBeenCalledTimes(2)
+    expect(mode.state()).toMatchObject({enabled:false,delivered:1,pending:false})
+  }finally{vi.useRealTimers()}
+})
+it('拒绝超预算帧，退避期间不重复提取',async()=>{
+ const host={modelFacts:{accepts:()=>true},pushDeferred:vi.fn()} as unknown as WorldHost
+ const jpeg=Buffer.alloc(120001,255)
+ const frame=vi.fn(async()=>({jpeg,source:'player' as const,seconds:1}))
+ const mode=new Cowatch(()=>host,frame,async()=>'',()=>{})
+ mode.set(true)
+ for(const currentTime of [1,2,3,4])mode.pulse({bvid:'',title:'视频',page:1,currentTime})
+ await new Promise(resolve=>setImmediate(resolve))
+ expect(frame).toHaveBeenCalledOnce()
+ expect(mode.state()).toMatchObject({dropped:1,pending:false})
+ expect(host.pushDeferred).not.toHaveBeenCalled()
+ expect(jpeg.some(Boolean)).toBe(false)
+})
+it('跨进程宿主通过带附件的即时事件传输，等到宿主确认才计数',async()=>{
+  const pushEvent=vi.fn(async (e:{blobs:Array<{bytes:Uint8Array}>})=>({blobs:e.blobs}))
+  const host={modelFacts:{accepts:()=>true},pushDeferred:vi.fn(),pushEvent} as unknown as WorldHost
+  const jpeg=Buffer.alloc(512,255);jpeg[1]=216
+  const watch=new Cowatch(()=>host,async()=>({jpeg,source:'video',seconds:2}),async()=>'附近字幕',()=>{})
+  watch.set(true)
+  for(const currentTime of [1,2])watch.pulse({title:'视频',bvid:'BV1234567890',page:1,currentTime})
+  await new Promise(resolve=>setImmediate(resolve))
+  expect(pushEvent).toHaveBeenCalledOnce()
+  expect(pushEvent.mock.calls[0][0].blobs[0].bytes[1]).toBe(216)
+  expect(host.pushDeferred).not.toHaveBeenCalled()
+  expect(watch.state().delivered).toBe(1)
+  expect(jpeg.some(Boolean)).toBe(false)
+})

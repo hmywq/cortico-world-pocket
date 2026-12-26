@@ -4,6 +4,7 @@ import {join} from 'node:path'
 import {childEnv,executable,type Bounds} from './desktop.ts'
 import {createInterface} from 'node:readline'
 import {z} from 'zod'
+import {networkGuard} from './edge.ts'
 import {randomUUID} from 'node:crypto'
 
 export const play=z.strictObject({op:z.literal('play'),bvid:z.string().regex(/^BV[A-Za-z0-9]{10}$/),page:z.number().int().min(1).max(10000).default(1)})
@@ -20,7 +21,9 @@ export interface Player {
   control(op:Command):void
   dock?(position:Bounds):void
   state():Video|null
-  frame(signal:AbortSignal):Promise<Shot>
+  listen?(sample:()=>void,toggle:(on:boolean)=>void):void
+  mode?(enabled:boolean):void
+  frame(signal:AbortSignal,auto?:boolean):Promise<Shot>
 }
 
 export class VideoWindow implements Player {
@@ -29,6 +32,10 @@ export class VideoWindow implements Player {
   private exited?:Promise<void>
   private changing=false
   private position?:Bounds
+  private sample?:()=>void
+  private toggle?:(enabled:boolean)=>void
+  listen(sample:()=>void,toggle:(enabled:boolean)=>void){this.sample=sample;this.toggle=toggle}
+  mode(enabled:boolean){if(this.child?.stdin.writable)this.child.stdin.write((enabled?'active':'quiet')+'\n')}
   dock(position:Bounds){
     this.position=position
     if(this.child?.stdin.writable)this.child.stdin.write('dock:'+position.x+','+position.w+'\n')
@@ -46,7 +53,8 @@ export class VideoWindow implements Player {
       const profile=join(this.root,'pocket','webview')
       mkdirSync(profile,{recursive:true})
       const env=childEnv()
-      const child=this.child=spawn(bin,[bvid,String(page),profile],{env,stdio:'pipe',shell:false})
+      const guard=await networkGuard()
+      const child=this.child=spawn(bin,[bvid,String(page),profile,guard.server],{env,stdio:'pipe',shell:false})
       this.video={bvid,page,pid:child.pid}
       child.stdin.on('error',()=>{})
       if(this.position)this.dock(this.position)
@@ -57,12 +65,14 @@ export class VideoWindow implements Player {
         if(line.length>2048)return
         try{
           const r=report.safeParse(JSON.parse(line))
-          if(r.success)this.video.media=r.data
+          if(r.success){this.video.media=r.data;this.sample?.()}
+          else {const result=JSON.parse(line);if(typeof result.cowatch==='boolean')this.toggle?.(result.cowatch)}
         }catch{ /* Invalid diagnostics are never shown or returned to the model. */ }
       })
       this.exited=new Promise(resolve=>{
         child.once('close',()=>{
-          if(this.child===child){this.reply?.();this.child=undefined;this.video=null;this.closed()}
+          void guard.close()
+          if(this.child===child){this.reply?.();this.child=undefined;this.video=null;if(!this.changing)this.closed()}
           resolve()
         })
       })
@@ -72,7 +82,7 @@ export class VideoWindow implements Player {
       })
     }finally{this.changing=false}
   }
-  async frame(signal:AbortSignal):Promise<Shot>{
+  async frame(signal:AbortSignal,auto=false):Promise<Shot>{
     signal.throwIfAborted()
     const child=this.child
     if(!child?.stdin.writable||this.reply)throw Error('播放尚未就绪或正在读帧')
@@ -87,12 +97,12 @@ export class VideoWindow implements Player {
           if(f&&f.request!==id)return
           if(!f||!Number.isFinite(f.seconds)||f.seconds<0||!['player','video'].includes(f.source)||typeof f.jpeg!=='string')throw Error()
           const jpeg=Buffer.from(f.jpeg,'base64')
-          if(jpeg.length<256||jpeg.length>262144||jpeg[0]!==255||jpeg[1]!==216)throw Error()
+          if(jpeg.length<256||jpeg.length>(auto?120000:262144)||jpeg[0]!==255||jpeg[1]!==216)throw Error()
           ok({seconds:f.seconds,jpeg,source:f.source})
         }catch{bad(Error('当前视频帧不可读，请等待画面就绪'))}
         clearTimeout(timer);signal.removeEventListener('abort',stop);this.reply=undefined
       }
-      child.stdin.write('watch:'+id+'\n')
+      child.stdin.write((auto?'sample:':'watch:')+id+'\n')
     })
   }
   control(op:Command){

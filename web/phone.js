@@ -5,6 +5,13 @@ const $=selector=>root.querySelector(selector)
 const view=$('#view')
 let installed=[],deviceName='',previousPoint
 const screen=$('.screen')
+const statusTime=$('#time')
+function tick(){
+ if(!statusTime.isConnected)return
+ statusTime.textContent=new Date().toTimeString().slice(0,5)
+ setTimeout(tick,60000-Date.now()%60000)
+}
+tick()
 const reduced=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 const title=id=>id==='home'?'我的桌面':installed.find(app=>app.id===id)?.name??'应用'
 const elastic='cubic-bezier(.22,1.35,.32,1)'
@@ -15,7 +22,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const date=ms=>new Date(ms).toLocaleString('zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
 const time=ms=>new Date(ms).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'})
 let active='home',phone={phase:'rest',held:false},pinned=detached,noticeTimer,version=0,screenKey=0
-let watching=false,interaction=0,latest=0
+let together=false,watching=false,interaction=0,latest=0
 const activity=view.ownerDocument.createElement('div')
 activity.className='activity'
 activity.setAttribute('aria-live','polite')
@@ -119,7 +126,6 @@ function phoneUpdate(state){
  }
  phone=state
  $('#phase').textContent=phases[state.phase]
- $('#time').textContent=time(Date.now())
  $('#measure').textContent=state.line||((state.held?'正在使用':'手机休眠')+' · '+($('#body')?.dataset.engine??'本地模式'))
  $('#take span').textContent=watching?'关闭播放':state.phase==='rest'||state.phase==='putting'?'掏出手机':'放回手机'
  onState(state)
@@ -159,7 +165,7 @@ async function homePage(key){
  for(const id of ['#first','#jot'])bind(id,async()=>{await openTab('notes');await editor()})
 }
 async function aboutPage(){
- scene('关于本机','<div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 · M4-A</small></div><form id="rename"><label>名称或型号<input name="name" maxlength="32" required value="'+esc(deviceName)+'"></label><button class="primary">'+icon('check')+' 保存名称</button></form>')
+ scene('关于本机','<div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 · M4-B</small></div><form id="rename"><label>名称或型号<input name="name" maxlength="32" required value="'+esc(deviceName)+'"></label><button class="primary">'+icon('check')+' 保存名称</button></form>')
  const form=$('#rename')
  form.onsubmit=async e=>{
    e.preventDefault()
@@ -209,7 +215,7 @@ async function notePage(key){
  const d=await api('notes',{q:query,archived,offset})
  if(key!==screenKey)return
  version=d.rev
- scene('轻量便签','<small class="boundary">随手记 · 不写入长期记忆</small><form id="find"><div class="row"><input name="q" aria-label="搜索便签" placeholder="搜内容、分类、标签" value="'+esc(query)+'"><button>查找</button><button id="add" class="primary" type="button">'+icon('plus')+' 新建</button></div></form>'+
+ scene('轻量便签','<small class="boundary">随手记 · 不写入长期记忆</small><form id="find"><div class="row"><input name="q" aria-label="搜索便签" placeholder="搜索便签…" value="'+esc(query)+'"><button>查找</button><button id="add" class="primary" type="button">'+icon('plus')+' 新建</button></div></form>'+
  '<div class="tools"><button id="latest" class="'+(!archived?'active':'')+'">时间线</button><button id="archived" class="'+(archived?'active':'')+'">已归档</button><button id="organize">'+icon('archive')+'一键整理</button>'+(d.undo?'<button id="undo">撤销</button>':'')+'</div>'+
  (d.items.map(noteRow).join('')||'<p class="card muted">这里暂时没有便签。</p>')+
  '<div class="tools">'+(offset?'<button id="prev">上一页</button>':'')+(d.items.length===50?'<button id="next">下一页</button>':'')+'<button id="md">导出 Markdown</button><button id="jsonFile">JSON</button></div>')
@@ -266,9 +272,19 @@ async function editor(n){
 }
 const memoryPage=memoryView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,current:key=>key===screenKey})
 async function browserPage(){
- scene('浏览器','<form id="lookup"><div class="row"><select name="kind" aria-label="来源"><option value="bili">B 站视频</option><option value="search">百科 / 贴吧</option><option value="page">网页正文</option><option value="info">BV 号</option></select><button class="primary" id="go">'+icon('search')+' 搜索</button></div><input name="value" placeholder="输入关键词、网址或 BV 号" aria-label="搜索或网址" required value="'+esc(lastParams?.q??lastParams?.url??lastParams?.bvid??'')+'"></form>'+
+ const mobile=desktop?'<div class="quick"><button id="openBili">刷 B 站</button><button id="openDouyin">看抖音</button><button id="openWeb">打开网址</button></div>':'<small class="muted">此处可查资料、看图和读 PDF，竖屏浏览请用 Windows 手机。</small>'
+ scene('浏览器',mobile+'<form id="lookup"><div class="row"><select name="kind" aria-label="来源"><option value="bili">B 站视频</option><option value="search">五站查梗</option><option value="page">网页 / 图片 / PDF</option><option value="visual">网页画面</option><option value="info">BV 号</option></select><button class="primary" id="go">'+icon('search')+' 搜索</button></div><input name="value" placeholder="输入关键词、网址或 BV 号" aria-label="搜索或网址" required value="'+esc(lastParams?.q??lastParams?.url??lastParams?.bvid??'')+'"></form>'+
  '<div class="tools"><button type="button" id="watch" class="primary">▶ 展开播放</button><small class="muted">粘贴 BV 号或视频链接</small></div><div id="playing" class="tools" hidden></div><div id="results"></div>')
  const form=$('#lookup')
+ const go=async url=>{
+   if(!url)throw Error('请先填写完整网址')
+   toast('正在打开手机网页')
+   const res=await tool('read',{kind:'go',url})
+   if(res.notice)toast(res.notice)
+ }
+ bind('#openBili',()=>go('bili'))
+ bind('#openDouyin',()=>go('douyin'))
+ bind('#openWeb',()=>go(form.elements.value.value.trim()))
  bind('#watch',()=>{
    const selected=parseVideo(form.elements.value.value.trim())
    if(!selected)throw Error('请先粘贴 BV 号或完整的 B 站链接，也可以先搜索')
@@ -279,6 +295,7 @@ async function browserPage(){
  form.onsubmit=e=>{
    e.preventDefault()
    const value=form.elements.value.value.trim()
+   if(form.elements.kind.value==='visual')return void browse({kind:'page',mode:'visual',url:value})
    const selected=parseVideo(value)
    if(selected)return void browse({kind:'info',bvid:selected.bvid})
    const kind=/^https?:\/\//i.test(value)?'page':/^BV[0-9A-Za-z]{10}$/.test(value)?'info':
@@ -306,11 +323,12 @@ function renderPlayer(){
  if(!box)return
  box.hidden=!watching
  if(!watching){box.replaceChildren();return}
- box.innerHTML='<span class="tag">一起看</span><button id="sizeVideo">小窗 / 展开</button><button id="closeVideo">关闭播放</button><button id="peek">看一眼当前画面</button><small>单次发图给当前模型</small><div class="reading" id="seen"></div>'
+ box.innerHTML='<span class="tag">一起看</span><button id="autoWatch" aria-pressed="'+together+'">'+(together?'安静播放':'主动陪看')+'</button><button id="sizeVideo">小窗 / 展开</button><button id="closeVideo">关闭播放</button><button id="peek">看一眼当前画面</button><small>单次发图给当前模型</small><div class="reading" id="seen"></div>'
  bind('#peek',async()=>{
    const data=await tool('read',{kind:'watch'})
    if($('#seen'))$('#seen').textContent=data.currentTime.toFixed(1)+' 秒 · '+data.description
  })
+ bind('#autoWatch',async()=>{const d=await tool('read',{kind:'cowatch',on:!together});together=d.enabled;renderPlayer()})
  bind('#sizeVideo',()=>api('video',{command:'zoom'}))
  bind('#closeVideo',async()=>{await tool('act',{op:'close'});watching=false;renderPlayer()})
 }
@@ -332,22 +350,39 @@ async function browse(params){
 function renderReading(data){
  const {kind,title,text,items,bvid,links}=data
  const card=(n,i)=>'<button class="entry" id="r'+i+'"><strong>'+esc(n.title)+'</strong><small>'+esc(n.bvid?n.author+' · '+n.duration:'P'+n.page+' · 查看字幕')+'</small></button>'+((n.bvid||bvid)&&kind!=='comments'?'<button class="playItem" id="play'+i+'">▶ 播放'+(n.page?' P'+esc(n.page):'')+'</button>':'')
- $('#results').innerHTML='<h3 class="listTitle">'+esc(title)+'</h3>'+
+ const paging=data.pages?'<div class="tools"><button id="prevDoc" '+(data.page<=1?'disabled':'')+'>上一页</button><b>'+data.page+' / '+data.pages+'</b><button id="nextDoc" '+(data.page>=data.pages?'disabled':'')+'>下一页</button></div>':''
+ $('#results').innerHTML='<h3 class="listTitle">'+esc(title)+'</h3>'+paging+
+ (data.image?'<button id="enlarge" class="previewImage" aria-label="放大图片"><img alt="正在读取图片"></button>':'')+
  (bvid?'<div class="tools"><button class="primary" id="playNow">▶ 播放</button><button id="info">简介 / 分 P</button><button id="cc">字幕</button><button id="hot">热评</button></div>':'')+
  (text?'<div class="reading card">'+esc(text)+'</div>':'')+items.map(card).join('')+
  links.map((l,i)=>'<button class="entry" id="ln'+i+'">'+esc(l.id)+' · '+esc(new URL(l.url).hostname)+'</button>').join('')+
  (data.next?'<button id="nextText">继续阅读</button>':'')+(kind==='bili'&&data.nextPage?'<button id="moreVideo">下一页</button>':'')+
- (!items.length&&!text?'<div class="card">未找到内容</div>':'')
- bind('#playNow',()=>watch(bvid))
+ (kind==='comments'&&data.more?'<button id="moreComments">下一批评论</button>':'')+
+ (!items.length&&!text&&!data.image?'<div class="card">未找到内容</div>':'')
+ if(data.image){
+   const img=$('#enlarge img')
+   api('picture',{pageRef:data.pageRef}).then(url=>{
+     if(img.isConnected&&/^data:image\/(png|jpeg|gif|webp);base64,/.test(url)){
+       img.onload=()=>img.isConnected&&$('#results').scrollIntoView?.({block:'start'})
+       img.src=url;img.alt=title
+     }
+   }).catch(e=>{img.alt=e.message})
+   bind('#enlarge',()=>img.parentElement.classList.toggle('zoomed'))
+ }
+ const turn=delta=>browse({kind:'page',pageRef:data.pageRef,page:data.page+delta,mode:data.format==='visual'?'visual':data.image?'auto':'text'})
+ bind('#nextDoc',()=>turn(1));bind('#prevDoc',()=>turn(-1))
+ bind('#moreComments',()=>browse({kind:'comments',bvid,sort:lastParams.sort,rpid:lastParams.rpid,cursor:data.more}))
+ bind('#playNow',()=>watch(bvid,data.page||1))
  items.forEach((n,i)=>bind('#play'+i,()=>watch(n.bvid||bvid,n.page||1)))
  bind('#info',()=>browse({kind:'info',bvid}))
  bind('#cc',()=>browse({kind:'subtitles',bvid}))
  bind('#hot',()=>browse({kind:'comments',bvid}))
  bind('#nextText',()=>browse({...lastParams,offset:data.next}))
  bind('#moreVideo',()=>browse({...lastParams,page:data.nextPage}))
- links.forEach((l,i)=>bind('#ln'+i,()=>browse({kind:'page',url:l.url})))
+ links.forEach((l,i)=>bind('#ln'+i,()=>browse({kind:'page',pageRef:data.pageRef,linkId:l.id})))
  items.forEach((n,i)=>bind('#r'+i,()=>browse(n.bvid?{kind:'info',bvid:n.bvid}:{kind:'subtitles',bvid,cid:n.cid})))
  view.scrollTop=0
+ if(data.image)$('#results').scrollIntoView?.({block:'start'})
 }
  const data=await api('state')
  installed=data.apps;setDevice(data.name)
@@ -366,7 +401,7 @@ function renderReading(data){
  bind('#demo',()=>demoAlarm())
  bind('#write',async()=>{await api('demo-write');toast('已模拟原生记忆动作')})
  editPin(pinned);drawIcons()
- version=data.rev;watching=!!data.video;phoneUpdate(data.phone)
+ version=data.rev;together=!!data.cowatch?.enabled;watching=!!data.video;phoneUpdate(data.phone)
 if(desktop)editPin(data.phone.pinned)
 if(desktop){
  animate(screen,[{transform:'translateY(24px) scale(.94)',opacity:.55},{transform:'none',opacity:1}],275,elastic)
@@ -413,6 +448,7 @@ listen(e=>{
     if(active==='home'||!installed.some(a=>a.id===active))void openTab('home',false)
   }
   if(e.type==='phone')phoneUpdate(e.state)
+  if(e.type==='cowatch'){together=e.enabled;renderPlayer()}
   if(e.type==='video'){watching=e.open;renderPlayer();phoneUpdate(phone)}
   if(e.type==='receipt')showReceipt(e)
   if(!lab&&e.type==='alarms'&&!isEditing()&&active==='clock'){

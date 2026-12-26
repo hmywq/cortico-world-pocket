@@ -9,6 +9,18 @@ const template=readFileSync('sandbox/index.html','utf8')
 const apps=new PhoneApps(()=>{})
 apps.register({id:'album',name:'相册',icon:'image',actions:[],render:()=>({title:'星空',text:'<img src=x>'}),run(){}})
 const path='handoffs/手记.md'
+it('状态栏独立跨分钟，便签在窄屏使用短提示',async()=>{
+ vi.useFakeTimers()
+ try{
+   vi.setSystemTime(new Date(2026,11,27,4,39,59,900))
+   const {phone,get}=await mount(true)
+   await phone.openTab('notes')
+   expect(get('#time').textContent).toBe('04:39')
+   await vi.advanceTimersByTimeAsync(200)
+   expect(get('#time').textContent).toBe('04:40')
+   expect(get('#find input').placeholder).toBe('搜索便签…')
+ }finally{vi.useRealTimers()}
+})
 async function mount(shadow){
  document.body.innerHTML=template.split('<body>')[1].split('</body>')[0]
  const root=shadow?document.body.appendChild(document.createElement('div')).attachShadow({mode:'open'}):document
