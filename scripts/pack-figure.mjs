@@ -3,7 +3,7 @@ import {join,resolve} from 'node:path'
 import assert from 'node:assert/strict'
 import {fileURLToPath} from 'node:url'
 const root=realpathSync(fileURLToPath(new URL('..',import.meta.url)))
-const source=resolve(process.env.POCKET_FIGURE || 'D:/Xingli-Coopanion/data/home/companion/data/figures/xingli')
+const source=resolve(process.env.POCKET_FIGURE || 'D:/Xingli-Coopanion/data/home/companion/data/figures/gemini-pet')
 const manifest=JSON.parse(readFileSync(join(source,'figure.json'),'utf8'))
 assert.equal(manifest.api,2)
 const orig=manifest.id
@@ -15,7 +15,7 @@ mkdirSync(join(root,'.sandbox'),{recursive:true})
 assert.equal(realpathSync(join(root,'.sandbox')),join(root,'.sandbox'))
 assert(!existsSync(out),'目录已存在，未覆盖本机伴随包')
 assert(!manifest.vocab.some(w=>['pocket','pocketoff'].includes(w.id)),'形象包已有同名动作')
-for(const file of ['companion.js','pocket-prop.js','pocket-entry.js'])assert(!existsSync(join(source,file)),'形象包文件名冲突')
+for(const file of ['companion.js','pocket-prop.js','pocket-entry.js','gemini.js','pocket-state.json'])assert(!existsSync(join(source,file)),'形象包文件名冲突')
 assert(!out.toLowerCase().startsWith(realpathSync(source).toLowerCase()+'/')&&!out.toLowerCase().startsWith(realpathSync(source).toLowerCase()+'\\'))
 cpSync(source,out,{recursive:true,filter:p=>{
   assert(!lstatSync(p).isSymbolicLink(),'不能打包链接')
@@ -23,16 +23,21 @@ cpSync(source,out,{recursive:true,filter:p=>{
   const name=p.slice(source.length+1).split(/[\\/]/).at(-1)
   if(name.startsWith('.')||name==='node_modules')return false
   if(lstatSync(p).isDirectory())return true
-  return /\.(js|json|png|jpg|jpeg|svg|webp|ogg|wav|mp3|css|moc3|bin)$/i.test(name)
+  return /^(?:NOTICE\.txt|ABOUTME-PETS-ATTRIBUTION\.md|LICENSE(?:\.txt)?)$/i.test(name)||/\.(js|json|png|jpg|jpeg|svg|webp|ogg|wav|mp3|css|moc3|bin)$/i.test(name)
 }})
-for(const item of ['pocket-prop.js','companion.js'])cpSync(join(root,'integrations','figure-shared',item),join(out,item))
+for(const item of ['pocket-prop.js','companion.js','gemini.js'])cpSync(join(root,'integrations','figure-shared',item),join(out,item))
+writeFileSync(join(out,'pocket-state.json'),'{"id":"","until":0}\n')
+if(orig==='gemini-pet'){
+  for(let i=16;i<=33;i++)assert(existsSync(join(source,'anim','action-058','f_'+String(i).padStart(4,'0')+'.webp')),'缺少横握帧')
+  manifest.presets=manifest.presets.map(p=>({...p,id:p.id==='gemini-pet'?'gemini-pet-pocket':p.id}))
+}
 const entry=manifest.entry, factory=manifest.export
 manifest.id=orig+'-pocket'
 manifest.name={zh:(orig==='xingli'?'星璃':manifest.name.zh??orig)+' · 口袋手机',en:orig+' Pocket'}
 manifest.entry='companion.js';manifest.export='createPocketBody'
 if(orig!=='xingli'){
   manifest.entry='pocket-entry.js'
-  manifest.effects={...manifest.effects,reach:2}
+  if(orig!=='gemini-pet')manifest.effects={...manifest.effects,reach:2}
   writeFileSync(join(out,manifest.entry),
     "import {attachBody} from './companion.js'\nexport async function createPocketBody(base,opts){\n"+
     " const mod=await import(new URL("+JSON.stringify(entry)+",base).href)\n"+

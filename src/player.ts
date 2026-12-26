@@ -1,0 +1,79 @@
+import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process'
+import {existsSync,mkdirSync} from 'node:fs'
+import {join} from 'node:path'
+import {fileURLToPath} from 'node:url'
+import {createInterface} from 'node:readline'
+import {z} from 'zod'
+
+export const play=z.strictObject({op:z.literal('play'),bvid:z.string().regex(/^BV[A-Za-z0-9]{10}$/),page:z.number().int().min(1).max(10000).default(1)})
+export const command=z.enum(['play','pause','mute','sound','zoom'])
+type Command=z.infer<typeof command>
+const sample=z.object({seconds:z.number().finite(),width:z.number().int(),height:z.number().int(),frames:z.number().int(),
+  audio:z.boolean(),volume:z.number(),muted:z.boolean(),paused:z.boolean(),compact:z.boolean(),ended:z.boolean(),browser:z.number().int()})
+const report=z.union([sample,z.object({error:z.enum(['navigation','runtime','no-media','webview'])})])
+type Video={bvid:string,page:number,pid?:number,media?:z.infer<typeof report>}
+export interface Player {
+  open(bvid:string,page:number):Promise<void>
+  close():Promise<void>
+  control(op:Command):void
+  state():Video|null
+}
+
+export class VideoWindow implements Player {
+  private child?:ChildProcessWithoutNullStreams
+  private video:Video|null=null
+  private exited?:Promise<void>
+  private changing=false
+  constructor(private root:string,private closed:()=>void){}
+  state(){return this.video}
+  async open(bvid:string,page:number){
+    const built=fileURLToPath(new URL('../player/PocketPlayer.exe',import.meta.url))
+    const bin=existsSync(built)?built:fileURLToPath(new URL('../dist/player/PocketPlayer.exe',import.meta.url))
+    if(process.platform!=='win32'||!existsSync(bin))throw Error('需安装带 Windows 播放组件的口袋手机')
+    if(this.changing)throw Error('正在切换视频')
+    this.changing=true
+    try{
+      await this.close()
+      const profile=join(this.root,'pocket','webview')
+      mkdirSync(profile,{recursive:true})
+      const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>
+        /^(SystemRoot|windir|LOCALAPPDATA|APPDATA|USERPROFILE|TEMP|TMP|PROGRAMFILES(?:\(X86\))?|PROGRAMDATA|SystemDrive|COMSPEC|PATH)$/i.test(key)))
+      const child=this.child=spawn(bin,[bvid,String(page),profile],{env,stdio:'pipe',shell:false})
+      this.video={bvid,page,pid:child.pid}
+      child.stdin.on('error',()=>{})
+      child.stderr.resume()
+      createInterface({input:child.stdout}).on('line',line=>{
+        if(this.child!==child||!this.video||line.length>2048)return
+        try{
+          const r=report.safeParse(JSON.parse(line))
+          if(r.success)this.video.media=r.data
+        }catch{ /* Invalid diagnostics are never shown or returned to the model. */ }
+      })
+      this.exited=new Promise(resolve=>{
+        child.once('close',()=>{
+          if(this.child===child){this.child=undefined;this.video=null;this.closed()}
+          resolve()
+        })
+      })
+      await new Promise<void>((ok,bad)=>{
+        child.once('spawn',ok)
+        child.once('error',()=>bad(Error('播放窗启动失败')))
+      })
+    }finally{this.changing=false}
+  }
+  control(op:Command){
+    if(!this.child?.stdin.writable)throw Error('播放窗没有打开')
+    this.child.stdin.write(op+'\n')
+  }
+  async close(){
+    if(this.child?.stdin.writable)this.child.stdin.end('close\n')
+    if(!this.exited)return
+    const exited=this.exited
+    let timeout:NodeJS.Timeout|undefined
+    try{
+      await Promise.race([exited,new Promise<never>((_,fail)=>{
+        timeout=setTimeout(()=>fail(Error('播放窗仍在退出，请关闭窗口')),5000)
+      })])
+    }finally{clearTimeout(timeout)}
+  }
+}

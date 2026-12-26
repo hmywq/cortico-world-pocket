@@ -9,6 +9,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const date=ms=>new Date(ms).toLocaleString('zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
 const time=ms=>new Date(ms).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'})
 let active='home',phone={phase:'rest',held:false},pinned=detached,noticeTimer,version=0,screenKey=0
+let watching=false
 let lastRead,query='',archived=false,offset=0,lastParams,request=0
 function toast(msg){
   $('#toast').textContent=msg;$('#toast').hidden=false
@@ -44,7 +45,7 @@ function phoneUpdate(state){
  $('#phase').textContent=phases[state.phase]
  $('#time').textContent=time(Date.now())
  $('#measure').textContent=state.line||((state.held?'正在使用':'手机休眠')+' · '+($('#body')?.dataset.engine??'本地模式'))
- $('#take span').textContent=state.phase==='rest'||state.phase==='putting'?'掏出手机':'放回手机'
+ $('#take span').textContent=watching?'关闭播放':state.phase==='rest'||state.phase==='putting'?'掏出手机':'放回手机'
  onState(state)
 }
 function scene(label,content){
@@ -55,8 +56,8 @@ function openTab(tab,manual=true){
  const key=++screenKey
  active=tab
  for(const item of root.querySelectorAll('nav button'))item.setAttribute('aria-current',String(item.dataset.tab===tab))
- if(manual&&!detached&&tab!=='clock')void api('preview-app',{app:tab,keep:false}).catch(e=>toast(e.message))
- $('#source').textContent=({home:lab?'本地沙盒':'本机手机',clock:lab?'模拟原生接口':'原生闹钟',notes:'本地 SQLite',browser:'联网 · 纯文字',memory:lab?'隔离记忆样本':'只读记忆'})[tab]
+ if(manual&&!detached&&tab!=='clock'&&!watching)void api('preview-app',{app:tab,keep:false}).catch(e=>toast(e.message))
+ $('#source').textContent=({home:lab?'本地沙盒':'本机手机',clock:lab?'模拟原生接口':'原生闹钟',notes:'本地 SQLite',browser:'B 站独立播放 · AI 只读文字',memory:lab?'隔离记忆样本':'只读记忆'})[tab]
  scene(apps[tab],'<div class="muted">正在打开…</div>')
  return ({home:homePage,clock:clockPage,notes:notePage,browser:browserPage,memory:memoryPage})[tab](key).catch(e=>{
    if(key===screenKey)scene(apps[tab],'<p class="card">'+esc(e.message)+'</p>')
@@ -81,7 +82,7 @@ async function clockPage(key,rows){
  '<form id="alarmForm"><div class="row"><input type="time" name="at" aria-label="闹钟时间" value="08:00" required><input name="note" aria-label="提醒内容" maxlength="64" value="复习高数" required></div><button class="primary">'+icon('plus')+' 模拟桌宠设置</button></form>'+
  '':'<p class="muted">只读查看，设置或取消请使用桌宠原生闹钟。</p>')+
  '<div class="listTitle">'+(lab?'本地样本':'闹钟列表')+' · '+data.items.length+' 项</div>'+
- (data.items.map(n=>'<div class="card"><div class="row"><b class="bigtime">'+time(n.at)+'</b><span class="tag">'+(n.verified?'已核对落盘':'待核实')+'</span></div><p>'+esc(n.note)+'</p><small>'+date(n.at)+' · '+esc(n.id)+'</small></div>').join('')||'<p class="muted">还没有闹钟，试试上面的时间。</p>'))
+ (data.items.map(n=>'<div class="card"><div class="row"><b class="bigtime">'+time(n.at)+'</b><span class="tag">'+(n.verified?'已核对落盘':'待核实')+'</span></div><p>'+esc(n.note)+'</p><small>'+date(n.at)+' · '+esc(n.id)+'</small></div>').join('')||'<p class="muted">还没有闹钟。可以请星璃设置提醒。</p>'))
  if(lab)$('#alarmForm').onsubmit=async e=>{
   e.preventDefault()
   const btn=e.currentTarget.querySelector('button');btn.disabled=true
@@ -165,20 +166,49 @@ async function memoryPage(key){
  }))
 }
 async function browserPage(){
- scene('浏览器','<form id="lookup"><div class="row"><select name="kind" aria-label="来源"><option value="bili">B 站视频</option><option value="search">百科 / 贴吧</option><option value="page">网页正文</option><option value="info">BV 号</option></select><button class="primary" id="go">'+icon('search')+' 阅读</button></div><input name="value" placeholder="输入关键词、网址或 BV 号" aria-label="搜索或网址" required value="'+esc(lastParams?.q??lastParams?.url??lastParams?.bvid??'高等数学')+'"></form>'+
- '<div class="tools"><span class="tag">纯文字</span><small class="muted">不登录 · 不播放 · 不截图</small></div><div id="results"></div>')
+ scene('浏览器','<form id="lookup"><div class="row"><select name="kind" aria-label="来源"><option value="bili">B 站视频</option><option value="search">百科 / 贴吧</option><option value="page">网页正文</option><option value="info">BV 号</option></select><button class="primary" id="go">'+icon('search')+' 搜索</button></div><input name="value" placeholder="输入关键词、网址或 BV 号" aria-label="搜索或网址" required value="'+esc(lastParams?.q??lastParams?.url??lastParams?.bvid??'')+'"></form>'+
+ '<div class="tools"><button type="button" id="watch" class="primary">▶ 展开播放</button><small class="muted">粘贴 BV 号或视频链接</small></div><div id="playing" class="tools" hidden></div><div id="results"></div>')
  const form=$('#lookup')
+ bind('#watch',()=>{
+   const selected=parseVideo(form.elements.value.value.trim())
+   if(!selected)throw Error('请先粘贴 BV 号或完整的 B 站链接，也可以先搜索')
+   return watch(selected.bvid,selected.page)
+ })
+ renderPlayer()
  if(lastParams)form.elements.kind.value=lastParams.bvid?'info':lastParams.kind
  form.onsubmit=e=>{
    e.preventDefault()
    const value=form.elements.value.value.trim()
+   const selected=parseVideo(value)
+   if(selected)return void browse({kind:'info',bvid:selected.bvid})
    const kind=/^https?:\/\//i.test(value)?'page':/^BV[0-9A-Za-z]{10}$/.test(value)?'info':
      form.elements.kind.value==='info'?'bili':form.elements.kind.value
    form.elements.kind.value=kind
    void browse({kind,...(kind==='page'?{url:value}:kind==='info'?{bvid:value}:{q:value})})
  }
  if(lastRead)renderReading(lastRead)
- else $('#results').innerHTML='<div class="card"><h3>查资料，读文字</h3><p class="muted">用关键词搜视频，点开后可读简介、分 P、可用的公开字幕与热评。也可以直接粘贴公开网页地址。</p></div>'
+ else $('#results').innerHTML='<div class="card"><h3>和星璃一起看</h3><p class="muted">输入关键词搜视频，点「播放」打开带声音的独立窗口。也可粘贴 BV 号直接展开。简介、分 P、字幕和热评单独阅读。</p></div>'
+}
+function parseVideo(value){
+ if(/^BV[0-9A-Za-z]{10}$/.test(value))return {bvid:value,page:1}
+ try{
+  const u=new URL(value), m=u.pathname.match(/^\/video\/(BV[0-9A-Za-z]{10})\/?$/)
+  if(/^https?:$/.test(u.protocol)&&['www.bilibili.com','bilibili.com','m.bilibili.com'].includes(u.hostname)&&m)
+    return {bvid:m[1],page:Number(u.searchParams.get('p')||1)}
+ }catch{}
+}
+async function watch(bvid,page=1){
+ await tool('act',{op:'play',bvid,page})
+ watching=true;renderPlayer();toast('已打开独立播放窗')
+}
+function renderPlayer(){
+ const box=$('#playing')
+ if(!box)return
+ box.hidden=!watching
+ if(!watching){box.replaceChildren();return}
+ box.innerHTML='<span class="tag">一起看</span><button id="sizeVideo">小窗 / 展开</button><button id="closeVideo">关闭播放</button>'
+ bind('#sizeVideo',()=>api('video',{command:'zoom'}))
+ bind('#closeVideo',async()=>{await tool('act',{op:'close'});watching=false;renderPlayer()})
 }
 async function browse(params){
  const seq=++request
@@ -197,13 +227,15 @@ async function browse(params){
 }
 function renderReading(data){
  const {kind,title,text,items,bvid,links}=data
- const card=(n,i)=>'<button class="entry" id="r'+i+'"><strong>'+esc(n.title)+'</strong><small>'+esc(n.bvid?n.author+' · '+n.duration:'P'+n.page+' · 查看字幕')+'</small></button>'
+ const card=(n,i)=>'<button class="entry" id="r'+i+'"><strong>'+esc(n.title)+'</strong><small>'+esc(n.bvid?n.author+' · '+n.duration:'P'+n.page+' · 查看字幕')+'</small></button>'+((n.bvid||bvid)&&kind!=='comments'?'<button class="playItem" id="play'+i+'">▶ 播放'+(n.page?' P'+esc(n.page):'')+'</button>':'')
  $('#results').innerHTML='<h3 class="listTitle">'+esc(title)+'</h3>'+
- (bvid?'<div class="tools"><button id="info">简介 / 分 P</button><button id="cc">字幕</button><button id="hot">热评</button></div>':'')+
+ (bvid?'<div class="tools"><button class="primary" id="playNow">▶ 播放</button><button id="info">简介 / 分 P</button><button id="cc">字幕</button><button id="hot">热评</button></div>':'')+
  (text?'<div class="reading card">'+esc(text)+'</div>':'')+items.map(card).join('')+
  links.map((l,i)=>'<button class="entry" id="ln'+i+'">'+esc(l.id)+' · '+esc(new URL(l.url).hostname)+'</button>').join('')+
  (data.next?'<button id="nextText">继续阅读</button>':'')+(kind==='bili'&&data.nextPage?'<button id="moreVideo">下一页</button>':'')+
  (!items.length&&!text?'<div class="card">未找到内容</div>':'')
+ bind('#playNow',()=>watch(bvid))
+ items.forEach((n,i)=>bind('#play'+i,()=>watch(n.bvid||bvid,n.page||1)))
  bind('#info',()=>browse({kind:'info',bvid}))
  bind('#cc',()=>browse({kind:'subtitles',bvid}))
  bind('#hot',()=>browse({kind:'comments',bvid}))
@@ -219,15 +251,17 @@ function renderReading(data){
  bind('#float',()=>window.open('/?detail=1&app='+active,'_blank','popup,noopener,width=410,height=760'))
  bind('#pin',async()=>{editPin(!pinned);await api('pin',{pin:pinned})})
  bind('#take',async()=>{
-   if(phone.phase==='rest'||phone.phase==='putting')await tool('act',{op:'open'})
+   if(watching)await tool('act',{op:'close'})
+   else if(phone.phase==='rest'||phone.phase==='putting')await tool('act',{op:'open'})
    else await tool('act',{op:'close'})
  })
  bind('#demo',()=>demoAlarm())
  bind('#write',async()=>{await api('demo-write');if(!pinned)await openTab('notes',false);toast('模拟原生记录动作，不复制记忆内容')})
  editPin(pinned);drawIcons()
- const data=await api('state');version=data.rev;phoneUpdate(data.phone)
+ const data=await api('state');version=data.rev;watching=!!data.video;phoneUpdate(data.phone)
 listen(e=>{
   if(e.type==='phone')phoneUpdate(e.state)
+  if(e.type==='video'){watching=e.open;renderPlayer();phoneUpdate(phone)}
   if(e.type==='receipt')showReceipt(e)
   if(!pinned&&!lab&&e.type==='alarms'&&!$('#edit')){
     active='clock'

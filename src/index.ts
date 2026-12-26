@@ -4,6 +4,8 @@ import {existsSync,mkdirSync} from 'node:fs'
 import {dirname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {z} from 'zod'
+import {Gesture} from './gesture.ts'
+import {VideoWindow,play,command,type Player} from './player.ts'
 import {Notes} from './notes.ts'
 import {Native} from './native.ts'
 import {Reader,receipt} from './reader.ts'
@@ -17,8 +19,8 @@ const types=['state','notes','alarms','page','search','bili','info','subtitles',
 const spec:ToolSpec[]=[
   {name:'pocket_read',tags:['read'],description:'查看手机、便签、闹钟或查阅公开文字。q 为搜索词，url 为网页地址，bvid 和 cid 指定视频和分P。',
    parameters:{type:'object',additionalProperties:false,required:['kind'],properties:{kind:{type:'string',enum:types},id:int,q:str,url:str,bvid:str,cid:int,page:int,offset:int,archived:{type:'boolean'}}}},
-  {name:'pocket_act',tags:['write','act'],description:'掏出或收起手机，新增或修改便签。save 需 text、rev 与重试不变的 requestId，修改需 id。',
-   parameters:{type:'object',additionalProperties:false,required:['op'],properties:{op:{type:'string',enum:['open','close','save']},id:int,text:str,rev:int,requestId:str,category:str,tags:{type:'array',items:str},pinned:{type:'boolean'}}}}
+  {name:'pocket_act',tags:['write','act'],description:'掏出或收起手机，新增或修改便签。play 用 bvid 和可选的 page 在主人桌面打开 B 站视频，close 关闭。save 需 text、rev 与重试不变的 requestId，修改需 id。',
+   parameters:{type:'object',additionalProperties:false,required:['op'],properties:{op:{type:'string',enum:['open','close','save','play']},bvid:str,page:int,id:int,text:str,rev:int,requestId:str,category:str,tags:{type:'array',items:str},pinned:{type:'boolean'}}}}
 ]
 interface Config {enabled:boolean,consoleUrl:string}
 type Context={cfg:Config,dataDir:string,botDir:string}
@@ -34,7 +36,10 @@ const toolApps:Record<string,string>={
 }
 export class PocketWorld implements World {
   readonly id='pocket'
-  readonly phone=createPhone((state:{phase:string})=>{
+  private gesture:Gesture
+  private player:Player
+  readonly phone=createPhone((state:{phase:string,app:string,owned:boolean})=>{
+    this.gesture.sync(state.app,state.phase!=='rest'&&state.phase!=='putting',state.owned)
     if(state.phase==='rest'||state.phase==='putting')this.reading?.abort()
     this.send({type:'phone',state})
   })
@@ -47,8 +52,14 @@ export class PocketWorld implements World {
   private seq=0
   private reading?:AbortController
   private pendingPlan?:number
-  constructor(private ctx:Context,private reader=new Reader()){
+  constructor(private ctx:Context,private reader=new Reader(),createPlayer:(root:string,closed:()=>void)=>Player=
+    (root,closed)=>new VideoWindow(root,closed)){
     this.native=new Native(ctx.cfg.consoleUrl,ctx.botDir)
+    this.gesture=new Gesture(ctx.dataDir)
+    this.player=createPlayer(ctx.dataDir,()=>{
+      if(this.phone.state().app==='video')this.phone.close()
+      this.send({type:'video',open:false})
+    })
   }
   async start(_host:WorldHost){
     if(this.life)return
@@ -64,6 +75,7 @@ export class PocketWorld implements World {
     for(const s of this.sockets)s.close('已停止')
     this.sockets.clear();this.listeners.clear()
     this.db?.close();this.db=undefined
+    await this.player.close()
   }
   subscribe(listener:(event:Payload)=>void){ this.listeners.add(listener);return ()=>this.listeners.delete(listener) }
   private send(event:Payload){
@@ -116,22 +128,34 @@ export class PocketWorld implements World {
       const signal=parent?AbortSignal.any([life.signal,parent]):life.signal
       signal.throwIfAborted()
       if(api==='act'){
-        if(args.op==='save'){
+        if(args.op==='play'){
+          const p=play.safeParse(args)
+          if(!p.success)throw Error('请提供 BV 号和有效分 P')
+          this.reading?.abort()
+          await this.player.open(p.data.bvid,p.data.page)
+          if(signal.aborted){await this.player.close();signal.throwIfAborted()}
+          this.phone.open('video','一起看 B 站 · P'+p.data.page,true)
+          this.send({type:'video',open:true})
+          result={ok:true,window:'opened',bvid:p.data.bvid,page:p.data.page}
+        }else if(args.op==='save'){
           const saved=db.mutate(args)
           result={ok:true,...saved}
           this.phone.open('notes','已保存便签')
         }else{
           const parsed=uiOnly.safeParse(args)
-          if(!parsed.success)throw Error('只允许打开、收起或保存')
-          if(parsed.data.op==='open')this.phone.open('home','看看手机')
-          else {this.reading?.abort();this.phone.close()}
+          if(!parsed.success)throw Error('只允许打开、播放、收起或保存')
+          if(parsed.data.op==='open'){
+            if(this.player.state())this.phone.open('video','一起看 B 站',true)
+            else this.phone.open('home','看看手机')
+          }
+          else {this.reading?.abort();this.phone.close();await this.player.close()}
           result={ok:true,rev:db.rev,phase:this.phone.state().phase}
         }
       }else if(['state','notes','alarms'].includes(String(args.kind))){
         const parsed=simple.safeParse(args)
         if(!parsed.success)throw Error('不支持的读取参数')
         const a=parsed.data
-        if(a.kind==='state')result={ok:true,rev:db.rev,phase:this.phone.state().phase,app:this.phone.state().app}
+        if(a.kind==='state')result={ok:true,rev:db.rev,phase:this.phone.state().phase,app:this.phone.state().app,video:!!this.player.state()}
         else if(a.kind==='notes'){
           this.phone.open('notes','翻阅便签')
           if(a.id){
@@ -148,7 +172,7 @@ export class PocketWorld implements World {
         this.reading?.abort()
         const request=this.reading=new AbortController()
         const combined=AbortSignal.any([signal,request.signal])
-        this.phone.open('browser','正在查阅文字',true)
+        if(!this.player.state())this.phone.open('browser','正在查阅文字',true)
         try{
           const page=await this.reader.read(args,combined)
           combined.throwIfAborted()
@@ -189,11 +213,13 @@ export class PocketWorld implements World {
   async panel(method:string,arg:Args={}):Promise<unknown>{
     const db=this.store
     switch(method){
-      case 'state':return {rev:db.rev,phone:this.phone.state(),undo:db.canUndo}
+      case 'state':return {rev:db.rev,phone:this.phone.state(),undo:db.canUndo,video:this.player.state()}
+      case 'video':this.player.control(command.parse(arg.command));return {ok:true}
       case 'pin':this.phone.pin(arg.pin===true);return this.phone.state()
       case 'preview-app':{
         const app=z.enum(['home','notes','browser','clock','memory']).parse(arg.app)
-        this.phone.open(app);return this.phone.state()
+        if(!this.player.state())this.phone.open(app)
+        return this.phone.state()
       }
       case 'notes':return {rev:db.rev,undo:db.canUndo,items:db.list(String(arg.q??''),arg.archived===true,z.number().int().nonnegative().parse(arg.offset??0),50)}
       case 'history':return db.history(z.number().int().positive().parse(arg.id))

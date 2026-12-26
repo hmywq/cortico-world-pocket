@@ -1,12 +1,13 @@
 // Both the sandbox and the optional API 2 companion consume this event-driven clock.
 const profiles = new Map([
   ['xingli', { kind:'rig', hand:[163,194], shoulder:[107,164.4], neck:[128,158.8] }],
-  ...['coo','kitten','whale','gemini-pet'].map(id => [id, { kind:'bubble', pending:true }])
+  ['gemini-pet', { kind:'frames' }],
+  ...['coo','kitten','whale'].map(id => [id, { kind:'bubble' }])
 ])
 export const profileFor = id => profiles.get(id) ?? { kind:'bubble' }
 export const delay = { settle:350, draw:260, put:200, use:5200 }
 export const phases = { rest:'已收起', waiting:'等待停稳', drawing:'掏出手机', using:'正在操作', putting:'收起手机' }
-export const apps = { home:'口袋手机', clock:'闹钟', notes:'便签', browser:'浏览器', memory:'原生记忆' }
+export const apps = { home:'口袋手机', clock:'闹钟', notes:'便签', browser:'浏览器', video:'一起看', memory:'原生记忆' }
 export const mobile = mode => !['idle','sit','look','stand'].includes(mode)
 export function createPhone(onChange) {
   let phase='rest', app='home', line='', mode='idle', pinned=false, timer, lease, queued, owned=false

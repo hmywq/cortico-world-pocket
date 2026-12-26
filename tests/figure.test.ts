@@ -43,10 +43,39 @@ test('星璃伴随层接收原生状态，抑制漫游，按下瞬收后恢复',
    expect(vi.getTimerCount()).toBe(0)
  }finally{vi.useRealTimers();vi.unstubAllGlobals()}
 })
+test('Gemini 复用实际横握帧，打开时对准双手，拖动立即恢复原绘制',async()=>{
+ vi.useFakeTimers()
+ const root=document.createElement('div')
+ const g=document.createElementNS('http://www.w3.org/2000/svg','g')
+ root.append(g)
+ let t=0
+ const kit={createBody:(_host:unknown,o:any)=>({
+   step:(dt:number)=>o.figure.draw(g,{}, {t:t+=dt,mode:'idle'}),
+   layout:()=>({mode:'idle'}),do:()=>true,words:['work','action-058'],pointer:vi.fn()
+ })}
+ const original=vi.fn()
+ const factory=(base:unknown,opts:any)=>opts.kit.createBody(opts.host,{figure:{draw:original}})
+ try{
+  const body=await attachBody('gemini-pet',new URL('https://example.org/'),{kit,host:{root}},factory,undefined)
+  body.do('pocket')
+  vi.advanceTimersByTime(630)
+  body.step(.1,true)
+  expect(g.querySelector('image')?.getAttribute('href')).toMatch(/anim\/action-058\/f_00[23]\d.webp/)
+  expect(body.words).toContain('work')
+  expect(body.words).toContain('pocketoff')
+  body.pointer('down',{})
+  body.step(.1,true)
+  expect(g.querySelector('[data-pocket]')?.getAttribute('display')).toBe('none')
+  expect(original).toHaveBeenCalled()
+  body.dispose()
+  expect(vi.getTimerCount()).toBe(0)
+ }finally{vi.useRealTimers()}
+})
 test('五个注册项和自动收起、睡眠、隐藏、超时',()=>{
  vi.useFakeTimers()
  try{
-   for(const id of ['coo','whale','kitten','gemini-pet'])expect(profileFor(id)).toHaveProperty('pending',true)
+   expect(profileFor('gemini-pet').kind).toBe('frames')
+   for(const id of ['coo','whale','kitten'])expect(profileFor(id).kind).toBe('bubble')
    expect(profileFor('constructor').kind).toBe('bubble')
    const p=createPhone(()=>{})
    p.open('notes');vi.advanceTimersByTime(6010)
