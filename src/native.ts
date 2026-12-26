@@ -21,12 +21,17 @@ const types=[
 export function memoryInfo(path:string){
   const {category,impact}=types.find(t=>t.match.test(path))!
   const name=path.split('/').at(-1)!.replace(/\.[^.]+$/,'')
+  const stamp=category==='交接文档'&&/^(\d{4}-\d\d-\d\dT\d\d)-(\d\d)-(\d\d(?:\.\d+)?)Z$/.exec(name)
+  if(stamp){
+    const d=new Date(stamp[1]+':'+stamp[2]+':'+stamp[3]+'Z')
+    if(Number.isFinite(d.getTime()))return {path,category,impact,title:(d.getMonth()+1)+'月'+d.getDate()+'日 '+d.toTimeString().slice(0,5)}
+  }
   return {path,category,impact,title:/^[a-z_-]+$/i.test(name)?category:name.replaceAll('_',' ')}
 }
 export function summary(text:string){
   const lines=text.slice(0,4000).replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\s*/,'')
     .replace(/^#{1,6}\s+.*$/gm,'').replace(/^\s*[>+\-\d.]+\s+/gm,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/[*_\x60]/g,'')
-    .split(/\r?\n/).map(l=>l.trim()).filter(Boolean)
+    .split(/\r?\n/).map(l=>l.trim()).filter(l=>l&&!/^(?:这一段已经过去了[，,]\s*只作参考|里面是外来事件和工具调用与回执|[-=]{3,}$)/.test(l))
   return Array.from(lines.find(l=>/\p{Script=Han}/u.test(l))??lines[0]??'空白文档').slice(0,64).join('')
 }
 const pathRule=z.string().max(500).refine(safeMemoryPath)

@@ -5,6 +5,13 @@ const $=selector=>root.querySelector(selector)
 const view=$('#view')
 let installed=[],deviceName='',previousPoint
 const screen=$('.screen')
+const statusTime=$('#time')
+function tick(){
+ if(!statusTime.isConnected)return
+ statusTime.textContent=new Date().toTimeString().slice(0,5)
+ setTimeout(tick,60000-Date.now()%60000)
+}
+tick()
 const reduced=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 const title=id=>id==='home'?'我的桌面':installed.find(app=>app.id===id)?.name??'应用'
 const elastic='cubic-bezier(.22,1.35,.32,1)'
@@ -119,7 +126,6 @@ function phoneUpdate(state){
  }
  phone=state
  $('#phase').textContent=phases[state.phase]
- $('#time').textContent=time(Date.now())
  $('#measure').textContent=state.line||((state.held?'正在使用':'手机休眠')+' · '+($('#body')?.dataset.engine??'本地模式'))
  $('#take span').textContent=watching?'关闭播放':state.phase==='rest'||state.phase==='putting'?'掏出手机':'放回手机'
  onState(state)
@@ -209,7 +215,7 @@ async function notePage(key){
  const d=await api('notes',{q:query,archived,offset})
  if(key!==screenKey)return
  version=d.rev
- scene('轻量便签','<small class="boundary">随手记 · 不写入长期记忆</small><form id="find"><div class="row"><input name="q" aria-label="搜索便签" placeholder="搜内容、分类、标签" value="'+esc(query)+'"><button>查找</button><button id="add" class="primary" type="button">'+icon('plus')+' 新建</button></div></form>'+
+ scene('轻量便签','<small class="boundary">随手记 · 不写入长期记忆</small><form id="find"><div class="row"><input name="q" aria-label="搜索便签" placeholder="搜索便签…" value="'+esc(query)+'"><button>查找</button><button id="add" class="primary" type="button">'+icon('plus')+' 新建</button></div></form>'+
  '<div class="tools"><button id="latest" class="'+(!archived?'active':'')+'">时间线</button><button id="archived" class="'+(archived?'active':'')+'">已归档</button><button id="organize">'+icon('archive')+'一键整理</button>'+(d.undo?'<button id="undo">撤销</button>':'')+'</div>'+
  (d.items.map(noteRow).join('')||'<p class="card muted">这里暂时没有便签。</p>')+
  '<div class="tools">'+(offset?'<button id="prev">上一页</button>':'')+(d.items.length===50?'<button id="next">下一页</button>':'')+'<button id="md">导出 Markdown</button><button id="jsonFile">JSON</button></div>')

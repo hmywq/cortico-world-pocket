@@ -118,3 +118,6 @@
 @keyframes veil{from{opacity:0}}
 @media(max-height:540px){.native .status{padding-block:6px 2px}.native .appbar{padding-block:5px}.native nav{padding:2px}.native #view .sky{min-height:126px;padding:14px 17px}.native .appgrid{margin:12px 0 4px}.native .chips{margin:7px 0}}
 @media(prefers-reduced-motion:reduce){.screen *,.screen *:before,.screen *:after{animation:none!important;transition:none!important}}
+#find .row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:5px}
+#find .row button,#find input{min-width:0;padding-inline:8px;white-space:nowrap}
+#find input{width:100%;font-size:14px}
