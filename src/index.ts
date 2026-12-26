@@ -4,6 +4,7 @@ import {existsSync,mkdirSync} from 'node:fs'
 import {dirname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {z} from 'zod'
+import {viewer,type Inspect} from './vision.ts'
 import {Gesture} from './gesture.ts'
 import {VideoWindow,play,command,type Player} from './player.ts'
 import {Notes} from './notes.ts'
@@ -15,9 +16,9 @@ import {estimateTokens} from './surf/snapshots.ts'
 const folder=dirname(fileURLToPath(import.meta.url))
 const prompt=join(folder,existsSync(join(folder,'../ENV_PROMPT.md'))?'..':'../..','ENV_PROMPT.md')
 const str={type:'string'},int={type:'integer'}
-const types=['state','notes','alarms','page','search','bili','info','subtitles','comments']
+const types=['state','notes','alarms','page','search','bili','info','subtitles','comments','watch']
 const spec:ToolSpec[]=[
-  {name:'pocket_read',tags:['read'],description:'查看手机、便签、闹钟或查阅公开文字。q 为搜索词，url 为网页地址，bvid 和 cid 指定视频和分P。',
+  {name:'pocket_read',tags:['read'],description:'查看手机、便签、闹钟或查阅公开文字。watch 按需看本机当前播放帧、画面文字和附近字幕，不需要参数。q 为搜索词，url 为网页地址，bvid 和 cid 指定视频和分P。',
    parameters:{type:'object',additionalProperties:false,required:['kind'],properties:{kind:{type:'string',enum:types},id:int,q:str,url:str,bvid:str,cid:int,page:int,offset:int,archived:{type:'boolean'}}}},
   {name:'pocket_act',tags:['write','act'],description:'掏出或收起手机，新增或修改便签。play 用 bvid 和可选的 page 在主人桌面打开 B 站视频，close 关闭。save 需 text、rev 与重试不变的 requestId，修改需 id。',
    parameters:{type:'object',additionalProperties:false,required:['op'],properties:{op:{type:'string',enum:['open','close','save','play']},bvid:str,page:int,id:int,text:str,rev:int,requestId:str,category:str,tags:{type:'array',items:str},pinned:{type:'boolean'}}}}
@@ -38,6 +39,9 @@ export class PocketWorld implements World {
   readonly id='pocket'
   private gesture:Gesture
   private player:Player
+  private inspect?:Inspect
+  private watchJob?:AbortController
+  private title=''
   readonly phone=createPhone((state:{phase:string,app:string,owned:boolean})=>{
     this.gesture.sync(state.app,state.phase!=='rest'&&state.phase!=='putting',state.owned)
     if(state.phase==='rest'||state.phase==='putting')this.reading?.abort()
@@ -53,15 +57,19 @@ export class PocketWorld implements World {
   private reading?:AbortController
   private pendingPlan?:number
   constructor(private ctx:Context,private reader=new Reader(),createPlayer:(root:string,closed:()=>void)=>Player=
-    (root,closed)=>new VideoWindow(root,closed)){
+    (root,closed)=>new VideoWindow(root,closed),inspect?:Inspect){
+    this.inspect=inspect
     this.native=new Native(ctx.cfg.consoleUrl,ctx.botDir)
     this.gesture=new Gesture(ctx.dataDir)
     this.player=createPlayer(ctx.dataDir,()=>{
+      this.watchJob?.abort()
+      this.title=''
       if(this.phone.state().app==='video')this.phone.close()
       this.send({type:'video',open:false})
     })
   }
   async start(_host:WorldHost){
+    this.inspect??=viewer(this.ctx.botDir,_host)
     if(this.life)return
     const path=join(this.ctx.dataDir,'pocket')
     mkdirSync(path,{recursive:true})
@@ -117,6 +125,32 @@ export class PocketWorld implements World {
       return {text,...(failed?{failed:true as const}:{})}
     }}))
   }
+  private progress(){
+    const current=this.player.state()
+    if(!current)return null
+    const {bvid,page,media}=current
+    const m=media&&'seconds' in media?media:null
+    return {bvid,page,title:this.title||m?.title||bvid,currentTime:m?.seconds,duration:m?.duration,paused:m?.paused}
+  }
+  private async watch(parent:AbortSignal){
+    if(this.watchJob)throw Error('正在看本次画面')
+    const current=this.progress()
+    if(!current||current.currentTime==null)throw Error('还没有可读的播放画面')
+    const job=this.watchJob=new AbortController()
+    const signal=AbortSignal.any([job.signal,parent,AbortSignal.timeout(34000)])
+    try{
+      const shot=await this.player.frame(signal)
+      try{
+        const near=this.reader.nearby(current.bvid,current.page,shot.seconds,AbortSignal.any([signal,AbortSignal.timeout(4200)])).catch(()=>'')
+        const seen=await this.inspect!(shot,signal)
+        const captions=await near
+        signal.throwIfAborted()
+        return {ok:true,...current,currentTime:shot.seconds,frameBytes:shot.jpeg.length,source:shot.source,...seen,captions:captions||'此处未取得独立字幕'}
+      }finally{shot.jpeg.fill(0)}
+    }catch{
+      throw Error(signal.aborted?'本次看画面已取消或超时':'未能核实当前画面，请稍后再看，勿凭简介猜测')
+    }finally{this.watchJob=undefined}
+  }
   async execute(api:'act'|'read',args:Args,parent?:AbortSignal) {
     let cap=200
     let result:Payload
@@ -133,6 +167,10 @@ export class PocketWorld implements World {
           if(!p.success)throw Error('请提供 BV 号和有效分 P')
           this.reading?.abort()
           await this.player.open(p.data.bvid,p.data.page)
+          const current=this.player.state()
+          if(current)void this.reader.read({kind:'info',bvid:p.data.bvid},AbortSignal.any([life.signal,AbortSignal.timeout(4800)])).then(info=>{
+            if(this.player.state()===current)this.title=info.title
+          }).catch(()=>{})
           if(signal.aborted){await this.player.close();signal.throwIfAborted()}
           this.phone.open('video','一起看 B 站 · P'+p.data.page,true)
           this.send({type:'video',open:true})
@@ -151,11 +189,15 @@ export class PocketWorld implements World {
           else {this.reading?.abort();this.phone.close();await this.player.close()}
           result={ok:true,rev:db.rev,phase:this.phone.state().phase}
         }
+      }else if(args.kind==='watch'){
+        if(Object.keys(args).length!==1)throw Error('watch 仅查看本机当前播放窗')
+        cap=800
+        result=await this.watch(signal)
       }else if(['state','notes','alarms'].includes(String(args.kind))){
         const parsed=simple.safeParse(args)
         if(!parsed.success)throw Error('不支持的读取参数')
         const a=parsed.data
-        if(a.kind==='state')result={ok:true,rev:db.rev,phase:this.phone.state().phase,app:this.phone.state().app,video:!!this.player.state()}
+        if(a.kind==='state')result={ok:true,rev:db.rev,phase:this.phone.state().phase,app:this.phone.state().app,video:this.progress()}
         else if(a.kind==='notes'){
           this.phone.open('notes','翻阅便签')
           if(a.id){
@@ -195,7 +237,7 @@ export class PocketWorld implements World {
     }
     // UI owns the full result. The model gets a bounded and separately projected view.
     let view=result
-    if(cap===800){
+    if(cap===800&&args.kind!=='watch'&&!failed){
       const {links,items,text,...page}=result
       const rows=items as unknown[]
       const start=rows.length?Number(page.offset):0
@@ -205,7 +247,7 @@ export class PocketWorld implements World {
     const reply={text,failed,bytes:Buffer.byteLength(text),tokens:estimateTokens(text)}
     if(life===this.life && life){
       this.send({type:'receipt',...reply})
-      if(!failed&&cap===800)this.send({type:'display',app:'browser',page:result})
+      if(!failed&&cap===800&&args.kind!=='watch')this.send({type:'display',app:'browser',page:result})
       if(!failed&&(args.op==='save'||args.kind==='notes'))this.send({type:'display',app:'notes'})
     }
     return {...reply,data:result}
@@ -213,7 +255,7 @@ export class PocketWorld implements World {
   async panel(method:string,arg:Args={}):Promise<unknown>{
     const db=this.store
     switch(method){
-      case 'state':return {rev:db.rev,phone:this.phone.state(),undo:db.canUndo,video:this.player.state()}
+      case 'state':return {rev:db.rev,phone:this.phone.state(),undo:db.canUndo,video:this.player.state(),progress:this.progress()}
       case 'video':this.player.control(command.parse(arg.command));return {ok:true}
       case 'pin':this.phone.pin(arg.pin===true);return this.phone.state()
       case 'preview-app':{

@@ -75,6 +75,14 @@ export function receipt(value:Record<string,unknown>,cap=200){
 export class Reader {
   private bili?:BiliClient
   constructor(private client=new PublicClient()){}
+  async nearby(bvid:string,page:number,seconds:number,signal:AbortSignal){
+    const op=this.client.operation({requestTimeoutMs:3000,maxDownloadBytes:2*1024*1024},signal)
+    try{
+      this.bili??=new (await import('./surf/bili.ts')).BiliClient()
+      const m=await this.bili.read({url:'https://www.bilibili.com/video/'+bvid+'/?p='+page},op,3,{maxSubtitleRetries:0,subtitleRetryDelayMs:0})
+      return m.units.flatMap(u=>u.kind==='text'&&u.startSec!=null&&u.endSec!=null&&u.endSec>=seconds-7&&u.startSec<=seconds+3?[u.text]:[]).join('').trim().slice(0,360)
+    }finally{op.close()}
+  }
   async read(input:unknown, signal?:AbortSignal){
     const parsed=reading.safeParse(input)
     if(!parsed.success)throw Error('仅支持纯文字请求，请检查来源和参数')

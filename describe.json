@@ -5,7 +5,7 @@
       "tags": [
         "read"
       ],
-      "description": "查看手机、便签、闹钟或查阅公开文字。q 为搜索词，url 为网页地址，bvid 和 cid 指定视频和分P。",
+      "description": "查看手机、便签、闹钟或查阅公开文字。watch 按需看本机当前播放帧、画面文字和附近字幕，不需要参数。q 为搜索词，url 为网页地址，bvid 和 cid 指定视频和分P。",
       "parameters": {
         "type": "object",
         "additionalProperties": false,
@@ -24,7 +24,8 @@
               "bili",
               "info",
               "subtitles",
-              "comments"
+              "comments",
+              "watch"
             ]
           },
           "id": {
