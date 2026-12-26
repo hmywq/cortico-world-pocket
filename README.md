@@ -1,11 +1,11 @@
 # 星璃的口袋手机
 
-**0.2.0-alpha.2 · M2 本机版，适配 Coopanion 0.2.28。** 正式入口为 World → 口袋手机 → 手机详情。形象选 Gemini · 完整动作包 · 口袋手机。原版 Gemini 独立保留。
+**0.3.0-alpha.1 · M3 本机版，适配 Coopanion 0.2.28。** 独立完整一体、零第三方插件依赖。掏出手机自动弹出桌面独立手机小窗（支持缩放、拖动记忆位置、贴边隐藏与收起），同时保留 WebUI 入口（World → 口袋手机 → 手机详情）。形象默认适配 `gemini-pet-pocket`（原版 `gemini-pet` 独立保留），未适配形象自动走通用原生气泡与桌面手机窗。
 
-- 打开闹钟、便签，或告诉星璃“拿出手机，看看闹钟”。站稳后她会双手横握手机，移动时收起。
-- 在「浏览」粘贴 BV 号或完整 B 站视频链接，按「展开播放」。也可以搜索后点结果的「播放」，或告诉星璃“陪我看 B 站 BV1B7411m7LV”。声音来自独立播放窗，默认 25%。可暂停、调音量、静音、切换小窗或关闭。拖动角色只收起手中道具，关窗或说“关闭播放”才会结束视频。
-- 模型查阅的内容限于公开文字，回执按加权估算最多 800 Token。未取得字幕时明确报告。播放器不向模型提供音视频。
-- Windows x64 构建依次执行 `pnpm build` 和 `pnpm build:player`，每次普通构建会清空 dist。后一步依赖 PowerShell 7、.NET Framework C# 编译器和微软 WebView2 运行时，SDK 缓存在 .sandbox 并校验哈希和微软签名。首次生成本机形象副本执行 `pnpm pack:figure`，不要将生成物入库。
+- **自动弹窗与自主玩手机**：打开闹钟、便签、浏览，或对桌宠说“拿出手机 / 自己玩会儿手机”，站稳后自动掏出手机并在桌面弹出手机小窗，实时显示正在操作的页面与步骤；移动时收起道具，收起手机时自动清理进程零残留。
+- **B 站陪看与多模态看画面**：在「浏览」搜视频或贴 BV 号/链接展开播放，支持独立播放窗控制音量/暂停/小窗/关闭，并支持 `watch` 按需读取当前播放画面与硬字幕陪聊（主动连续陪看将在 M4 升级）。
+- **原生体系优先**：闹钟与长期记忆/交接文档直接同步 Cortico 原生体系（`alarm_*` / `GitMem`），便签仅负责轻量随手记，不重复造轮子。
+- **构建与测试**：Windows x64 构建依次执行 `pnpm build` 和 `pnpm build:player`，每次普通构建会清空 `dist`。完整校验执行 `pnpm check:all`。首次生成本机形象副本执行 `pnpm pack:figure`，禁止将生成物入库。
 
 以下为此前的骨骼版开发沙盒，便于回归验证。
 
@@ -14,7 +14,7 @@
 本机已装好依赖，在仓库中运行以下命令。
 
 ```powershell
-Set-Location -LiteralPath 'E:\猫猫\cortico-world-pocket'
+Set-Location -LiteralPath '<你的项目目录>'
 pnpm sandbox
 ```
 
@@ -45,4 +45,4 @@ pnpm check:all
 
 旧沙盒只读加载星璃骨骼形象与官方绘制引擎，不把素材打进仓库。换电脑时可设置 `POCKET_FIGURE` 指向星璃原包，`POCKET_KIT` 指向 desktop-pet 的 `web/kit` 目录。缺失时显示简化角色和通用气泡。独立包构建和只读联动见[架构说明](docs/ARCHITECTURE.md)。
 
-[工具与数据契约](docs/PROTOCOL.md) · [分支和验收](docs/WORKFLOW.md) · [安装与回退](docs/ROLLBACK.md) · [版本变化](CHANGELOG.md) · [第三方来源](THIRD_PARTY_NOTICES.md)
+[工具与数据契约](docs/PROTOCOL.md) · [分支和验收](docs/WORKFLOW.md) · [路线图与分期计划](docs/ROADMAP.md) · [安装与回退](docs/ROLLBACK.md) · [版本变化](CHANGELOG.md) · [第三方来源](THIRD_PARTY_NOTICES.md)

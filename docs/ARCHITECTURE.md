@@ -35,7 +35,7 @@
 
 ```powershell
 pnpm pack:figure
-$env:POCKET_FIGURE = 'D:\Xingli-Coopanion\resources\app\node_modules\cortico-world-desktop-pet\web\kitten'
+$env:POCKET_FIGURE = '<Coopanion 安装目录>\resources\app\node_modules\cortico-world-desktop-pet\web\kitten'
 pnpm pack:figure
 Remove-Item Env:POCKET_FIGURE
 ```
