@@ -86,6 +86,10 @@ export class Reader {
   private image?:{ref:string,data:NonNullable<Material['image']>}
   constructor(private client=new PublicClient()){}
   clear(){this.cache.clear();this.image=undefined;this.subtitles=undefined}
+  pageUrl(ref:string){
+    try{return this.cache.source(ref,SURFING_DEFAULTS).url}
+    catch{return ''} // A search snapshot can be read but has no single page to save.
+  }
   picture(ref:string){
     if(!this.image||this.image.ref!==ref)throw Error('请重新打开原图')
     const {mime,bytes}=this.image.data

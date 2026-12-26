@@ -26,18 +26,84 @@ it('状态栏独立跨分钟，便签在窄屏使用短提示',async()=>{
    expect(get('#find input').placeholder).toBe('搜索便签…')
  }finally{vi.useRealTimers()}
 })
+it('再次进入手机网页会清除上次的访问错误',async()=>{
+ const {emit,get,phone}=await mount(true)
+ await phone.openTab('browser')
+ emit({type:'display',app:'browser',sequence:2,action:'error',label:'访问受限'})
+ expect(get('#results').textContent).toContain('访问受限')
+ emit({type:'display',app:'browser',sequence:3,action:'web'})
+ expect(get('#results').textContent).toBe('')
+})
+it('收藏栏提供 B 站，直达文章后可收藏、取消，标题纯文本',async()=>{
+ const {get,phone,api}=await mount(true)
+ await phone.openTab('browser')
+ await vi.waitFor(()=>expect(get('#openBili')?.textContent).toContain('B 站'))
+ expect(get('.bookStrip img')).toBeNull()
+ await get('[data-book="1"]').onclick({preventDefault(){}})
+ expect(api).toHaveBeenCalledWith('read',{kind:'page',url:'https://example.org/'})
+ await vi.waitFor(()=>expect(get('#saveBook')?.textContent).toContain('收藏此页'))
+ await get('#saveBook').onclick({preventDefault(){}})
+ expect(api).toHaveBeenCalledWith('read',{kind:'bookmark',do:'save'})
+ expect(get('#saveBook').textContent).toContain('取消收藏')
+ await get('#saveBook').onclick({preventDefault(){}})
+ expect(api).toHaveBeenCalledWith('read',{kind:'bookmark',do:'remove',id:2})
+})
+it('首页五个内置入口同排，短屏的卡片、入口和首条便签适配可见高度',async()=>{
+ const {get}=await mount(false)
+ const grid=get('.appgrid')
+ expect([...grid.children].slice(0,5).map(b=>b.textContent)).toEqual(['闹钟','便签','浏览器','记忆','表情'])
+ expect(get('#view .entry').textContent).toContain('星光')
+ const css=readFileSync('web/phone.css','utf8')
+ expect(css).toMatch(/\.appgrid\{[^}]*grid-template-columns:repeat\(5,/)
+ // jsdom 不排版，限制短屏三块内容的高度。真实可见比例在 panel-test 页用元素边界复核。
+ const compact=css.split('@container (max-height:560px)')[1]
+ const height=selector=>parseFloat(compact.split(selector+'{')[1].match(/\bheight:([\d.]+)px/)[1])
+ expect(height('#view button.sky')+height('.appgrid button')+height('.appgrid ~ .entry')+56).toBeLessThanOrEqual(284)
+})
+it('另一端改名时同步闲置输入框并恢复演出，保留未提交的型号草稿',async()=>{
+ const {get,emit,phone}=await mount(true)
+ await phone.openTab('about')
+ emit({type:'name',name:'小米 15 Ultra'})
+ expect(get('#rename input').value).toBe('小米 15 Ultra')
+ expect(get('[data-model="小米 15 Ultra"]').getAttribute('aria-pressed')).toBe('true')
+ emit({type:'display',sequence:3,app:'home',action:'open'})
+ await vi.waitFor(()=>expect(get('.sky strong')?.textContent).toBe('小米 15 Ultra'))
+ await phone.openTab('about')
+ get('[data-model="星海 Pro"]').click()
+ emit({type:'name',name:'红米 K90'})
+ expect(get('#rename input').value).toBe('星海 Pro')
+})
+it('型号胶囊仅填入，保存后状态栏和欢迎卡联动',async()=>{
+ const {get,api,phone}=await mount(true)
+ await phone.openTab('about')
+ const preset=get('[data-model="星海 Pro"]')
+ preset.click()
+ expect(get('#rename input').value).toBe('星海 Pro')
+ expect(get('#device').textContent).toBe('月光')
+ await get('#rename').onsubmit({preventDefault(){}})
+ expect(api).toHaveBeenCalledWith('act',{op:'rename',name:'星海 Pro'})
+ await phone.openTab('home')
+ expect(get('#device').textContent).toBe('星海 Pro')
+ expect(get('.sky strong').textContent).toBe('星海 Pro')
+})
 async function mount(shadow){
  document.body.innerHTML=template.split('<body>')[1].split('</body>')[0]
  const root=shadow?document.body.appendChild(document.createElement('div')).attachShadow({mode:'open'}):document
  if(shadow)root.innerHTML=document.body.innerHTML
- let emit
+ let emit,saved,current
  const api=vi.fn(async(method,arg={})=>{
    switch(method){
      case 'state':return {phone:{phase:'using',held:true},display:{app:'home',action:'open',sequence:1},name:'月光',apps:apps.list()}
-     case 'notes':return {items:[],rev:0}
+     case 'notes':return {items:[{id:8,text:'星光',category:'日常',updated:1,tags:[]}],rev:0}
+     case 'act':return {data:{name:arg.name},text:'',bytes:0,tokens:0}
+     case 'bookmarks':return {items:[{id:0,title:'B 站',url:'https://m.bilibili.com/'},{id:1,title:'<img src=x>',url:'https://example.org/'}],saved,current}
+     case 'read':
+       if(arg.kind==='bookmark')saved=arg.do==='save'?2:undefined
+       else current='公开文章'
+       return {data:{kind:'page',items:[],links:[],text:'文章',title:'公开文章'},text:'',bytes:0,tokens:0}
      case 'stickers':return {rev:'v1',items:['开心','未知','未知'].map((emotion,i)=>({emotion,label:['草莓','西瓜','月饼'][i],file:'f'+i,tag:'水果'}))}
      case 'sticker-picture':return 'data:image/png;base64,AA=='
-     case 'sticker-edit':return {changed:arg.files.length}
+     case 'sticker-edit':return {changed:arg.files.length,rev:'v2'}
      case 'sticker-prepare':return {count:arg.files.length,token:'once'}
      case 'sticker-cancel':case 'qq-dismiss':return true
      case 'memory':return arg.path?{path,revision:'a'.repeat(64),content:'原稿'}:{rows:[memoryInfo(path)]}
@@ -72,10 +138,46 @@ it('面板可筛选、选择多张、取消删除和批改别名，操作时不�
  get('#saveStickers').click()
  await vi.waitFor(()=>expect(api).toHaveBeenCalledWith('sticker-edit',{files:['f1','f2'],rev:'v1',patch:{label:'圆圆',emotion:'可爱'}}))
 })
+it('待分类直接快标，原地更新数量和版本，失败时保留选择以便重试',async()=>{
+ const {get,phone,api}=await mount(true)
+ await phone.openTab('stickers')
+ get('#unsorted').click()
+ expect(get('[data-mood="未知"]').getAttribute('aria-pressed')).toBe('true')
+ expect(get('.stickerGrid').children).toHaveLength(2)
+ expect(get('.fastMoods').hidden).toBe(true)
+ get('.stickerTile').click()
+ expect(get('.fastMoods').hidden).toBe(false)
+ expect(get('.fastMoods').children).toHaveLength(10)
+ api.mockRejectedValueOnce(Error('保存失败'))
+ await get('[data-fast="撒娇"]').onclick({preventDefault(){}})
+ expect(get('.stickerTile').getAttribute('aria-pressed')).toBe('true')
+ await get('[data-fast="开心"]').onclick({preventDefault(){}})
+ expect(api).toHaveBeenCalledWith('sticker-edit',{files:['f1'],rev:'v1',patch:{emotion:'开心'}})
+ expect(get('.stickerCount').textContent).toContain('待分类 1')
+ expect(get('.stickerGrid').children).toHaveLength(1)
+ get('.stickerTile').click()
+ await get('[data-fast="吃瓜"]').onclick({preventDefault(){}})
+ expect(api).toHaveBeenCalledWith('sticker-edit',{files:['f2'],rev:'v2',patch:{emotion:'吃瓜'}})
+ expect(get('.stickerCount').textContent).toContain('待分类 0')
+ expect(get('.curtain')).toBeNull()
+})
+it('待分类支持一次快标多张，不改别名和标签',async()=>{
+ const {get,phone,api}=await mount(false)
+ await phone.openTab('stickers')
+ get('#unsorted').click();get('#selectAll').click()
+ await get('[data-fast="可爱"]').onclick({preventDefault(){}})
+ expect(api).toHaveBeenCalledWith('sticker-edit',{files:['f1','f2'],rev:'v1',patch:{emotion:'可爱'}})
+ expect(get('.fastMoods').hidden).toBe(true)
+})
 it('QQ 气泡为临时纯文本，收起后回到原页面',async()=>{
  const {get,emit}=await mount(true)
- emit({type:'qq',show:{target:'群聊',text:'<img src=x>',kind:'发送消息',at:Date.now(),until:Date.now()+12000}})
- expect(get('#qqStage')).toBeTruthy()
+ const show={target:'群聊',text:'<img src=x>',kind:'发送消息',at:Date.now(),until:Date.now()+12000}
+ emit({type:'qq',show})
+ const bubble=get('.qqBubble')
+ expect(get('.conversation strong').textContent).toBe('QQ 群聊')
+ emit({type:'qq',show:{...show,label:'夜空茶会'}})
+ expect(get('.conversation strong').textContent).toBe('夜空茶会')
+ expect(get('.qqBubble')).toBe(bubble)
  expect(get('#qqStage img')).toBeNull()
  emit({type:'qq',show:null})
  expect(get('#qqStage')).toBeNull()

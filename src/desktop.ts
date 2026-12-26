@@ -7,6 +7,7 @@ import {z} from 'zod'
 import {randomUUID} from 'node:crypto'
 import {waitWithSignal} from './surf/network.ts'
 import {mediaSchema,networkGuard,type Media} from './edge.ts'
+import {bookmarkPage,type Page} from './bookmarks.ts'
 
 export const executable=(name:string)=>{
   const file=fileURLToPath(new URL('../player/'+name+'.exe',import.meta.url))
@@ -27,9 +28,11 @@ const bounds=z.object({x:z.number().int(),y:z.number().int(),w:z.number().int(),
 export type Bounds=z.infer<typeof bounds>
 type Args=Record<string,unknown>
 const rpc=z.object({id:z.number().int(),method:z.enum(['state','notes','history','preview','organize','export','memory','memory-excerpts','memory-prepare','memory-cancel','memory-confirm','app-page','app-action','read','act','pin','preview-app','alarms','video','touch','picture',
-  'qq-dismiss','stickers','sticker-picture','sticker-edit','sticker-prepare','sticker-cancel','sticker-delete']),arg:z.record(z.string(),z.unknown())})
+  'bookmarks','qq-dismiss','stickers','sticker-picture','sticker-edit','sticker-prepare','sticker-cancel','sticker-delete']),arg:z.record(z.string(),z.unknown())})
 
 export class Desktop {
+  page?:Page
+  get webOpen(){return !!this.guard}
   private child?:ChildProcessWithoutNullStreams
   private exiting?:Promise<void>
   private ready=false
@@ -48,6 +51,10 @@ export class Desktop {
     this.listeners.clear()
     const guard=this.guard
     this.guard=undefined
+    if(this.page){
+      this.page=undefined
+      this.bookmarksChanged()
+    }
     void guard?.then(g=>g.close()).catch(()=>{})
     for(const finish of this.waiting.values())finish()
     this.media()
@@ -86,7 +93,8 @@ export class Desktop {
     }finally{if(notify)this.listeners.delete(notify);if(action.kind==='visual'&&guard===this.guard)this.release()}
   }
   constructor(private bot:string,private root:string,private invoke:(method:string,arg:Args)=>Promise<unknown>,
-              private dismiss:()=>void,private place:(pos:Bounds)=>void,private activity:()=>void,private media:(m?:Media)=>void,private toggle:(enabled:boolean)=>void){}
+              private dismiss:()=>void,private place:(pos:Bounds)=>void,private activity:()=>void,private media:(m?:Media)=>void,private toggle:(enabled:boolean)=>void,
+              private bookmarksChanged:()=>void){}
   state(){return this.child?{pid:this.child.pid,ready:this.ready,...this.position}:null}
   send(event:Args){
     if(this.ready&&this.child?.stdin.writable&&!this.exiting)this.child.stdin.write(JSON.stringify(event)+'\n')
@@ -119,6 +127,16 @@ export class Desktop {
         if(typeof event.ticket==='string')this.waiting.get(event.ticket)?.(event.data)
       }else if(event?.type==='edge-media'){
         if(this.guard)this.media(mediaSchema.safeParse(event.data).data)
+      }else if(event?.type==='edge-page'){
+        if(!this.guard)return
+        this.page=bookmarkPage(event.data?.url,event.data?.title)
+        this.bookmarksChanged()
+      }else if(event?.type==='edge-bookmark'){
+        if(!this.page||!this.guard)return
+        this.activity()
+        void this.invoke('read',{kind:'bookmark',do:event.saved?'remove':'save'}).then(reply=>{
+          if((reply as Args).failed)this.send({type:'edge-star',error:true})
+        },()=>this.send({type:'edge-star',error:true}))
       }else if(event?.type==='edge-close')this.release()
       else if(event?.type==='cowatch')this.toggle(event.enabled===true)
       else if(event?.type==='dismiss'){this.wanted=false;this.dismiss()}

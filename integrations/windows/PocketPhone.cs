@@ -26,6 +26,7 @@ sealed class PocketPhone : Form {
         if(m.type=="edge-stop"){LeaveBrowser(false);return;}
         if(m.type=="edge-cancel"){if(browser!=null)browser.Cancel(m.ticket);return;}
         if(m.type=="edge-mode"){if(browser!=null)browser.SetMode(m.enabled);return;}
+        if(m.type=="edge-star"){if(browser!=null)browser.SetStar(m.saved,m.error);return;}
         if(m.type!="edge"||m.action==null)return;
         bool visual=m.action.kind=="visual";
         object data;

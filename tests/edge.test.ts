@@ -26,6 +26,7 @@ it('短编号穿过开放 Shadow DOM 和同源框架，口令框不出现，验�
     }
     const run=dom.window.eval(readFileSync('integrations/windows/edge.js','utf8')) as (a:object)=>Promise<{elements:unknown[][],notice?:string}>
     const result=await run({kind:'snapshot'})
+    expect(await run({kind:'bookmark'})).toMatchObject({url:'https://example.org/'})
     expect(result.elements).toHaveLength(3)
     expect(JSON.stringify(result)).not.toContain('hidden-value')
     expect(result.elements.map((v:unknown[])=>v[1])).toEqual(['链接','搜索','链接'])
@@ -33,6 +34,7 @@ it('短编号穿过开放 Shadow DOM 和同源框架，口令框不出现，验�
     expect((await run({kind:'snapshot'})).notice).toContain('限制访问')
     document.body.innerText=''
     document.body.innerHTML='<input type="password">'
+    expect(await run({kind:'bookmark'})).not.toHaveProperty('url')
     expect((await run({kind:'tap',id:result.elements[0][0]})).notice).toContain('验证')
   }finally{dom.window.close()}
 })

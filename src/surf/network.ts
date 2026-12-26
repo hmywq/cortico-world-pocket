@@ -85,6 +85,15 @@ export function requestHeaders(options: GetOptions): Record<string, string> {
   return headers;
 }
 
+export async function publicAddresses(url: URL, signal: AbortSignal,
+  resolve: Resolver = hostname => lookup(hostname, { all: true, verbatim: true })): Promise<Address[]> {
+  signal.throwIfAborted();
+  const addresses = await waitWithSignal(resolve(url.hostname), signal);
+  if (!addresses.length || addresses.some(a => !isPublicAddress(a.address)))
+    throw new ReadError('address_denied', '域名解析到非公网地址。');
+  return addresses;
+}
+
 export class PublicClient {
   constructor(private readonly resolve: Resolver = hostname => lookup(hostname, { all: true, verbatim: true })) {}
 
@@ -152,12 +161,8 @@ class Operation implements ReadOperation {
     return this.request(url, await this.addresses(url), options, body);
   }
 
-  private async addresses(url: URL): Promise<Address[]> {
-    this.signal.throwIfAborted();
-    const addresses = await waitWithSignal(this.resolve(url.hostname), this.signal);
-    const denied = addresses.filter(a => !isPublicAddress(a.address));
-    if (!addresses.length || denied.length) throw new ReadError('address_denied', '域名解析到非公网地址。');
-    return addresses;
+  private addresses(url: URL): Promise<Address[]> {
+    return publicAddresses(url, this.signal, this.resolve);
   }
 
   private request(url: URL, addresses: Address[], options: GetOptions, body?: string): Promise<PublicResponse> {

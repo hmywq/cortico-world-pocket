@@ -27,6 +27,7 @@
  if(wall())return blocked
  if(restricted)
    return {notice:'涉及个人资料，只允许主人在手机上查看'}
+ if(a.kind==='bookmark')return {url:location.href,title}
  if(a.kind==='visual'){
    const pages=Math.max(1,Math.ceil(document.documentElement.scrollHeight/innerHeight))
    if(a.page>pages)return {notice:'网页共 '+pages+' 屏'}

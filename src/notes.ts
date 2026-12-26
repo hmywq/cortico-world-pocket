@@ -1,6 +1,7 @@
 import {DatabaseSync} from 'node:sqlite'
 import {createHash} from 'node:crypto'
 import {z} from 'zod'
+import {Bookmarks} from './bookmarks.ts'
 
 const base={rev:z.number().int().nonnegative(),requestId:z.string().min(1).max(100)}
 const id=z.number().int().positive()
@@ -18,8 +19,10 @@ type Receipt={rev:number,changed:number,id?:number}
 
 export class Notes {
   private db:DatabaseSync
+  readonly bookmarks:Bookmarks
   constructor(file:string) {
     this.db=new DatabaseSync(file)
+    this.bookmarks=new Bookmarks(this.db)
     this.db.exec(`PRAGMA busy_timeout=2000;
       CREATE TABLE IF NOT EXISTS handset(singleton INTEGER PRIMARY KEY CHECK(singleton=1), name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sticker_edits(hash TEXT PRIMARY KEY, fields TEXT NOT NULL);

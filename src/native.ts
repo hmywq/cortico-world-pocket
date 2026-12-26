@@ -124,6 +124,9 @@ export class Native {
       return Array.isArray(data?.worlds)&&data.worlds.some((w:{id:string,status:string})=>w.id==='desktop-pet'&&w.status==='active')
     }catch{return false}
   }
+  async qqRoster(signal:AbortSignal):Promise<unknown>{
+    return this.rpc('/api/webui/providers/world:qqbot/panels/roster/getRoster',[],AbortSignal.any([signal,AbortSignal.timeout(1200)]))
+  }
   async alarms(signal?:AbortSignal) {
     const view=z.object({timezone:z.string(),alarms:z.array(alarm)}).parse(await this.rpc(alarmPath,undefined,signal))
     let disk:Alarm[]=[]

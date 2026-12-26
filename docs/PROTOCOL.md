@@ -1,4 +1,4 @@
-# 口袋手机协议 4 · M5
+# 口袋手机协议 4 · M5.1
 
 World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 的前缀约定。声明固定为 `{op, app?, args?}`。切页、装卸应用和手机名称只改变回执或界面。根目录 ENV_PROMPT.md 为静态提示，环境变量表始终为空。部署有覆盖提示时应同步核对旧工具名。缓存命中率由上游计量。
 
@@ -15,6 +15,7 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 | notes | notes | q 查找、archived 看归档、id 读单条、offset 翻页 |
 | notes | save | text、rev、requestId，修改带 id，可附 category、tags、pinned |
 | browser | go / snapshot / back / leave | go 带 url，支持 bili、douyin 或公开网址。快照只列当前可见编号，返回后用新编号。leave 释放网页 |
+| browser | bookmark | do 选 save 收藏当前页（可附 title）、list 查看编号（可带 offset）、open 按 id 打开、remove 取消当前页或指定 id。编号 0 为 B 站 |
 | browser | type / swipe / tap | type 传搜索框 id、q 和可选 submit。swipe 传 direction，默认 down。tap 传 id，允许公开链接、视频和搜索框 |
 | browser | page | url 初读，mode 选 auto、text 或 visual。pageRef 搭配 linkId 打开 L 编号，搭配 cursor 续读，搭配 page 翻 PDF 或视觉页 |
 | browser | search / bili | q 搜索。search 可选 sources 数组，含 bili、tieba、moegirl、baike、nbnhhsh。bili 可带页码 page |
@@ -34,6 +35,10 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 
 ## 播放与隐私
 
+Windows 书签用手机内嵌播放器打开 BV 视频，保留分 P。通用播放器标题会替换为 BV 号。网页面板的公开阅读入口按链接读取正文，视频可转至简介或对应分 P。
+
+书签存于 `notes.sqlite` 的独立表，最多 100 条。每条只保存自增编号、公开 HTTP(S) 地址和至多 40 字的标题。保存前检查域名解析，拒绝内网、登录页、凭据和未知查询字段。仅保留公开导航参数，视频优先转为 BV 链接并保留分 P。书签列表每次至多返回 6 个短标题与编号。打开时沿用页面或手机网页的访问检查与回执预算。
+
 主动陪看默认关闭。启动后先核对播放进度，再按 18～24.5 秒的目标间隔取新帧。跳转可提前，错误后退避。每张 JPEG 最多 120000 字节。只采视频区域，平淡画面允许安静，结束时最多发一次收尾提示。播放暂停、关闭或回到安静模式会清空待发缓冲，已由宿主接收的附件遵循宿主留存规则。跨进程宿主使用带附件的即时事件，同进程使用可取消的延迟事件。
 
 网页与手机壳使用不同的 WebView2 环境。只在手机网页中手动登录，匿名阅读和截图预览不继承登录态。抖音等站点可能要求验证或停用访问，此时停止操作。遇到没有可读字幕的影片不猜内容。
@@ -43,6 +48,9 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 详见[接入指南](EXTENSION_GUIDE.md)。内置应用占用 `stickers`。QQ 使用瞬时演出层，不注册常驻消息入口。旧版公开的 `slots.messages` 仍可由自定义应用注册，显式绑定的工具优先。
 
 ## QQ 与本地图库
+
+- 收到有目标的 QQ 演出后，后台只读请求本机名单一次，最长等 1.2 秒。成功缓存 5 分钟，失败后 30 秒内不重复查询。号码仅用于内存匹配。群名、备注过滤数字和敏感词，最多 12 字。停用即清空。
+- 快标沿用 `sticker-edit`，只提交 emotion。回传 changed 和新 rev 供连续修改，保存失败保留选择。
 
 - QQ 仅处理 `qq_send`、`qq_inbox`、`qq_poke`、`qq_qzone` 和 `qq_sticker*`。模型流仅在函数项完成时提取摘要，运行阶段触发展示。回调同步入队，界面在后续事件循环显示，系统启动窗口和绘制需时。工具结束只表明调用结束。
 - 仅在受信的手机页面或宿主面板中调用 `stickers`、`sticker-picture`。图片请求只传登记的 file，以 `sticker-` 加散列前 16 位和扩展名定位。支持 PNG、JPEG、GIF、WebP，单张须小于 5 MiB，拒绝链接和伪造格式。缺图跳过，额外的原始索引字段不发给页面。

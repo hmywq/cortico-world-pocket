@@ -15,6 +15,7 @@ import {PhoneApps} from './apps.ts'
 import {QqStage,qqTool} from './qq.ts'
 export {slots,type PhoneApp} from './apps.ts'
 import {Notes} from './notes.ts'
+import {biliHome,bookmarkAction,bookmarkPage,openBookmark,playerUrl,videoUrl,type Page} from './bookmarks.ts'
 import {Stickers} from './stickers.ts'
 import {Native} from './native.ts'
 import {Reader,receipt} from './reader.ts'
@@ -57,7 +58,7 @@ export class PocketWorld implements World {
   // model's screen, the receipt stream or the persistent gesture channel.
   private qq=new QqStage(show=>{
     const {phase,mode,pinned}=this.phone.state()
-    if(show&&(!this.life||pinned||this.player.state()||this.mobile||this.browsing||phase==='putting'||['drag','hidden','sleep'].includes(mode))){
+    if(show&&(!this.life||pinned||this.player.state()||this.mobile||this.desktop?.webOpen||phase==='putting'||['drag','hidden','sleep'].includes(mode))){
       this.qq.clear()
       return
     }
@@ -67,7 +68,7 @@ export class PocketWorld implements World {
     }
     this.send({type:'qq',show})
     if(!show&&phase==='rest')void this.desktop?.close()
-  })
+  },signal=>this.native.qqRoster(signal))
   private host?:WorldHost
   private lastDisplay?:Payload
   private standalone=false
@@ -77,6 +78,19 @@ export class PocketWorld implements World {
   private sequence=0
   private frameCount=0
   private mobile?:Media
+  private article?:Page
+  private get currentPage(){
+    if(this.desktop?.webOpen)return this.desktop.page
+    const video=this.player.state()
+    if(video)return bookmarkPage(videoUrl(video.bvid,video.page),this.title||video.bvid)
+    return this.article
+  }
+  private bookmarksChanged=()=>{
+    if(!this.db)return
+    const page=this.desktop?.page
+    if(page)this.desktop?.send({type:'edge-star',saved:!!this.db.bookmarks.find(page.url)})
+    this.send({type:'bookmarks'})
+  }
   private browsing?:AbortController
   private together=new Cowatch(()=>this.host,signal=>this.frame(signal,true),
     (bv,p,s,signal)=>this.reader.nearby(bv,p,s,signal),enabled=>{
@@ -123,7 +137,7 @@ export class PocketWorld implements World {
       this.qq.clear()
       if(this.player.state()&&this.life)void this.player.close().catch(()=>this.host?.log.warn('等待播放窗退出'))
       this.watchJob?.abort()
-      this.reading?.abort();this.lastDisplay=undefined
+      this.reading?.abort();this.lastDisplay=undefined;this.article=undefined
       clearInterval(this.touchTimer);this.touchTimer=undefined
       clearInterval(this.modeTimer);this.modeTimer=undefined
       void this.desktop?.close()
@@ -163,7 +177,7 @@ export class PocketWorld implements World {
     this.inspect??=viewer(this.ctx.botDir,_host)
     if(_host.modelFacts&&process.platform==='win32'){
       this.desktop=new Desktop(this.ctx.botDir,this.ctx.dataDir,(method,arg)=>this.panel(method,arg),
-        ()=>{this.qq.clear();this.phone.close();this.watchJob?.abort();void this.player.close().catch(()=>this.host?.log.warn('播放窗未及时退出'))},position=>{this.player.dock?.(position);if(position.folded)this.together.set(false)},()=>this.phone.touch(),this.onMedia,this.toggle)
+        ()=>{this.qq.clear();this.phone.close();this.watchJob?.abort();void this.player.close().catch(()=>this.host?.log.warn('播放窗未及时退出'))},position=>{this.player.dock?.(position);if(position.folded)this.together.set(false)},()=>this.phone.touch(),this.onMedia,this.toggle,this.bookmarksChanged)
     }
     const path=join(this.ctx.dataDir,'pocket')
     mkdirSync(path,{recursive:true})
@@ -188,7 +202,7 @@ export class PocketWorld implements World {
   }
   async stop(){
     this.life?.abort(); this.life=undefined; this.seq++
-    this.qq.clear()
+    this.qq.stop()
     this.together.set(false);this.reader.clear()
     this.reading?.abort();this.reading=undefined;this.running=[];this.pendingPlan=undefined
     this.phone.reset();this.phone.pin(false);this.phone.pose('idle')
@@ -317,7 +331,7 @@ export class PocketWorld implements World {
     if(id==='memory')return {ok:true,app:id,mode:'主人面板查改，桌宠沿用原生记忆工具'}
     const video=id==='browser'?this.progress():null
     if(video)return {ok:true,app:id,video:{...video,title:video.title.slice(0,30)},cowatch:this.together.state().enabled,
-      actions:{watch:'当前帧',cowatch:'on',...(this.mobile?{wide:'on',snapshot:'编号',tap:'id',leave:'退出网页'}:{close:'关闭播放'})}}
+      actions:{watch:'当前帧',cowatch:'on',bookmark:'do:save/remove/list',...(this.mobile?{wide:'on',snapshot:'编号',tap:'id',leave:'退出网页'}:{close:'关闭播放'})}}
     return {ok:true,app:id,actions:builtin.actions,...(id==='notes'?{rev:this.store.rev}:{}),
       ...(id==='about'?{name:this.store.name}:{})}
   }
@@ -366,6 +380,14 @@ export class PocketWorld implements World {
       const db=this.store
       const signal=parent?AbortSignal.any([life.signal,parent]):life.signal
       signal.throwIfAborted()
+      const book=api==='read'&&args.kind==='bookmark'?bookmarkAction.safeParse(args):undefined
+      if(book&&!book.success)throw Error('请使用 save、remove、list 或 open 和对应参数')
+      if(book?.data?.do==='open'){
+        const id=book.data.id
+        const item=id===0?biliHome:db.bookmarks.list().find(b=>b.id===id)
+        if(!item)throw Error('未找到公开书签')
+        args=openBookmark(item,!!this.desktop)
+      }
       if(api==='app'){
         const app=String(args.app)
         const page=await this.apps.page(app,signal,String(args.op),args.args)
@@ -414,6 +436,25 @@ export class PocketWorld implements World {
           else {this.qq.clear();this.reading?.abort();this.watchJob?.abort();this.phone.close();await Promise.all([this.player.close(),this.desktop?.close()])}
           result=await this.screen(signal)
         }
+      }else if(book?.data&&book.data.do!=='open'){
+        const a=book.data,books=db.bookmarks
+        if(a.do==='list'){
+          const all=[biliHome,...books.list()]
+          const items=all.slice(a.offset,a.offset+6).map(({id,title})=>({id,title:Array.from(title).slice(0,18).join('')}))
+          const next=a.offset+items.length
+          result={ok:true,items,...(next<all.length?{next}:{})}
+        }else{
+          const page=this.currentPage
+          if(a.do==='save'){
+            if(!page)throw Error('请先打开公开页面或视频')
+            result={ok:true,id:await books.save({...page,title:a.title??page.title},signal)}
+          }else{
+            const id=a.id??(page&&books.find(page.url))
+            if(!id)throw Error('请指定收藏编号或打开已收藏的页面')
+            books.remove(id);result={ok:true,removed:id}
+          }
+          this.bookmarksChanged()
+        }
       }else if(args.kind==='pick'){
         const {items,files}=await this.stickers!.pick(args)
         signal.throwIfAborted()
@@ -435,6 +476,7 @@ export class PocketWorld implements World {
         }else{
           if(this.player.state())throw Error('独立播放中，请先 close 再打开网页')
           this.reading?.abort()
+          this.article=undefined
           this.phone.open('browser','手机浏览')
           this.display('browser',{action:'web'})
           this.browsing?.abort()
@@ -444,7 +486,7 @@ export class PocketWorld implements World {
           if(action.kind==='tap'&&response.card){
             const id=await this.reader.resolveCard(response,browsing)
             if(!this.desktop||this.phone.state().app!=='browser'||this.phone.state().phase==='putting')throw Error('已离开浏览器')
-            response=await this.desktop.edge({kind:'go',url:'https://player.bilibili.com/player.html?bvid='+id+'&p=1&autoplay=1&muted=1&danmaku=0&refer=0'},browsing)
+            response=await this.desktop.edge({kind:'go',url:playerUrl(id)},browsing)
           }
           const reply=edgeView.parse(response)
           const elements=reply.elements
@@ -478,6 +520,7 @@ export class PocketWorld implements World {
         if(['drag','hidden','sleep'].includes(this.phone.state().mode))throw Error('请在桌宠停稳后阅读')
         this.reading?.abort()
         this.browsing?.abort();this.desktop?.leave()
+        this.article=undefined
         const request=this.reading=new AbortController()
         const combined=AbortSignal.any([signal,request.signal])
         this.phone.open('browser','正在查阅',true)
@@ -491,6 +534,8 @@ export class PocketWorld implements World {
           projected=projection
           if(attachment)blobs=[attachment]
           combined.throwIfAborted()
+          if(typeof page.bvid==='string')this.article=bookmarkPage(videoUrl(page.bvid,Number(page.page)||1),page.title)
+          else if(page.kind==='page'&&page.pageRef)this.article=bookmarkPage(this.reader.pageUrl(page.pageRef),page.title)
           cap=800
           result={ok:true,...page}
         }finally{
@@ -516,7 +561,7 @@ export class PocketWorld implements World {
       this.send({type:'receipt',...reply})
       if(!failed&&projected)this.display('browser',{action:'result',page:result,params:args})
       if(!failed&&args.kind==='watch')this.display('browser',{action:'seen',label:result.description})
-      if(failed&&this.phone.state().app==='browser'&&!this.reading)this.display('browser',{action:'error',label:result.error})
+      if(failed&&args.kind!=='bookmark'&&this.phone.state().app==='browser'&&!this.reading)this.display('browser',{action:'error',label:result.error})
       if(!failed&&(args.op==='save'||args.kind==='notes'))this.display('notes',{id:result.id,query:args.q,action:args.op??args.kind})
     }
     return {...reply,data:result,blobs:failed?undefined:blobs}
@@ -527,6 +572,10 @@ export class PocketWorld implements World {
       case 'state':return {standalone:this.standalone,name:db.name,apps:this.apps.list(),rev:db.rev,phone:this.phone.state(),undo:db.canUndo,video:this.player.state(),progress:this.progress(),
         desktop:this.desktop?.state(),cowatch:this.together.state(),framesRequested:this.frameCount,display:this.lastDisplay,qq:this.qq.state()}
       case 'qq-dismiss':this.qq.clear();return true
+      case 'bookmarks':{
+        const page=this.currentPage
+        return {items:[biliHome,...db.bookmarks.list()],current:page?.title,saved:page&&db.bookmarks.find(page.url)}
+      }
       case 'stickers':return this.stickers!.list()
       case 'sticker-picture':return this.stickers!.picture(arg)
       case 'sticker-edit':return this.stickers!.change(arg)
