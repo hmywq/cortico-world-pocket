@@ -13,6 +13,26 @@ test('DNS 解出内网也拒绝',async()=>{
   const client=new PublicClient(async()=>[{address:'10.0.0.8',family:4}])
   await expect(new Reader(client).read({kind:'page',url:'https://example.org'})).rejects.toMatchObject({kind:'address_denied'})
 })
+test('七条搜索标记和链接一起返回，超预算按完整标记续读',()=>{
+ const links=Array.from({length:7},(_,i)=>({id:'L'+(i+1),url:'https://example.org/'+i+'x'.repeat(156)}))
+ const body=links.map(l=>'星璃🔎 ['+l.id+']\n').join('')
+ for(const cap of [800,240]){
+   let offset=0,ids:string[]=[]
+   do{
+     const out=receipt({ok:true,text:body.slice(offset),links,offset},cap)
+     expect(estimateTokens(out)).toBeLessThanOrEqual(cap)
+     const data=JSON.parse(out)
+     const keys=[...data.text.matchAll(/\[(L\d+)\]/g)].map(m=>m[1])
+     expect(data.links.map((l:{id:string})=>l.id)).toEqual(keys)
+     expect(data.text).not.toMatch(/\[L?\d*$/)
+     ids.push(...keys)
+     if(!data.more)break
+     expect(data.next).toBeGreaterThan(offset)
+     offset=data.next
+   }while(offset<body.length)
+   expect(ids).toEqual(links.map(l=>l.id))
+ }
+})
 test('正文、超长回执与二进制拒绝',async()=>{
   const client=new PublicClient()
   const op=client.operation({requestTimeoutMs:1000,maxDownloadBytes:10000})

@@ -199,7 +199,7 @@ export class PocketWorld implements World {
       const {links,items,text,...page}=result
       const rows=items as unknown[]
       const start=rows.length?Number(page.offset):0
-      view={...page,text,items:rows.slice(start),links:(links as {id:string,url:string}[]).filter(l=>l.url.length<=140).slice(0,2)}
+      view={...page,text,items:rows.slice(start),links}
     }
     const text=receipt(view,cap)
     const reply={text,failed,bytes:Buffer.byteLength(text),tokens:estimateTokens(text)}

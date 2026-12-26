@@ -5,7 +5,7 @@ const profiles = new Map([
   ...['coo','kitten','whale'].map(id => [id, { kind:'bubble' }])
 ])
 export const profileFor = id => profiles.get(id) ?? { kind:'bubble' }
-export const delay = { settle:350, draw:260, put:200, use:5200 }
+export const delay = { settle:350, draw:260, put:200, use:90000 }
 export const phases = { rest:'已收起', waiting:'等待停稳', drawing:'掏出手机', using:'正在操作', putting:'收起手机' }
 export const apps = { home:'口袋手机', clock:'闹钟', notes:'便签', browser:'浏览器', video:'一起看', memory:'原生记忆' }
 export const mobile = mode => !['idle','sit','look','stand'].includes(mode)
@@ -20,11 +20,11 @@ export function createPhone(onChange) {
   function close() {
     if (phase==='putting' || phase==='rest') return
     if (phase==='waiting') return reset()
-    cancel(); phase='putting'; owned=false; timer=setTimeout(reset,delay.put); emit()
+    cancel(); phase='putting'; owned=false; pinned=false; timer=setTimeout(reset,delay.put); emit()
   }
   function renew() {
     clearTimeout(lease)
-    if (!owned) lease=setTimeout(close,delay.use)
+    if (!owned&&!pinned) lease=setTimeout(close,delay.use)
   }
   function settle() {
     clearTimeout(timer)
@@ -38,7 +38,8 @@ export function createPhone(onChange) {
   return {
     state, close, reset,
     dispose:cancel,
-    pin(value) { pinned=!!value; emit() },
+    touch() { if(phase==='using')renew() },
+    pin(value) { pinned=!!value; if(phase==='using')renew(); emit() },
     open(next, text='', manual=false) {
       if (mode==='hidden'||mode==='sleep'||mode==='drag') return
       app=next; line=text; owned=manual

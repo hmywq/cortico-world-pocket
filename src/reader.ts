@@ -11,7 +11,40 @@ export const reading=z.strictObject({
   page:z.number().int().min(1).max(100).optional(),offset:z.number().int().min(0).max(2_000_000).optional()
 })
 const cut=(s:string,n:number)=>Array.from(s).slice(0,n).join('')
+type Link={id:string,url:string}
+function linked(text:string,links:Link[]){
+  const found=new Map<string,Link>(),byId=new Map(links.map(link=>[link.id,link]))
+  const body=text.replace(/\[(L\d+)\]/g,(marker,id)=>{
+    const link=byId.get(id)
+    if(!link)return ''
+    found.set(id,link)
+    return marker
+  })
+  return {text:body,links:[...found.values()]}
+}
 export function receipt(value:Record<string,unknown>,cap=200){
+  // Keep the reference map and text under the same budget. Page cursors count source UTF-16 units.
+  if(Array.isArray(value.links)&&value.links.length&&typeof value.text==='string'){
+    const {text,links,...meta}=value
+    const offset=Number(meta.offset??0)
+    const page=(end:number)=>JSON.stringify({...meta,...linked(text.slice(0,end),links),
+      ...(end<text.length?{more:true,next:offset+end}:{})})
+    const full=page(text.length)
+    if(estimateTokens(full)<=cap)return full
+    let lo=0,hi=text.length
+    while(lo<hi){
+      const mid=Math.ceil((lo+hi)/2)
+      if(estimateTokens(page(mid))<=cap)lo=mid
+      else hi=mid-1
+    }
+    let end=text.slice(0,lo).replace(/\[(?:L\d*)?$|[\ud800-\udbff]$/,'').length
+    if(!end){
+      // One exceptionally long URL may exceed the whole allowance. Skip only its marker.
+      const skip=text.match(/^\[L\d+\]/)?.[0].length??1
+      return JSON.stringify({ok:true,text:'',links:[],more:true,next:offset+skip})
+    }
+    return page(end)
+  }
   const raw=JSON.stringify(value)
   if(estimateTokens(raw)<=cap)return raw
   const {text,items,...meta}=value
@@ -76,9 +109,12 @@ export class Reader {
       const chunks=m.units.flatMap(u=>u.kind==='text'?[u.text]:[])
       const body=chunks.join('').replace(/[\u0000-\u0008\u000b-\u001f]/g,' ')
       const items=m.units.flatMap(u=>u.kind==='text'||a.kind==='subtitles'?[]:[{...u.value,title:cut(String(u.value.title),70)}])
-      const links=Object.entries(m.links??{}).slice(0,6).map(([id,url])=>({id,url}))
-      return {kind:a.kind,title:cut(m.title,96),text:body.slice(offset,offset+24000),offset,
-        next:body.length>offset+24000?offset+24000:undefined,items,links,author:m.scope.author,bvid:m.scope.bvid,nextPage:m.nextBatch}
+      const links=Object.entries(m.links??{}).map(([id,url])=>({id,url}))
+      const chunk=body.slice(offset,offset+24000)
+      const part=body.length>offset+chunk.length?chunk.replace(/\[(?:L\d*)?$|[\ud800-\udbff]$/,''):chunk
+      const shown=links.length?linked(part,links):{text:part,links:[]}
+      return {kind:a.kind,title:cut(m.title,96),...shown,offset,
+        next:body.length>offset+part.length?offset+part.length:undefined,items,author:m.scope.author,bvid:m.scope.bvid,nextPage:m.nextBatch}
     } catch(e) {
       if(e instanceof ReadError && e.kind==='address_denied')throw new ReadError('address_denied','仅允许可核实的公网地址，已拦截本地或代理虚拟地址')
       throw e
