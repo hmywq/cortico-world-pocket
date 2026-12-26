@@ -1,0 +1,58 @@
+{
+  "name": "cortico-world-pocket",
+  "version": "0.1.0-alpha.1",
+  "private": true,
+  "type": "module",
+  "license": "UNLICENSED",
+  "description": "星璃的口袋手机，提供便签、原生闹钟只读联动和纯文字浏览",
+  "keywords": [
+    "cortico-world"
+  ],
+  "engines": {
+    "node": ">=24.12.0"
+  },
+  "packageManager": "pnpm@11.28.11",
+  "main": "./dist/src/index.js",
+  "cortico": {
+    "kind": "world",
+    "api": 6,
+    "displayName": "口袋手机",
+    "describe": "describe.json",
+    "webUiClient": "web/panel.js"
+  },
+  "files": [
+    "dist/src",
+    "dist/integrations",
+    "web/panel.js",
+    "ENV_PROMPT.md",
+    "describe.json",
+    "README.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "THIRD_PARTY_NOTICES.md",
+    "src/surf/LICENSE"
+  ],
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "build": "tsc -p tsconfig.build.json",
+    "sandbox": "node --import tsx sandbox/server.ts",
+    "check:hygiene": "node scripts/check-hygiene.mjs",
+    "check:api": "node scripts/check-api.mjs",
+    "check:all": "pnpm typecheck && pnpm test && pnpm build && pnpm check:api && pnpm check:hygiene"
+  },
+  "dependencies": {
+    "@mozilla/readability": "0.6.0",
+    "ipaddr.js": "2.5.0",
+    "jsdom": "27.4.0",
+    "zod": "4.3.6"
+  },
+  "devDependencies": {
+    "@types/jsdom": "27.0.0",
+    "@types/node": "24.19.5",
+    "cortico": "0.2.22",
+    "tsx": "4.21.0",
+    "typescript": "5.9.3",
+    "vitest": "4.0.18"
+  }
+}
