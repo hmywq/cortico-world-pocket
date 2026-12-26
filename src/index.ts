@@ -34,7 +34,10 @@ const toolApps:Record<string,string>={
 }
 export class PocketWorld implements World {
   readonly id='pocket'
-  readonly phone=createPhone((state:unknown)=>this.send({type:'phone',state}))
+  readonly phone=createPhone((state:{phase:string})=>{
+    if(state.phase==='rest'||state.phase==='putting')this.reading?.abort()
+    this.send({type:'phone',state})
+  })
   private db?:Notes
   private life?:AbortController
   private running:string[]=[]
@@ -57,7 +60,7 @@ export class PocketWorld implements World {
   async stop(){
     this.life?.abort(); this.life=undefined; this.seq++
     this.reading?.abort();this.running=[];this.pendingPlan=undefined
-    this.phone.reset();this.phone.pin(false)
+    this.phone.reset();this.phone.pin(false);this.phone.pose('idle')
     for(const s of this.sockets)s.close('已停止')
     this.sockets.clear();this.listeners.clear()
     this.db?.close();this.db=undefined
@@ -72,10 +75,12 @@ export class PocketWorld implements World {
     if(!this.life)return
     const previous=this.running.slice()
     this.running=[...phase.running]
+    if(this.running.includes('pet_move_to'))this.phone.pose('walk')
+    else if(previous.includes('pet_move_to'))this.phone.pose('idle')
     for(const name of this.running){
       const i=previous.indexOf(name)
       if(i>=0){previous.splice(i,1);continue}
-      if(name==='pet_move_to'){this.phone.reset();continue}
+      if(name==='pet_move_to')continue
       if(Object.hasOwn(toolApps,name))this.phone.open(toolApps[name],name.startsWith('alarm')?'正在核对闹钟':name.startsWith('surfing')?'阅读公开资料':'正在记录')
     }
     if(previous.some(n=>n==='alarm_set'||n==='alarm_cancel')&&!this.running.some(n=>n.startsWith('alarm_'))){
@@ -135,17 +140,28 @@ export class PocketWorld implements World {
         }else{
           this.phone.open('clock','核对原生闹钟')
           const {items,timezone}=await this.native.alarms(signal)
-          result={ok:true,timezone,items:items.map(a=>({...a,note:a.note.slice(0,30)}))}
+          result={ok:true,timezone,items:items.slice(a.offset??0).map(a=>({...a,note:a.note.slice(0,30)}))}
         }
       }else {
         this.reading?.abort()
         const request=this.reading=new AbortController()
         const combined=AbortSignal.any([signal,request.signal])
-        this.phone.open('browser','正在查阅文字')
-        const page=await this.reader.read(args,combined)
-        combined.throwIfAborted()
-        cap=800
-        result={ok:true,...page}
+        if(['drag','hidden','sleep'].includes(this.phone.state().mode))throw Error('请在桌宠停稳后阅读')
+        this.phone.open('browser','正在查阅文字',true)
+        try{
+          const page=await this.reader.read(args,combined)
+          combined.throwIfAborted()
+          cap=800
+          result={ok:true,...page}
+        }finally{
+          if(this.reading===request){
+            this.reading=undefined
+            if(this.phone.state().app==='browser'){
+              if(combined.aborted)this.phone.close()
+              else this.phone.open('browser','纯文字阅读')
+            }
+          }
+        }
       }
     }catch(error){
       failed=true
@@ -162,14 +178,23 @@ export class PocketWorld implements World {
     }
     const text=receipt(view,cap)
     const reply={text,failed,bytes:Buffer.byteLength(text),tokens:estimateTokens(text)}
-    if(life===this.life && life)this.send({type:'receipt',...reply})
+    if(life===this.life && life){
+      this.send({type:'receipt',...reply})
+      if(!failed&&cap===800)this.send({type:'display',app:'browser',page:result})
+      if(!failed&&(args.op==='save'||args.kind==='notes'))this.send({type:'display',app:'notes'})
+    }
     return {...reply,data:result}
   }
   async panel(method:string,arg:Args={}):Promise<unknown>{
     const db=this.store
     switch(method){
       case 'state':return {rev:db.rev,phone:this.phone.state(),undo:db.canUndo}
-      case 'notes':return {rev:db.rev,undo:db.canUndo,items:db.list(String(arg.q??''),arg.archived===true,Math.max(0,Number(arg.offset)||0),50)}
+      case 'pin':this.phone.pin(arg.pin===true);return this.phone.state()
+      case 'preview-app':{
+        const app=z.enum(['home','notes','browser','clock','memory']).parse(arg.app)
+        this.phone.open(app);return this.phone.state()
+      }
+      case 'notes':return {rev:db.rev,undo:db.canUndo,items:db.list(String(arg.q??''),arg.archived===true,z.number().int().nonnegative().parse(arg.offset??0),50)}
       case 'history':return db.history(z.number().int().positive().parse(arg.id))
       case 'preview':this.pendingPlan=db.rev;return {rev:db.rev,items:db.preview()}
       case 'organize':{

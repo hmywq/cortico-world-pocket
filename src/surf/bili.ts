@@ -239,7 +239,7 @@ export class BiliClient {
       const tracks = await this.subtitleTracks(operation, actualBvid, actualAid, selected);
       track = tracks.find(item => item.language === 'zh-Hans') ?? tracks.find(item => item.language === 'ai-zh') ?? tracks[0];
       if (!track) continue;
-      const subtitle = await this.json(operation, resolveSubtitleUrl(track.url), subtitleHost);
+      const subtitle = await this.json(operation, resolveSubtitleUrl(track.url), host => host.endsWith('.hdslb.com'));
       if (!Array.isArray(subtitle.body)) throw new ReadError('protocol_error', '字幕正文格式发生变化。');
       segments = subtitle.body.map((value: unknown) => {
         const line = object(value);
@@ -318,6 +318,10 @@ export class BiliClient {
 
 /** Independent protobuf reader; protocol facts and URL constants follow the Bilibili web player. */
 
+const URL_KEYS = [
+  ['nP](wOFRvU.+<fjS{jn-!$D|Dz&",zT`', '=CFxYRn{.y|uVyO$uh&sikph?N.ilF/`'],
+  ['Bn"q~|albg@]Go~ACgyDvKnd+)_D}^&J?', "Cu~L!xs~f^&r@'vh=q]q{eeng*sEg^kp#J"],
+];
 
 interface Field { number: number; value: bigint | Uint8Array }
 export interface SubtitleTrack { language: string; label: string; url: string }
@@ -368,12 +372,23 @@ export function parseSubtitleTracks(bytes: Uint8Array): SubtitleTrack[] {
   });
 }
 
-const subtitleHost = (host:string) => host==='subtitle.bilibili.com' || host.endsWith('.hdslb.com')
 export function resolveSubtitleUrl(input: string): string {
   try {
     let url = new URL(input, 'https://www.bilibili.com/');
     if (url.protocol !== 'https:' || url.username || url.password || url.port) throw new Error();
-    if (!subtitleHost(url.hostname)) throw new Error();
+    if (url.hostname === 'subtitle.bilibili.com') {
+      const encoded = decodeURIComponent(url.pathname.slice(1));
+      let path: string | undefined;
+      for (const [prefix, suffix] of URL_KEYS) {
+        const key = suffix + 'bilibili';
+        const decoded = [...encoded].map((character, index) =>
+          String.fromCharCode(character.charCodeAt(0) ^ key.charCodeAt(index % key.length))).join('');
+        if (decoded.startsWith(prefix)) { path = decoded.slice(prefix.length); break; }
+      }
+      if (!path?.startsWith('/') || path.startsWith('//')) throw new Error();
+      url = new URL('https://aisubtitle.hdslb.com' + path + url.search);
+    }
+    if (!(url.hostname.endsWith('.hdslb.com')) || url.protocol !== 'https:') throw new Error();
     return url.href;
   } catch { throw new ReadError('protocol_error', '字幕正文地址格式不受支持。'); }
 }

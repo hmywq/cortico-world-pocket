@@ -73,9 +73,9 @@ export class Reader {
       const offset=a.offset??0
       const chunks=m.units.flatMap(u=>u.kind==='text'?[u.text]:[])
       const body=chunks.join('').replace(/[\u0000-\u0008\u000b-\u001f]/g,' ')
-      const items=m.units.flatMap(u=>u.kind==='text'?[]:[{...u.value,title:cut(String(u.value.title),70)}])
+      const items=m.units.flatMap(u=>u.kind==='text'||a.kind==='subtitles'?[]:[{...u.value,title:cut(String(u.value.title),70)}])
       const links=Object.entries(m.links??{}).slice(0,6).map(([id,url])=>({id,url}))
-      return {kind:a.kind,title:cut(m.title,96),text:items.length?body.slice(0,460):body.slice(offset,offset+24000),offset,
+      return {kind:a.kind,title:cut(m.title,96),text:body.slice(offset,offset+24000),offset,
         next:body.length>offset+24000?offset+24000:undefined,items,links,author:m.scope.author,bvid:m.scope.bvid,nextPage:m.nextBatch}
     } catch(e) {
       if(e instanceof ReadError && e.kind==='address_denied')throw new ReadError('address_denied','仅允许可核实的公网地址，已拦截本地或代理虚拟地址')

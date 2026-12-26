@@ -18,12 +18,12 @@
     "api": 6,
     "displayName": "口袋手机",
     "describe": "describe.json",
-    "webUiClient": "web/panel.js"
+    "webUiClient": "dist/panel.js"
   },
   "files": [
     "dist/src",
     "dist/integrations",
-    "web/panel.js",
+    "dist/panel.js",
     "ENV_PROMPT.md",
     "describe.json",
     "README.md",
@@ -35,11 +35,13 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
-    "build": "tsc -p tsconfig.build.json",
+    "build": "tsc -p tsconfig.build.json && node scripts/build-panel.mjs",
+    "pack:figure": "node scripts/pack-figure.mjs",
     "sandbox": "node --import tsx sandbox/server.ts",
+    "test:smoke": "node --import tsx sandbox/server.ts --smoke",
     "check:hygiene": "node scripts/check-hygiene.mjs",
     "check:api": "node scripts/check-api.mjs",
-    "check:all": "pnpm typecheck && pnpm test && pnpm build && pnpm check:api && pnpm check:hygiene"
+    "check:all": "pnpm typecheck && pnpm test && pnpm build && pnpm check:api && pnpm test:smoke && pnpm check:hygiene"
   },
   "dependencies": {
     "@mozilla/readability": "0.6.0",
@@ -51,6 +53,8 @@
     "@types/jsdom": "27.0.0",
     "@types/node": "24.19.5",
     "cortico": "0.2.22",
+    "esbuild": "0.28.2",
+    "lucide": "0.562.0",
     "tsx": "4.21.0",
     "typescript": "5.9.3",
     "vitest": "4.0.18"
