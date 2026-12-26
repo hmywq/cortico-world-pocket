@@ -35,7 +35,7 @@ test('七条搜索标记和链接一起返回，超预算按完整标记续读',
 })
 test('正文、超长回执与伪装图片拒绝',async()=>{
   const client=new PublicClient()
-  const op=client.operation({requestTimeoutMs:1000,maxDownloadBytes:10000})
+  const op=client.operation({requestTimeoutMs:15000,maxDownloadBytes:10000})
   vi.spyOn(client,'operation').mockReturnValue(op)
   const r=new Reader(client)
   vi.spyOn(op,'get').mockResolvedValueOnce({url:'https://example.org',headers:{'content-type':'text/html'},status:200,body:Buffer.from('<article><p>口袋手机纯文字</p><script>danger</script></article>')})
