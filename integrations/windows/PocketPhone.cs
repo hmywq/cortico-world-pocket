@@ -10,12 +10,49 @@ using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
 sealed class PocketPhone : Form {
-    readonly WebView2 view=new WebView2();
+    WebView2 view=new WebView2();
+    readonly Panel web=new Panel {Dock=DockStyle.Fill,Visible=false};
+    EdgeBrowser browser;
+    Task webDrained=Task.FromResult(true);
+    void LeaveBrowser(bool tell){
+        var old=browser;
+        if(old==null)return;
+        browser=null;web.Visible=false;
+        old.Shutdown();
+        webDrained=Task.WhenAll(webDrained,Task.WhenAny(old.Closed,Task.Delay(3600)));
+        if(tell)Report(new {type="edge-close"});
+    }
+    async void BrowserCommand(EdgeBrowser.Message m){
+        if(m.type=="edge-stop"){LeaveBrowser(false);return;}
+        if(m.type=="edge-cancel"){if(browser!=null)browser.Cancel(m.ticket);return;}
+        if(m.type=="edge-mode"){if(browser!=null)browser.SetMode(m.enabled);return;}
+        if(m.type!="edge"||m.action==null)return;
+        bool visual=m.action.kind=="visual";
+        object data;
+        EdgeBrowser target=null;
+        try{
+            if(folded)Fold(false);
+            if(browser!=null&&browser.Visual!=visual)LeaveBrowser(false);
+            if(browser==null){
+                if(m.action.kind!="go"&&!visual)throw new InvalidOperationException();
+                await webDrained;
+                if(closing||folded||browser!=null)throw new InvalidOperationException();
+                browser=new EdgeBrowser(this,web,storage,visual,Report,()=>LeaveBrowser(true));
+            }
+            target=browser;
+            data=await target.Run(m);
+            if(target!=browser)throw new OperationCanceledException();
+        }catch(Exception err){
+            Report(new {type="edge-error",stage=m.action.kind,reason=err.GetType().Name,number=err.HResult});
+            data=new {error="页面未就绪或访问受限，请在手机内核对后重新查看"};
+        }finally{if(visual&&target==browser)LeaveBrowser(false);}
+        Report(new {type="edge-result",ticket=m.ticket,data=data});
+    }
     readonly Panel bar=new Panel();
     readonly Label grip=new Label();
     readonly Button restore=new Button(),sizeButton=new Button();
     readonly JavaScriptSerializer json=new JavaScriptSerializer();
-    readonly TaskCompletionSource<bool> drained=new TaskCompletionSource<bool>();
+    TaskCompletionSource<bool> drained=new TaskCompletionSource<bool>();
     readonly string storage,position;
     CoreWebView2 core;
     CoreWebView2Environment environment;
@@ -77,7 +114,7 @@ sealed class PocketPhone : Form {
         restore.AccessibleName="展开手机";restore.FlatStyle=FlatStyle.Flat;restore.FlatAppearance.BorderSize=0;
         restore.Visible=false;restore.Click+=delegate{Fold(false);};
         view.Dock=DockStyle.Fill;view.DefaultBackgroundColor=BackColor;
-        Controls.Add(view);Controls.Add(bar);Controls.Add(restore);
+        Controls.Add(web);Controls.Add(view);Controls.Add(bar);Controls.Add(restore);
         Arrange(false);
         Shown+=delegate{ReadPipe();LoadPhone();};
         FormClosing+=Finish;
@@ -102,14 +139,33 @@ sealed class PocketPhone : Form {
         if(core!=null)view.ZoomFactor=scale==0?.9:scale==2?1.10:1;
         Report(new {type="bounds",x=Left,y=Top,w=Width,h=Height,scale=scale,folded=folded,browser=core==null?0:core.BrowserProcessId});
     }
-    void Fold(bool next){
+    async void Fold(bool next){
+        if(next==folded||closing)return;
+        if(next)LeaveBrowser(true);
         folded=next;
-        if(core!=null){
-            try{
-                core.MemoryUsageTargetLevel=next?CoreWebView2MemoryUsageTargetLevel.Low:CoreWebView2MemoryUsageTargetLevel.Normal;
-            }catch(NotImplementedException){} // Older runtimes still support folding.
+        restore.Visible=next;bar.Visible=!next;
+        if(next){
+            view.Visible=false;
+            if(core!=null&&ready){
+                bool editing=true;
+                try{
+                    editing=await core.ExecuteScriptAsync("Boolean(document.querySelector('main>div')?.shadowRoot?.querySelector('#edit,#memoryDraft,.curtain,#rename input:focus'))")!="false";
+                }catch{}
+                if(closing||!folded)return;
+                if(!editing){
+                    ready=false;core=null;view.Dispose();
+                }else try{await core.TrySuspendAsync();}catch{}
+            }
+        }else if(view.IsDisposed){
+            await Task.WhenAny(drained.Task,Task.Delay(3600));
+            if(closing||folded)return;
+            view=new WebView2 {Dock=DockStyle.Fill,DefaultBackgroundColor=BackColor};
+            Controls.Add(view);view.BringToFront();
+            LoadPhone();
+        }else{
+            if(core!=null&&core.IsSuspended)core.Resume();
+            view.Visible=true;
         }
-        restore.Visible=next;bar.Visible=view.Visible=!next;
         Arrange(false);
         Report(new {type="touch"});
     }
@@ -126,6 +182,10 @@ sealed class PocketPhone : Form {
                 if(data=="unfold"){if(folded)Fold(false);continue;}
                 if(data=="fold"){Fold(true);continue;}
                 if(data=="scale"){scale=(scale+1)%3;Arrange(true);continue;}
+                if(data.StartsWith("{\"type\":\"edge")){
+                    BrowserCommand(json.Deserialize<EdgeBrowser.Message>(data));
+                    continue;
+                }
                 if(ready&&data.Length<7000000)core.PostWebMessageAsJson(data);
             }
         }catch{if(!closing)Close();}
@@ -136,12 +196,14 @@ sealed class PocketPhone : Form {
             if(closing)return;
             await view.EnsureCoreWebView2Async(env);
             if(closing)return;
-            environment=env;env.BrowserProcessExited+=(s,e)=>drained.TrySetResult(true);
+            var exited=new TaskCompletionSource<bool>();
+            drained=exited;environment=env;env.BrowserProcessExited+=(s,e)=>exited.TrySetResult(true);
             core=view.CoreWebView2;
             core.Settings.AreDevToolsEnabled=false;core.Settings.AreDefaultContextMenusEnabled=false;
             core.Settings.AreHostObjectsAllowed=false;core.Settings.IsPasswordAutosaveEnabled=false;
             core.Settings.IsGeneralAutofillEnabled=false;core.Settings.IsStatusBarEnabled=false;
             core.DocumentTitleChanged+=(s,e)=>{
+                if(core==null||s!=core)return;
                 string name=core.DocumentTitle;
                 if(closing||String.IsNullOrWhiteSpace(name)||name.Length>32||name.Contains("://"))return;
                 Text=name;grip.Text="  ✦  "+name;
@@ -159,7 +221,7 @@ sealed class PocketPhone : Form {
             core.NavigationCompleted+=(s,e)=>{if(!e.IsSuccess)Report(new {type="navigation",reason=e.WebErrorStatus.ToString()});};
             core.DownloadStarting+=(s,e)=>e.Cancel=true;
             core.WebMessageReceived+=(s,e)=>{
-                if(closing||e.Source!=page)return;
+                if(closing||core==null||s!=core||e.Source!=page)return;
                 var data=e.WebMessageAsJson;
                 if(data.Length>7000000)return;
                 ready=true;
@@ -173,7 +235,7 @@ sealed class PocketPhone : Form {
         if(released)return;
         e.Cancel=true;if(closing)return;
         Report(new {type="dismiss"});
-        closing=true;
+        closing=true;LeaveBrowser(false);
         if(!SystemInformation.HighContrast&&SystemInformation.IsMenuAnimationEnabled){
             if(ready&&core!=null)try{core.PostWebMessageAsJson("{\"type\":\"put\"}");}catch(InvalidOperationException){}
             await Task.Delay(65);
@@ -181,6 +243,7 @@ sealed class PocketPhone : Form {
         }
         Hide();view.Dispose();
         if(environment!=null)await Task.WhenAny(drained.Task,Task.Delay(3600));
+        await webDrained;
         released=true;BeginInvoke(new Action(Close));
     }
 }

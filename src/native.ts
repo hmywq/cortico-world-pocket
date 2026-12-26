@@ -29,6 +29,27 @@ export function memoryInfo(path:string){
   return {path,category,impact,title:/^[a-z_-]+$/i.test(name)?category:name.replaceAll('_',' ')}
 }
 export function summary(text:string){
+  const handoff=/这一段已经过去了[，,]\s*只作参考/.test(text.slice(0,600))
+  if(handoff){
+    const topics:string[]=[]
+    for(const raw of text.slice(0,96000).split(/\r?\n/)){
+      const line=raw.trim()
+      if(!line||/^(?:#|这一段已经过去了|里面是外来事件|…|\[blob|\[system|\[tool|\(共|[-=]{3})/i.test(line))continue
+      const chat=line.match(/^(?:\[.{1,5}\]\s*)?mc_chat\s+(\{.*\})$/)
+      let body=line
+      if(chat){
+        try{body=String(JSON.parse(chat[1]).text??'')}catch{continue}
+      }else if(line.startsWith('【QQ'))body=line.replace(/^【QQ[^】]*】.*?\(QQ:\d+\)[：:]\s*(?:#-?\d+\s*)?/,'')
+      else if(line.startsWith('minecraft.chat:'))body=line.replace(/^minecraft\.chat:\s*(?:\[[^\]]+\]\s*)*[^:：]+[:：]\s*/,'')
+      else if(/^(?:\[|【|<|\{|[a-z_]+\.[a-z_]+:)/i.test(line))continue
+      body=body.replace(/^[>+*-]+\s+/,'').replace(/\[blob [^\]]+\]|https?:\/\/\S+/g,'').replace(/\d{7,}/g,'…').trim()
+      if(body.length<5||!/\p{Script=Han}/u.test(body)||/[{}]|(?:QQ|token)[:：]/i.test(body))continue
+      topics.push(body)
+      if(topics.length===3)break
+    }
+    if(topics.length)return Array.from(topics.join(' · ')).slice(0,64).join('')
+    return '交接记录 · 展开查看事件详情'
+  }
   const lines=text.slice(0,4000).replace(/^\uFEFF?---\r?\n[\s\S]*?\r?\n---\s*/,'')
     .replace(/^#{1,6}\s+.*$/gm,'').replace(/^\s*[>+\-\d.]+\s+/gm,'').replace(/\[([^\]]+)\]\([^)]+\)/g,'$1').replace(/[*_\x60]/g,'')
     .split(/\r?\n/).map(l=>l.trim()).filter(l=>l&&!/^(?:这一段已经过去了[，,]\s*只作参考|里面是外来事件和工具调用与回执|[-=]{3,}$)/.test(l))

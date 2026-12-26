@@ -10,15 +10,16 @@ using System.Text.RegularExpressions;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-// A single WebView2 controller, no IPC port, no account access, no screen or media capture.
+// Bilibili-only player. Only the video viewport can be read.
 sealed class PocketPlayer : Form {
     readonly WebView2 view = new WebView2();
     readonly FlowLayoutPanel bar = new FlowLayoutPanel();
     readonly Label status = new Label();
     readonly Timer clock = new Timer { Interval = 950 };
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 410000 };
-    readonly string address, storage;
-    readonly Button play, mute, zoom;
+    readonly string address, storage, proxy;
+    readonly Button play, mute, zoom, co;
+    bool active;
     CoreWebView2 core;
     bool compact, busy, closing, observed, released;
     readonly TaskCompletionSource<bool> drained = new TaskCompletionSource<bool>();
@@ -31,14 +32,14 @@ sealed class PocketPlayer : Form {
 
     [STAThread] static void Main(string[] args) {
         int part;
-        if (args.Length != 3 || !Regex.IsMatch(args[0], @"\ABV[0-9a-zA-Z]{10}\z") ||
+        if (args.Length != 4 || !Regex.IsMatch(args[0], @"\ABV[0-9a-zA-Z]{10}\z") ||
             !int.TryParse(args[1], out part) || part < 1 || part > 10000 || !Path.IsPathRooted(args[2])) return;
         SetProcessDPIAware();
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
         Console.SetIn(new StreamReader(Console.OpenStandardInput(),Encoding.UTF8));
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new PocketPlayer(args[0],part,args[2]));
+        Application.Run(new PocketPlayer(args[0],part,args[2],args[3]));
     }
     Button ActionButton(string text,string action,int width) {
         var b = new Button { Text=text, Width=width, Height=30, FlatStyle=FlatStyle.Flat,
@@ -48,22 +49,24 @@ sealed class PocketPlayer : Form {
         bar.Controls.Add(b);
         return b;
     }
-    PocketPlayer(string bv,int part,string data) {
+    PocketPlayer(string bv,int part,string data,string gateway) {
+        proxy=gateway;
         storage=data;
         address="https://player.bilibili.com/player.html?bvid="+bv+"&p="+part+"&autoplay=1&muted=0&danmaku=0&refer=0";
         Text="星璃陪你看  ·  B 站   "+bv+"   P"+part;
         Font=new Font("Microsoft YaHei UI",9);
         BackColor=Color.FromArgb(30,26,49);
         StartPosition=FormStartPosition.Manual;
-        MinimumSize=new Size(418,296);
+        MinimumSize=new Size(436,296);
         bar.Dock=DockStyle.Bottom; bar.Height=44; bar.Padding=new Padding(6,2,0,0);bar.WrapContents=false;
         play=ActionButton("暂停","toggle",54);
         mute=ActionButton("静音","mute",58);
-        var level=new TrackBar {Minimum=0,Maximum=100,Value=volume,Width=90,Height=33,TickStyle=TickStyle.None,AccessibleName="音量",Margin=new Padding(2,7,2,0)};
+        var level=new TrackBar {Minimum=0,Maximum=100,Value=volume,Width=70,Height=33,TickStyle=TickStyle.None,AccessibleName="音量",Margin=new Padding(2,7,2,0)};
         level.Scroll+=delegate {volume=level.Value;Command("level");};
         bar.Controls.Add(level);
         zoom=ActionButton("小窗","zoom",54);
-        ActionButton("关闭","close",54);
+        co=ActionButton("主动陪看","cowatch",82);
+        ActionButton("关闭","close",46);
         status.AutoSize=true;status.ForeColor=Color.FromArgb(206,194,255);
         status.Margin=new Padding(9,10,0,0);status.Text="正在连接 B 站…";bar.Controls.Add(status);
         view.Dock=DockStyle.Fill;view.DefaultBackgroundColor=BackColor;
@@ -123,23 +126,15 @@ sealed class PocketPlayer : Form {
     }
     async void OpenPlayer(){
         try{
-            var env=await CoreWebView2Environment.CreateAsync(null,storage);
+            var env=await CoreWebView2Environment.CreateAsync(null,storage,WebSurface.Options(proxy));
             if(closing)return;
             await view.EnsureCoreWebView2Async(env);
             if(closing)return;
             environment=env;
             environment.BrowserProcessExited+=(s,e)=>drained.TrySetResult(true);
             core=view.CoreWebView2;
-            core.Settings.AreDevToolsEnabled=false;
-            core.Settings.AreHostObjectsAllowed=false;
-            core.Settings.IsWebMessageEnabled=false;
-            core.Settings.IsPasswordAutosaveEnabled=false;
-            core.Settings.IsGeneralAutofillEnabled=false;
-            core.Settings.AreDefaultContextMenusEnabled=false;
-            core.Settings.AreDefaultScriptDialogsEnabled=false;
+            WebSurface.Protect(core);
             core.NewWindowRequested+=(s,e)=>e.Handled=true;
-            core.PermissionRequested+=(s,e)=>e.State=CoreWebView2PermissionState.Deny;
-            core.DownloadStarting+=(s,e)=>e.Cancel=true;
             core.NavigationStarting+=(s,e)=>{
                 Uri u;
                 if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out u)||u.Scheme!="https"||u.Host!="player.bilibili.com"||
@@ -164,6 +159,21 @@ sealed class PocketPlayer : Form {
             if(parts.Length==2&&int.TryParse(parts[0],out phoneX)&&int.TryParse(parts[1],out phoneWidth))DockVideo();
             return;
         }
+        if(op=="cowatch"){Report(new {cowatch=!active});return;}
+        if(op=="active"||op=="quiet"){
+            active=op=="active";co.Text=active?"安静播放":"主动陪看";
+            co.BackColor=active?Color.FromArgb(104,80,177):Color.FromArgb(60,53,91);
+            return;
+        }
+        if(op.StartsWith("sample:")){
+            string id=op.Substring(7);
+            try{
+                if(!active||!observed||WindowState==FormWindowState.Minimized)throw new InvalidOperationException();
+                var result=await WebSurface.Frame(core,id,true);
+                if(active&&!closing)Report(result);
+            }catch{Report(new {request=id,error="unavailable"});}
+            return;
+        }
         if(op.StartsWith("watch:")){await Watch(op.Substring(6));return;}
         if(core==null)return;
         try{
@@ -185,7 +195,7 @@ sealed class PocketPlayer : Form {
             Sample();
         }catch{if(!closing)status.Text="请使用播放器控件";}
     }
-    // Only the Bilibili WebView. No desktop capture, frame timer, cache, temp file or page messaging.
+    // One immediate question, independent of the continuous sampling budget.
     async Task Watch(string request){
         if(!Regex.IsMatch(request,"^[0-9a-f-]{36}$"))return;
         try{
@@ -261,7 +271,7 @@ sealed class PocketPlayer : Form {
             bool audio=core.IsDocumentPlayingAudio&&!core.IsMuted&&!m.muted&&m.volume>0;
             play.Text=m.paused?"播放":"暂停";mute.Text=core.IsMuted||m.muted?"开声音":"静音";
             status.Text=m.ended?"已播完":m.paused?"已暂停":m.height+"p  ·  "+(audio?"有声":core.IsMuted||m.muted?"静音":"播放中");
-            Report(new {seconds=m.seconds,duration=m.duration,title=m.title,frames=m.frames,width=m.width,height=m.height,volume=m.volume,paused=m.paused,
+            Report(new {seconds=m.seconds,duration=m.duration,title=m.title,frames=m.frames,width=m.width,height=m.height,volume=m.volume,paused=m.paused||WindowState==FormWindowState.Minimized,
                 muted=m.muted||core.IsMuted,audio=audio,compact=compact,ended=m.ended,browser=core.BrowserProcessId});
         }catch{if(!closing)status.Text="正在等待播放…";}
         finally{busy=false;}

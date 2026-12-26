@@ -1,0 +1,85 @@
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Linq;
+using System.Text.RegularExpressions;
+using System.Threading.Tasks;
+using System.Web.Script.Serialization;
+using Microsoft.Web.WebView2.Core;
+
+// Applies only to untrusted browsing and playback surfaces. The local shell has its own environment.
+static class WebSurface {
+    public static CoreWebView2EnvironmentOptions Options(string proxy){
+        if(!Regex.IsMatch(proxy??"", @"\Ahttp://127\.0\.0\.1:[1-9]\d{0,4}\z"))throw new ArgumentException();
+        return new CoreWebView2EnvironmentOptions("--proxy-server="+proxy+" --proxy-bypass-list=<-loopback> --disable-quic --force-webrtc-ip-handling-policy=disable_non_proxied_udp");
+    }
+    public static bool Public(string address){
+        Uri u;
+        return Uri.TryCreate(address,UriKind.Absolute,out u)&&(u.Scheme=="https"||u.Scheme=="http")
+            &&u.IsDefaultPort&&u.UserInfo.Length==0&&!u.IsLoopback&&u.HostNameType==UriHostNameType.Dns
+            &&u.Host.Contains(".")&&!Regex.IsMatch(u.Host,@"(^|\.)(localhost|localdomain|local|lan|home|internal|onion)\.?$",RegexOptions.IgnoreCase);
+    }
+    public static void Protect(CoreWebView2 core){
+        var s=core.Settings;
+        s.AreHostObjectsAllowed=false;s.IsWebMessageEnabled=false;s.AreDevToolsEnabled=false;
+        s.IsPasswordAutosaveEnabled=false;s.IsGeneralAutofillEnabled=false;
+        s.AreDefaultContextMenusEnabled=false;s.AreDefaultScriptDialogsEnabled=false;s.IsStatusBarEnabled=false;
+        core.PermissionRequested+=(o,e)=>e.State=CoreWebView2PermissionState.Deny;
+        core.DownloadStarting+=(o,e)=>e.Cancel=true;
+        core.LaunchingExternalUriScheme+=(o,e)=>e.Cancel=true;
+        core.NavigationStarting+=(o,e)=>{if(!Public(e.Uri))e.Cancel=true;};
+        core.FrameNavigationStarting+=(o,e)=>{if(!Public(e.Uri)&&e.Uri!="about:blank"&&e.Uri!="about:srcdoc")e.Cancel=true;};
+        core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All,CoreWebView2WebResourceRequestSourceKinds.All);
+        core.WebResourceRequested+=(o,e)=>{
+            string url=e.Request.Uri;
+            if(!Public(url)&&!url.StartsWith("data:")&&!url.StartsWith("blob:")&&url!="about:blank")
+                e.Response=core.Environment.CreateWebResourceResponse(null,403,"Blocked","");
+        };
+    }
+    public sealed class Rect {
+        public double x {get;set;} public double y {get;set;} public double w {get;set;} public double h {get;set;}
+        public double seconds {get;set;}
+    }
+    public const string VideoJS=@"(()=>{const v=Array.from(document.querySelectorAll('video')).filter(v=>v.readyState>=2&&v.videoWidth&&v.getClientRects().length).sort((a,b)=>Number(a.paused)-Number(b.paused))[0];
+      if(!v||document.hidden||(AUTO&&(v.paused||v.ended||v.seeking)))return null;
+      const r=v.getBoundingClientRect();return {seconds:v.currentTime,x:r.left/innerWidth,y:r.top/innerHeight,w:r.width/innerWidth,h:r.height/innerHeight}})()";
+    public static async Task<object> Frame(CoreWebView2 core,string ticket,bool auto){
+        var serializer=new JavaScriptSerializer();
+        var rect=serializer.Deserialize<Rect>(await core.ExecuteScriptAsync(VideoJS.Replace("AUTO",auto?"true":"false")));
+        if(rect==null)throw new InvalidOperationException();
+        string jpeg=await Capture(core,rect);
+        if(auto&&await core.ExecuteScriptAsync(VideoJS.Replace("AUTO","true"))=="null")throw new InvalidOperationException();
+        return new {request=ticket,seconds=rect.seconds,source="player",jpeg=jpeg};
+    }
+    public static async Task<string> Capture(CoreWebView2 core,Rect area){
+        using(var stream=new MemoryStream()){
+            await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,stream);
+            stream.Position=0;
+            return await Task.Run(()=>{
+                using(var im=Image.FromStream(stream)){
+                    var rect=new Rectangle(0,0,im.Width,im.Height);
+                    if(area!=null)rect=Rectangle.Intersect(rect,new Rectangle((int)(area.x*im.Width),(int)(area.y*im.Height),(int)(area.w*im.Width),(int)(area.h*im.Height)));
+                    if(rect.Width<90||rect.Height<48)throw new InvalidOperationException();
+                    double scale=Math.Min(1,(area==null?1440.0:768.0)/Math.Max(rect.Width,rect.Height));
+                    var codec=ImageCodecInfo.GetImageEncoders().First(c=>c.FormatID==ImageFormat.Jpeg.Guid);
+                    using(var bitmap=new Bitmap((int)(rect.Width*scale),(int)(rect.Height*scale))){
+                        using(var g=Graphics.FromImage(bitmap)){
+                            g.InterpolationMode=System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+                            g.DrawImage(im,new Rectangle(0,0,bitmap.Width,bitmap.Height),rect,GraphicsUnit.Pixel);
+                        }
+                        foreach(long q in new long[]{82,68,52,36,24}){
+                            using(var dest=new MemoryStream())
+                            using(var options=new EncoderParameters(1)){
+                                options.Param[0]=new EncoderParameter(Encoder.Quality,q);
+                                bitmap.Save(dest,codec,options);
+                                if(dest.Length<=(area==null?1150000:120000))return Convert.ToBase64String(dest.GetBuffer(),0,(int)dest.Length);
+                            }
+                        }
+                    }
+                }
+                throw new InvalidOperationException();
+            });
+        }
+    }
+}

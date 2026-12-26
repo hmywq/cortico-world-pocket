@@ -38,7 +38,7 @@ it('API 6 固定单一工具，启动、原生旁路、停止和重开',async()=
   expect((await call('delete',{id:1,rev:1,requestId:'q'})).ok).toBe(false)
   await expect(w.panel('organize',{op:'archive',rev:1,requestId:'r',confirm:true})).rejects.toThrow('预览')
   await expect(w.panel('write',{path:'记忆.md'})).rejects.toThrow('未开放')
-  expect((await call('page',{url:'https://example.org',mode:'auto'})).ok).toBe(false)
+  expect((await call('page',{url:'http://localhost',mode:'auto'})).ok).toBe(false)
   const tick=(running:string[])=>w.onRunPhase({state:'tools',running,enteredAt:'2026-12-27'})
   tick(['alarm_set']); expect(w.phone.state().app).toBe('clock')
   tick(['write_file']);expect(w.phone.state().app).toBe('memory')

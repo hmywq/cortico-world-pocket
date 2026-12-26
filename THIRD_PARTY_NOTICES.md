@@ -1,6 +1,7 @@
 # 第三方来源与许可
 
-- [DTMosken/cortico-world-surfing](https://github.com/DTMosken/cortico-world-surfing) 0.4.2，MIT。取自本机同版本源码。保留原始 [LICENSE](src/surf/LICENSE)。复用网络地址校验、公开 B 站材料、正文与站点搜索模块，裁剪配置、材料类型和回执估算。跳过搜索结果中的无效卡片。未引入页面截图、远程渲染服务、Playwright、登录功能。
+- [DTMosken/cortico-world-surfing](https://github.com/DTMosken/cortico-world-surfing) 0.4.2，MIT。取自本机同版本源码。保留原始 [LICENSE](src/surf/LICENSE)。复用公网校验、浏览器代理、公开 B 站材料、正文、五站搜索、快照及游标。手机回执改为短 JSON，公网校验不开放虚拟地址例外。未引入 Playwright 和远程渲染。
+- [Mozilla PDF.js](https://github.com/mozilla/pdf.js) 5.4.296，Apache-2.0。通过 pdfjs-dist 的 Node 版本提取页内文字，使用随包声明的画布依赖生成 PNG。
 - [Pal-AI-Lab/Cortico](https://github.com/Pal-AI-Lab/Cortico) 0.2.22，MIT。开发时使用官方类型与假部署检查，运行时由宿主提供 World API 6。
 - [Pal-AI-Lab/Coopanion](https://github.com/Pal-AI-Lab/Coopanion) 本机版本 0.2.28，AGPL-3.0-or-later。仅在本机按白名单读取安装目录中的形象引擎和原生形象帧。仓内未放入这些资源。官方小猫仅作为本地通用适配对照。
 - 星璃原形象包 1.0.0，作者按本机清单为文星和星璃。由本机用户提供。演示脚本使用原生骨骼，原始代码与立绘不入库、不发布。

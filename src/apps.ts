@@ -4,7 +4,11 @@ import {z} from 'zod'
 const installed=[
   {id:'clock',name:'闹钟',icon:'alarm-clock',actions:{alarms:'offset?；设置与取消用原生闹钟'}},
   {id:'notes',name:'便签',icon:'notebook-pen',actions:{notes:'q?/id?/offset?/archived?',save:'text rev requestId(重试不变) id? category? tags? pinned?'}},
-  {id:'browser',name:'浏览器',icon:'globe-2',actions:{bili:'q page?',search:'q',page:'url offset?',info:'bvid',comments:'bvid',subtitles:'bvid cid?',play:'bvid page?',watch:'看当前帧'}},
+  {id:'browser',name:'浏览器',icon:'globe-2',actions:{
+    go:'url=bili/douyin/网址',snapshot:'可见编号',type:'id q submit?',tap:'id',swipe:'direction? up/down',wide:'on',back:'',leave:'',
+    bili:'q page?',search:'q sources?',page:'url 或 pageRef + linkId/cursor/page，mode? auto/text/visual',
+    info:'bvid',comments:'bvid rpid? sort?',subtitles:'bvid cid?/p?',play:'bvid page?',watch:'看当前帧',cowatch:'on'
+  }},
   {id:'memory',name:'记忆',icon:'library',actions:{}},
   {id:'about',name:'关于本机',icon:'smartphone',actions:{rename:'name'}}
 ] as const

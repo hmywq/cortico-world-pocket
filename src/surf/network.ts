@@ -2,7 +2,7 @@
 import { lookup } from 'node:dns/promises';
 import { request as httpRequest, type IncomingHttpHeaders } from 'node:http';
 import { request as httpsRequest } from 'node:https';
-import { isIP, type TcpNetConnectOpts } from 'node:net';
+import { connect, isIP, type Socket, type TcpNetConnectOpts } from 'node:net';
 import { createGunzip, createInflate, createBrotliDecompress } from 'node:zlib';
 import ipaddr from 'ipaddr.js';
 export type FailureKind = 'invalid_input' | 'address_denied' | 'access_denied' | 'not_found'
@@ -20,7 +20,7 @@ export function asReadError(error: unknown): ReadError {
   return new ReadError('network_error', '读取失败，未取得可用内容。');
 }
 
-export interface NetworkLimits { requestTimeoutMs: number; maxDownloadBytes: number; }
+export interface NetworkLimits { requestTimeoutMs: number; maxDownloadBytes: number }
 export interface Address { address: string; family: number }
 export type Resolver = (hostname: string) => Promise<Address[]>;
 export interface PublicResponse { url: string; status: number; headers: Record<string, string>; body: Buffer }
@@ -31,6 +31,9 @@ export interface ReadOperation {
   readonly signal: AbortSignal;
   readonly downloadedBytes: number;
   get(url: string, options?: GetOptions): Promise<PublicResponse>;
+  /** Sends once and returns a redirect response as is, so the body never reaches a second host. */
+  postJson(url: string, payload: unknown, allowHost: (hostname: string) => boolean): Promise<PublicResponse>;
+  connect(url: string): Promise<Socket>;
   accountBytes(bytes: number): void;
   close(): void;
 }
@@ -74,7 +77,7 @@ function responseHeaders(headers: IncomingHttpHeaders): Record<string, string> {
 export function requestHeaders(options: GetOptions): Record<string, string> {
   const headers: Record<string, string> = {
     'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
-    'accept-encoding': 'gzip, deflate, br', accept: '*/*', 'accept-language': '*',
+    'accept-encoding': 'gzip, deflate, br', accept: '*/*', 'accept-language': 'zh-CN,zh;q=0.9',
   };
   for (const [key, value] of Object.entries(options.headers ?? {})) {
     if (['accept', 'accept-language', 'referer', 'user-agent'].includes(key.toLowerCase())) headers[key.toLowerCase()] = value;
@@ -92,7 +95,6 @@ export class PublicClient {
 
 class Operation implements ReadOperation {
   private readonly controller = new AbortController();
-
   readonly signal: AbortSignal;
   downloadedBytes = 0;
 
@@ -106,6 +108,23 @@ class Operation implements ReadOperation {
     this.downloadedBytes += bytes;
     if (this.downloadedBytes > this.limits.maxDownloadBytes)
       throw new ReadError('source_limit', '单次读取的下载量已触及配置上限。');
+  }
+
+  async connect(input: string): Promise<Socket> {
+    const url = validatePublicUrl(input);
+    if (url.port) throw new ReadError('address_denied','浏览器只支持标准端口。');
+    const addresses = await this.addresses(url);
+    return new Promise((resolve, reject) => {
+      const socket = connect({ host: url.hostname, port: Number(url.port || (url.protocol === 'https:' ? 443 : 80)),
+        autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 1000, signal: this.signal,
+        lookup: (_hostname, _options, callback) => callback(null, addresses) });
+      socket.once('connect', () => {
+        const peer = socket.remoteAddress;
+        if (peer && addresses.some(a=>ipaddr.process(a.address).toString()===ipaddr.process(peer).toString())) resolve(socket);
+        else socket.destroy(new ReadError('address_denied','连接地址核验失败。'));
+      });
+      socket.once('error', reject);
+    });
   }
 
   async get(input: string, options: GetOptions = {}): Promise<PublicResponse> {
@@ -122,29 +141,33 @@ class Operation implements ReadOperation {
     } catch (error) { throw asReadError(error); }
   }
 
-  private async send(url: URL, options: GetOptions): Promise<PublicResponse> {
+  async postJson(input: string, payload: unknown, allowHost: (hostname: string) => boolean): Promise<PublicResponse> {
+    try { return await this.send(validatePublicUrl(input), { allowHost }, JSON.stringify(payload)); }
+    catch (error) { throw asReadError(error); }
+  }
+
+  private async send(url: URL, options: GetOptions, body?: string): Promise<PublicResponse> {
     this.signal.throwIfAborted();
     if (options.allowHost && !options.allowHost(url.hostname)) throw new ReadError('address_denied', '目标站点不在本次读取范围内。');
-    return this.request(url, await this.addresses(url), options);
+    return this.request(url, await this.addresses(url), options, body);
   }
 
   private async addresses(url: URL): Promise<Address[]> {
     this.signal.throwIfAborted();
     const addresses = await waitWithSignal(this.resolve(url.hostname), this.signal);
     const denied = addresses.filter(a => !isPublicAddress(a.address));
-    if (!addresses.length || denied.length)
-      throw new ReadError('address_denied', '目标解析到非公网地址。');
+    if (!addresses.length || denied.length) throw new ReadError('address_denied', '域名解析到非公网地址。');
     return addresses;
   }
 
-  private request(url: URL, addresses: Address[], options: GetOptions): Promise<PublicResponse> {
-    const headers = requestHeaders(options);
+  private request(url: URL, addresses: Address[], options: GetOptions, body?: string): Promise<PublicResponse> {
+    const headers = { ...requestHeaders(options), ...(body === undefined ? {} : { 'content-type': 'application/json' }) };
     const connection: Pick<TcpNetConnectOpts, 'autoSelectFamily' | 'autoSelectFamilyAttemptTimeout'> = {
       autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 1000,
     };
     return new Promise((resolve, reject) => {
       const request = (url.protocol === 'https:' ? httpsRequest : httpRequest)(url, {
-        method: 'GET', headers, agent: false, signal: this.signal,
+        method: body === undefined ? 'GET' : 'POST', headers, agent: false, signal: this.signal,
         ...connection,
         lookup: (_hostname, _options, callback) => callback(null, addresses),
       }, response => {
@@ -189,7 +212,7 @@ class Operation implements ReadOperation {
         if (socket.remoteAddress) verify(); else socket.once('connect', verify);
       });
       request.on('error', reject);
-      request.end();
+      request.end(body);
     });
   }
 }

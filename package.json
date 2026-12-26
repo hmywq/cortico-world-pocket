@@ -1,10 +1,10 @@
 {
   "name": "cortico-world-pocket",
-  "version": "0.4.0-alpha.1",
+  "version": "0.5.0-alpha.1",
   "private": true,
   "type": "module",
   "license": "UNLICENSED",
-  "description": "星璃的口袋手机，提供独立桌面手机、原生闹钟与 GitMem、轻便签、B 站播放及按需多模态陪看",
+  "description": "星璃的口袋手机，提供独立桌面手机、原生闹钟与 GitMem、轻便签、竖屏网页、图文阅读与主动陪看",
   "keywords": [
     "cortico-world"
   ],
@@ -51,6 +51,7 @@
     "@mozilla/readability": "0.6.0",
     "ipaddr.js": "2.5.0",
     "jsdom": "27.4.0",
+    "pdfjs-dist": "5.4.296",
     "zod": "4.3.6"
   },
   "devDependencies": {

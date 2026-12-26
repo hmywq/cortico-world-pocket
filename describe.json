@@ -29,7 +29,13 @@
       }
     }
   ],
-  "events": [],
+  "events": [
+    {
+      "type": "pocket.cowatch",
+      "description": "一起看时的关键帧、附近字幕或结束提醒",
+      "trigger": "debounce"
+    }
+  ],
   "prompts": [
     {
       "key": "worlds.pocket.envPrompt",

@@ -23,8 +23,9 @@ try{
     }
 }finally{$archive.Dispose()}
 $compiler=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
-& $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ "/out:$target\PocketPlayer.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/r:$target\Microsoft.Web.WebView2.Core.dll" "/r:$target\Microsoft.Web.WebView2.WinForms.dll" "$root\integrations\windows\PocketPlayer.cs"
+& $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ "/out:$target\PocketPlayer.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/r:$target\Microsoft.Web.WebView2.Core.dll" "/r:$target\Microsoft.Web.WebView2.WinForms.dll" "$root\integrations\windows\PocketPlayer.cs" "$root\integrations\windows\WebSurface.cs"
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
-& $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ "/out:$target\PocketPhone.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/r:$target\Microsoft.Web.WebView2.Core.dll" "/r:$target\Microsoft.Web.WebView2.WinForms.dll" "$root\integrations\windows\PocketPhone.cs"
+& $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ "/out:$target\PocketPhone.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/r:$target\Microsoft.Web.WebView2.Core.dll" "/r:$target\Microsoft.Web.WebView2.WinForms.dll" "$root\integrations\windows\PocketPhone.cs" "$root\integrations\windows\WebSurface.cs" "$root\integrations\windows\EdgeBrowser.cs"
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+Copy-Item -LiteralPath "$root\integrations\windows\edge.js" -Destination $target -Force
 Get-FileHash -LiteralPath "$target\PocketPlayer.exe","$target\PocketPhone.exe"

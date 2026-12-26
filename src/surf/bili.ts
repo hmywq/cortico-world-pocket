@@ -8,7 +8,7 @@ import type { Material, Unit } from './snapshots.ts';
 const MIXIN_ORDER = [46,47,18,2,53,8,23,32,15,50,10,31,58,3,45,35,27,43,5,49,33,9,42,19,29,28,14,39,12,38,41,13,37,48,7,16,24,55,40,61,26,17,0,1,60,51,30,4,22,25,54,21,56,59,6,63,57,62,11,36,20,34,44,52];
 const API = 'https://api.bilibili.com';
 const videoHosts = new Set(['bilibili.com', 'www.bilibili.com', 'm.bilibili.com']);
-export interface BiliInput { bvid?: string; aid?: number; cid?: number; url?: string }
+export interface BiliInput { p?: number; bvid?: string; aid?: number; cid?: number; url?: string }
 export interface BiliCommentsInput extends BiliInput { sort?: 'hot' | 'time'; root?: string }
 interface WbiImages { img_url: string; sub_url: string }
 interface Part { cid: number; page: number; part: string; duration: number }
@@ -31,6 +31,7 @@ export function validateBiliInput(input: BiliInput): void {
   if (input.bvid !== undefined && (typeof input.bvid !== 'string' || !/^BV[0-9A-Za-z]{10}$/.test(input.bvid)))
     throw new ReadError('invalid_input', 'BV号格式无效。');
   if (input.aid !== undefined) id(input.aid, 'aid');
+  if (input.p !== undefined) id(input.p, '分P编号');
   if (input.cid !== undefined) id(input.cid, 'cid');
   if (input.url !== undefined) {
     const url = validatePublicUrl(input.url);
@@ -39,7 +40,7 @@ export function validateBiliInput(input: BiliInput): void {
 }
 export function biliKey(input: BiliInput): string {
   validateBiliInput(input);
-  return 'bili:' + JSON.stringify({ bvid: input.bvid, aid: input.aid, cid: input.cid,
+  return 'bili:' + JSON.stringify({ bvid: input.bvid, aid: input.aid, cid: input.cid, p: input.p,
     url: input.url === undefined ? undefined : validatePublicUrl(input.url).href });
 }
 
@@ -119,7 +120,7 @@ export class BiliClient {
   private async video(input: BiliInput, operation: ReadOperation) {
     validateBiliInput(input);
     let bvid = input.bvid, aid = input.aid;
-    let requestedPage: number | undefined;
+    let requestedPage = input.p;
     if (input.url) {
       let url = validatePublicUrl(input.url);
       if (url.hostname === 'b23.tv') {
@@ -140,6 +141,7 @@ export class BiliClient {
       const page = url.searchParams.get('p');
       if (page !== null) {
         if (!/^\d+$/.test(page) || url.searchParams.getAll('p').length !== 1) throw new ReadError('invalid_input', '分P编号无效。');
+        if (input.p && input.p !== Number(page)) throw new ReadError('invalid_input', '分P编号与链接不一致。');
         requestedPage = id(Number(page), '分P编号');
       }
     }

@@ -1,14 +1,20 @@
 import { z } from 'zod'
-import { estimateTokens, type Material } from './surf/snapshots.ts'
-import { PublicClient, ReadError, validatePublicUrl } from './surf/network.ts'
+import { SnapshotCache, estimateTokens, type Material } from './surf/snapshots.ts'
+import { PublicClient, ReadError,validatePublicUrl } from './surf/network.ts'
 import { SURFING_DEFAULTS } from './surf/config.ts'
+import {documentPage,type Visual} from './surf/documents.ts'
 import type { BiliClient } from './surf/bili.ts'
 
 export const reading=z.strictObject({
   kind:z.enum(['page','search','bili','info','comments','subtitles']),
-  q:z.string().trim().min(1).max(180).optional(),url:z.string().max(2048).optional(),
+  q:z.string().trim().min(1).max(240).optional(),url:z.string().max(8192).optional(),
   bvid:z.string().regex(/^BV[0-9A-Za-z]{10}$/).optional(),cid:z.number().int().positive().optional(),
-  page:z.number().int().min(1).max(100).optional(),offset:z.number().int().min(0).max(2_000_000).optional()
+  mode:z.enum(['auto','text','visual']).optional(),pageRef:z.string().min(1).max(256).optional(),
+  linkId:z.string().regex(/^L[1-9]\d*$/).optional(),cursor:z.string().min(1).max(256).optional(),
+  sources:z.array(z.enum(['bili','tieba','moegirl','baike','nbnhhsh'])).min(1).max(5).optional(),
+  aid:z.number().int().positive().optional(),p:z.number().int().positive().optional(),sort:z.enum(['hot','time']).optional(),
+  rpid:z.string().regex(/^[1-9]\d{0,19}$/).optional(),root:z.string().regex(/^[1-9]\d{0,19}$/).optional(),
+  page:z.number().int().min(1).max(10000).optional(),offset:z.number().int().min(0).max(2_000_000).optional()
 })
 const cut=(s:string,n:number)=>Array.from(s).slice(0,n).join('')
 type Link={id:string,url:string}
@@ -23,6 +29,7 @@ function linked(text:string,links:Link[]){
   return {text:body,links:[...found.values()]}
 }
 export function receipt(value:Record<string,unknown>,cap=200){
+  if(value.projection&&typeof value.projection==='object')return receipt(value.projection as Record<string,unknown>,cap)
   // Keep the reference map and text under the same budget. Page cursors count source UTF-16 units.
   if(Array.isArray(value.links)&&value.links.length&&typeof value.text==='string'){
     const {text,links,...meta}=value
@@ -74,58 +81,153 @@ export function receipt(value:Record<string,unknown>,cap=200){
 
 export class Reader {
   private bili?:BiliClient
+  private cache=new SnapshotCache()
+  private subtitles?:{id:string,until:number,material:Material}
+  private image?:{ref:string,data:NonNullable<Material['image']>}
   constructor(private client=new PublicClient()){}
+  clear(){this.cache.clear();this.image=undefined;this.subtitles=undefined}
+  picture(ref:string){
+    if(!this.image||this.image.ref!==ref)throw Error('请重新打开原图')
+    const {mime,bytes}=this.image.data
+    if(bytes.length>4500000)throw Error('已返回原图，超过手机预览大小')
+    return 'data:'+mime+';base64,'+Buffer.from(bytes).toString('base64')
+  }
+  async resolveCard(input:unknown,signal:AbortSignal){
+    const {card,details,query}=z.object({card:z.string().min(2).max(52),details:z.string().min(1).max(260),query:z.string().min(1).max(100)}).parse(input)
+    const normal=(s:string)=>s.normalize('NFKC').replace(/\s/g,'')
+    const matches=async(q:string)=>{
+      const found=await this.read({kind:'bili',q},signal)
+      return found.items.filter((v:Record<string,unknown>)=>
+        normal(String(v.title))===normal(card)&&v.author&&normal(details).includes(normal(String(v.author))))
+    }
+    let rows=await matches(query)
+    if(!rows.length&&normal(query)!==normal(card))rows=await matches(card)
+    if(rows.length!==1)throw Error('未唯一匹配标题和 UP 主，请用 bili 搜索后确认')
+    return String((rows[0] as Record<string,unknown>).bvid)
+  }
   async nearby(bvid:string,page:number,seconds:number,signal:AbortSignal){
-    const op=this.client.operation({requestTimeoutMs:3000,maxDownloadBytes:2*1024*1024},signal)
+    const id=bvid+'-'+page
+    if(!this.subtitles||this.subtitles.id!==id||this.subtitles.until<Date.now()){
+      const op=this.client.operation({requestTimeoutMs:3000,maxDownloadBytes:2*1024*1024},signal)
+      try{
+        this.bili??=new (await import('./surf/bili.ts')).BiliClient()
+        const material=await this.bili.read({bvid,p:page},op,3,{maxSubtitleRetries:1,subtitleRetryDelayMs:450})
+        signal.throwIfAborted()
+        this.subtitles={id,until:Date.now()+900000,material}
+      }finally{op.close()}
+    }
+    return this.subtitles.material.units.flatMap(u=>u.kind==='text'&&u.startSec!=null&&u.endSec!=null&&u.endSec>=seconds-7&&u.startSec<=seconds+3?[u.text]:[]).join('').trim().slice(0,360)
+  }
+  async read(input:unknown, signal?:AbortSignal,visual?:Visual){
+    const parsed=reading.safeParse(input)
+    if(!parsed.success)throw Error('请检查浏览动作、模式和参数')
+    const a=parsed.data
+    if(a.kind!=='page'&&(a.mode||a.pageRef||a.linkId)||a.kind!=='comments'&&(a.root||a.rpid||a.sort)
+      ||a.kind!=='subtitles'&&(a.p||a.cid)||a.kind!=='search'&&a.sources||a.cursor&&(a.page||a.offset!=null||a.mode||a.linkId))
+      throw Error('请沿用原目标续读，切换模式或页码时不带 cursor')
+    const op=this.client.operation({requestTimeoutMs:24000,maxDownloadBytes:8*1024*1024},signal)
+    const config=SURFING_DEFAULTS
+    const store=(m:Material)=>{
+      op.signal.throwIfAborted()
+      return this.page(this.cache.put(m,config),m.key,a.kind,a.offset)
+    }
+    const resume=async(key:string,cursor:string,load?:(position:number)=>Promise<Material>)=>{
+      const batch=this.cache.nextBatch(cursor,key,config)
+      if(!batch)return this.page(cursor,key,a.kind)
+      if(!load)throw Error('请使用回执中的编号链接')
+      if(!batch.cursor){
+        const m=await load(batch.position)
+        op.signal.throwIfAborted()
+        batch.cursor=this.cache.put(m,config)
+        this.cache.rememberNextBatch(cursor,batch.cursor)
+      }
+      return this.page(batch.cursor,key,a.kind)
+    }
     try{
-      this.bili??=new (await import('./surf/bili.ts')).BiliClient()
-      const m=await this.bili.read({url:'https://www.bilibili.com/video/'+bvid+'/?p='+page},op,3,{maxSubtitleRetries:0,subtitleRetryDelayMs:0})
-      return m.units.flatMap(u=>u.kind==='text'&&u.startSec!=null&&u.endSec!=null&&u.endSec>=seconds-7&&u.startSec<=seconds+3?[u.text]:[]).join('').trim().slice(0,360)
+      if(a.kind==='page'){
+        if(!!a.pageRef===!!a.url||!a.pageRef&&(a.linkId||a.cursor))throw Error('需要公开 URL，或 pageRef 配合 linkId、cursor 或页码')
+        let target=a.url,saved:Uint8Array|undefined
+        if(a.pageRef){
+          if(a.linkId){
+            const link=this.cache.link(a.pageRef,a.linkId,config)
+            if(typeof link!=='string')return await resume(link.key,link.cursor,async()=>
+              (await import('./surf/sites.ts')).continueTieba(link.more,config.search.maxResults,op))
+            const url=validatePublicUrl(link)
+            if(url.origin==='https://zh.moegirl.org.cn'&&!url.search&&!url.hash&&a.mode!=='visual'&&!a.page)
+              return store(await (await import('./surf/sites.ts')).openMoegirl(url,op))
+            target=link
+          }else if(a.mode||a.page){
+            const source=this.cache.source(a.pageRef,config)
+            target=source.url;saved=source.pdf
+          }else{
+            const {cursor,key}=this.cache.pageCursor(a.pageRef,a.cursor,config)
+            return this.page(cursor,key,a.kind)
+          }
+        }
+        return store(await documentPage(target!,a,op,visual,saved))
+      }
+      const {BiliClient,biliKey,biliCommentsKey}=await import('./surf/bili.ts')
+      const bili=this.bili??=new BiliClient()
+      if(a.kind==='search'||a.kind==='bili'){
+        const q=a.q
+        if(!q)throw Error('请输入搜索词')
+        if(a.kind==='bili'){
+          const fetch=(page:number)=>bili.search(q,page,op)
+          return a.cursor?await resume('search:'+q,a.cursor,fetch):store(await fetch(a.page??1))
+        }
+        if(a.cursor)return await resume('site-search:'+q,a.cursor)
+        const m=await (await import('./surf/sites.ts')).searchSites(q,a.sources,config.search,bili,op)
+        if(!m.title)throw Error(m.units.flatMap(u=>u.kind==='text'?[u.text]:[]).join('').trim()||'站点未返回可读结果')
+        return store(m)
+      }
+      const video={bvid:a.bvid,aid:a.aid,cid:a.cid,url:a.url,p:a.p}
+      if(a.kind==='comments'){
+        if(a.root&&a.rpid||a.sort&&(a.root||a.rpid))throw Error('楼中楼只需要 rpid，不带 sort')
+        const opts={...video,sort:a.sort,root:a.rpid??a.root}
+        const fetch=(position:number)=>bili.readComments(opts,position,op)
+        return a.cursor?await resume(biliCommentsKey(opts),a.cursor,fetch):store(await fetch(opts.root?1:0))
+      }
+      if(a.cursor)return await resume((a.kind==='info'?'info:':'')+biliKey(video),a.cursor)
+      return store(a.kind==='info'?await bili.readInfo(video,op):await bili.read(video,op,30))
+    }catch(e){
+      if(e instanceof ReadError&&e.kind==='address_denied')throw new ReadError('address_denied','仅允许可核实的公网地址，已拦截本地或代理虚拟地址')
+      throw e
     }finally{op.close()}
   }
-  async read(input:unknown, signal?:AbortSignal){
-    const parsed=reading.safeParse(input)
-    if(!parsed.success)throw Error('仅支持纯文字请求，请检查来源和参数')
-    const a=parsed.data
-    if(a.kind==='page'&&!a.url)throw Error('请输入公开网页地址')
-    if(['info','comments','subtitles'].includes(a.kind)&&!a.bvid&&!a.url)throw Error('请填写视频 BV 号或链接')
-    const op=this.client.operation({requestTimeoutMs:12000,maxDownloadBytes:2*1024*1024},signal)
-    try{
-      let m:Material
-      if(a.kind==='page'){
-        const url=validatePublicUrl(a.url??'')
-        const p=await op.get(url.href)
-        if(p.status!==200)throw Error('网页未允许读取，状态 '+p.status)
-        const mime=p.headers['content-type']??''
-        if(!/^(text\/(html|plain|markdown)|application\/xhtml\+xml)(;|$)/i.test(mime))throw Error('纯文字模式不读取图片、视频或二进制文件')
-        const decoded=new TextDecoder(mime.match(/charset=([\w-]+)/i)?.[1]??'utf-8').decode(p.body)
-        if(/^text\/(plain|markdown)/i.test(mime))m={kind:'page',key:p.url,title:url.host,source:p.url,scope:{},units:[{kind:'text',text:decoded}]}
-        else m=(await import('./surf/page.ts')).extractHtml(decoded,p.url+(url.hash||''))
-      }else{
-        this.bili??=new (await import('./surf/bili.ts')).BiliClient()
-        const video={bvid:a.bvid,cid:a.cid,url:a.url}
-        if(a.kind==='search'||a.kind==='bili'){
-          if(!a.q)throw Error('请输入搜索词')
-          m=a.kind==='bili'?await this.bili.search(a.q,a.page??1,op)
-            :await (await import('./surf/sites.ts')).searchSites(a.q,['baike','moegirl','tieba'],SURFING_DEFAULTS.search,this.bili,op)
-          if(a.kind==='search'&&!m.title)throw Error('站点未返回可读结果')
-        }else if(a.kind==='info')m=await this.bili.readInfo(video,op)
-        else if(a.kind==='comments')m=await this.bili.readComments(video,0,op)
-        else m=await this.bili.read(video,op,30)
-      }
-      const offset=a.offset??0
-      const chunks=m.units.flatMap(u=>u.kind==='text'?[u.text]:[])
-      const body=chunks.join('').replace(/[\u0000-\u0008\u000b-\u001f]/g,' ')
-      const items=m.units.flatMap(u=>u.kind==='text'||a.kind==='subtitles'?[]:[{...u.value,title:cut(String(u.value.title),70)}])
-      const links=Object.entries(m.links??{}).map(([id,url])=>({id,url}))
-      const chunk=body.slice(offset,offset+24000)
-      const part=body.length>offset+chunk.length?chunk.replace(/\[(?:L\d*)?$|[\ud800-\udbff]$/,''):chunk
-      const shown=linked(part,links)
-      return {kind:a.kind,title:cut(m.title,96),...shown,offset,
-        next:body.length>offset+part.length?offset+part.length:undefined,items,author:m.scope.author,bvid:m.scope.bvid,nextPage:m.nextBatch}
-    } catch(e) {
-      if(e instanceof ReadError && e.kind==='address_denied')throw new ReadError('address_denied','仅允许可核实的公网地址，已拦截本地或代理虚拟地址')
-      throw e
-    } finally {op.close()}
+  private page(cursor:string,key:string,kind:string,offset=0){
+    const {material:m,ref,row,offset:position,after,batch}=this.cache.view(cursor,key,SURFING_DEFAULTS)
+    if(row<0)throw Error('请沿用原查询续读')
+    const body=m.units.flatMap(u=>u.kind==='text'?[u.text]:[]).join('').replace(/[\u0000-\u0008\u000b-\u001f]/g,' ')
+    const rows=m.units.flatMap(u=>u.kind==='text'||m.kind==='bili'?[]:[{...u.value,title:cut(String(u.value.title),70)}])
+    const links=Object.entries(m.links??{}).map(([id,url])=>({id,url}))
+    const at=position+offset,start=rows.length&&!body.length?row+offset:row
+    const {author,bvid,page,pages,cid,isAi,language,sort,part}=m.scope
+    const linkedPage=m.kind==='page'||m.kind==='site-search'
+    const image=at===0&&row===0?m.image:undefined
+    if(image)this.image={ref,data:image}
+    const meta={kind,title:cut(m.title,96),pageRef:linkedPage?ref:undefined,author,bvid,page,pages,cid,isAi,language,sort,part,
+      nextPage:m.kind==='search'?m.nextBatch:undefined,format:m.scope.kind,image:image?.mime,bytes:image?.bytes.length,
+      truncated:m.sourceTruncated||undefined}
+    // Keep URLs out of the context. L numbers resolve only within this immutable snapshot.
+    const pack=(take:number,end:number)=>{
+      const text=body.slice(at,end).replace(/\[(?:L\d*)?$|[\ud800-\udbff]$/,'')
+      const next=at+text.length,local=take<rows.length||next<body.length
+      const more=local?after(take,next):m.nextBatch!=null&&m.kind!=='site-search'&&!m.sourceTruncated?batch:undefined
+      return {ok:true,...meta,text:text||undefined,items:take>start?rows.slice(start,take):undefined,cursor:more}
+    }
+    const fits=(take:number,end:number)=>estimateTokens(JSON.stringify(pack(take,end)))<=800
+    let take=start,lo=at,hi=Math.min(body.length,at+2750)
+    while(take<rows.length&&fits(take+1,Math.min(hi,at+120)))take++
+    while(lo<hi){
+      const mid=Math.ceil((lo+hi)/2)
+      if(fits(take,mid))lo=mid
+      else hi=mid-1
+    }
+    const projection=pack(take,lo)
+    if(!fits(take,lo)||!projection.text&&take===start&&(start<rows.length||at<body.length))throw Error('单条材料过大，无法继续阅读')
+    const partText=body.slice(at,at+24000).replace(/\[(?:L\d*)?$|[\ud800-\udbff]$/,'')
+    return {...meta,...linked(partText,links),items:rows.slice(start),offset:at,
+      next:at+partText.length<body.length?at+partText.length:undefined,
+      more:!linkedPage&&m.nextBatch!=null?batch:undefined,projection,attachment:image}
   }
 }
