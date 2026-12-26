@@ -1,0 +1,53 @@
+import {it,expect,vi} from 'vitest'
+import {mkdtempSync,rmSync,mkdirSync,writeFileSync} from 'node:fs'
+import {join} from 'node:path'
+import {Native, type Alarm} from '../src/native.ts'
+import {PocketWorld} from '../src/index.ts'
+import type {WorldHost,ToolCallContext} from 'cortico/core/types.ts'
+
+it('列表和落盘逐项核对，原生记忆仅经白名单读取',async()=>{
+ const dir=mkdtempSync('.sandbox-bridge-')
+ try{
+  const row:Alarm={id:'a1',at:200000,setAt:1000,note:'吃饭',daily:false}
+  const rpc=vi.fn(async (u:string)=>Response.json(u.endsWith('/list')?{alarms:[row],timezone:'Asia/Shanghai'}:{nodes:[{path:'心愿.md',type:'file'},{path:'.env',type:'file'}]}))
+  const n=new Native('http://127.0.0.1:27090',dir,rpc)
+  expect((await n.alarms()).items[0].verified).toBe(false)
+  writeFileSync(join(dir,'alarms.json'),JSON.stringify({next:2,alarms:[row]}))
+  expect((await n.alarms()).items[0].verified).toBe(true)
+  row.at++
+  expect((await n.alarms()).items[0].verified).toBe(false)
+  expect((await n.memory()).items).toEqual(['心愿.md'])
+  await expect(n.memory('../私密.md')).rejects.toThrow()
+  expect(()=>new Native('https://example.org',dir)).toThrow()
+ }finally{rmSync(dir,{recursive:true})}
+})
+it('API 6 只暴露两个工具，启动、原生旁路、停止和重开',async()=>{
+ const dir=mkdtempSync('.sandbox-world-')
+ const host={} as WorldHost
+ const ctx={dataDir:join(dir,'data'),botDir:dir,cfg:{enabled:true,consoleUrl:''}}
+ mkdirSync(ctx.dataDir)
+ const w=new PocketWorld(ctx)
+ try{
+  expect(w.tools().map(t=>t.name)).toEqual(['pocket_read','pocket_act'])
+  await w.start(host)
+  const call=async (i:number,a:Record<string,unknown>)=>JSON.parse((await w.tools()[i].handler(a,{} as ToolCallContext) as {text:string}).text)
+  const saved=await call(1,{op:'save',text:'积分复习',requestId:'a',rev:0})
+  expect(saved.rev).toBe(1)
+  expect((await call(0,{kind:'notes',q:'积分'})).items).toHaveLength(1)
+  expect((await call(0,{kind:'memory'})).ok).toBe(false)
+  expect((await call(1,{op:'delete',id:1,rev:1,requestId:'q'})).ok).toBe(false)
+  await expect(w.panel('organize',{op:'archive',rev:1,requestId:'r',confirm:true})).rejects.toThrow('预览')
+  await expect(w.panel('write',{path:'记忆.md'})).rejects.toThrow('未开放')
+  expect((await call(0,{kind:'page',url:'https://example.org',mode:'auto'})).ok).toBe(false)
+  const tick=(running:string[])=>w.onRunPhase({state:'tools',running,enteredAt:'2026-12-27'})
+  tick(['alarm_set']); expect(w.phone.state().app).toBe('clock')
+  tick(['write_file']);expect(w.phone.state().app).toBe('notes')
+  tick(['surfing_read_bili']);expect(w.phone.state().app).toBe('browser')
+  tick(['pet_move_to']);expect(w.phone.state().held).toBe(false)
+  tick([])
+  await w.stop()
+  expect((await call(0,{kind:'state'})).ok).toBe(false)
+  await w.start(host)
+  expect((await call(0,{kind:'state'})).rev).toBe(1)
+ }finally{await w.stop();rmSync(dir,{recursive:true})}
+})

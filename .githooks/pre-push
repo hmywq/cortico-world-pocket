@@ -1,0 +1,10 @@
+#!/bin/sh
+set -eu
+while read -r local_ref local_id remote_ref remote_id
+do
+  if [ "$remote_ref" = refs/heads/main ]; then
+    echo "请通过任务分支和 PR 合入 main" >&2
+    exit 1
+  fi
+done
+pnpm check:all

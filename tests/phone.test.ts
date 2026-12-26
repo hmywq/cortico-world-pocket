@@ -1,0 +1,25 @@
+import { expect, test, vi } from 'vitest'
+import { createPhone, profileFor } from '../integrations/figure-shared/pocket-prop.js'
+test('走动中排队，停稳掏出，连续操作不重播，拖动立即收起，详情保留', () => {
+  vi.useFakeTimers()
+  try {
+    const log: string[] = []
+    const p = createPhone((s: {phase:string}) => log.push(s.phase))
+    p.pose('walk'); p.open('clock'); vi.advanceTimersByTime(500)
+    expect(p.state().phase).toBe('waiting')
+    p.pose('idle'); vi.advanceTimersByTime(349)
+    expect(p.state().held).toBe(false)
+    vi.advanceTimersByTime(261); expect(p.state().phase).toBe('using')
+    p.open('notes'); p.pin(true)
+    expect(log.filter(v=>v==='drawing')).toHaveLength(1)
+    p.pose('drag')
+    expect(p.state()).toMatchObject({phase:'rest',held:false,pinned:true})
+    expect(vi.getTimerCount()).toBe(0)
+    p.pose('idle'); p.open('browser'); vi.advanceTimersByTime(610)
+    p.close(); expect(p.state().phase).toBe('putting')
+    vi.advanceTimersByTime(200); expect(p.state().phase).toBe('rest')
+    expect(vi.getTimerCount()).toBe(0)
+    expect(profileFor('xingli').kind).toBe('rig')
+    expect(profileFor('my-figure').kind).toBe('bubble')
+  } finally { vi.useRealTimers() }
+})

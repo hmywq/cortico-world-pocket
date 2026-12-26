@@ -1,0 +1,15 @@
+import {mountPhone} from './phone.js'
+import {createIcons, House,AlarmClock,NotebookPen,Globe2,Library,Signal,Wifi,BatteryFull,Pin,Plus,Archive,FileText,Search,Smartphone} from 'lucide'
+import {layout,style} from 'pocket:skin'
+export default {panels:{phone:{mount}}}
+export async function mount(ctx){
+  const host=ctx.root.ownerDocument.createElement('div')
+  ctx.root.replaceChildren(host)
+  const root=host.attachShadow({mode:'open'})
+  root.innerHTML='<style>'+style+'</style><div class="panel"><div class="row"><span id="phase"></span><button id="take" class="primary"><i data-lucide="smartphone"></i><span>掏出手机</span></button></div><p id="measure" class="muted"></p>'+layout+'<p id="source" class="muted"></p><details><summary>工具回执</summary><p id="cost"></p><pre id="json"></pre></details></div>'
+  const icons={House,AlarmClock,NotebookPen,Globe2,Library,Signal,Wifi,BatteryFull,Pin,Plus,Archive,FileText,Search,Smartphone}
+  await mountPhone(root,(method,arg={})=>ctx.invoke(method,[arg]),{
+    icons:root=>createIcons({icons,root}),
+    listen:handler=>ctx.stream({message:text=>handler(JSON.parse(text))})
+  })
+}

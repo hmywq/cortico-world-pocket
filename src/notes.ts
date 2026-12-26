@@ -1,0 +1,115 @@
+import {DatabaseSync} from 'node:sqlite'
+import {createHash} from 'node:crypto'
+import {z} from 'zod'
+
+const base={rev:z.number().int().nonnegative(),requestId:z.string().min(1).max(100)}
+const id=z.number().int().positive()
+const write=z.discriminatedUnion('op',[
+  z.strictObject({...base,op:z.literal('save'), id:id.optional(), text:z.string().trim().min(1).max(6000),
+    category:z.string().trim().min(1).max(24).optional(), tags:z.array(z.string().trim().min(1).max(20)).max(10).optional(), pinned:z.boolean().optional()}),
+  z.strictObject({...base,op:z.literal('delete'),id}),
+  z.strictObject({...base,op:z.literal('archive')}),
+  z.strictObject({...base,op:z.literal('undo')})
+])
+type Row={id:number,text:string,category:string,tags:string,pinned:number,archived:number,updated:number}
+const decode=(r:Row)=>({...r,tags:JSON.parse(r.tags) as string[],pinned:!!r.pinned,archived:!!r.archived})
+const category=(s:string)=> /高数|学习|复习|考试|单词|研究生|积分/.test(s)?'学习':/记得|明天|提醒|待办|计划/.test(s)?'计划':/视频|游戏|动画|灵感/.test(s)?'灵感':'日常'
+type Receipt={rev:number,changed:number,id?:number}
+
+export class Notes {
+  private db:DatabaseSync
+  constructor(file:string) {
+    this.db=new DatabaseSync(file)
+    this.db.exec(`PRAGMA busy_timeout=2000;
+      CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT,text TEXT NOT NULL,category TEXT NOT NULL,
+        tags TEXT NOT NULL,pinned INTEGER NOT NULL,archived INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL);
+      CREATE TABLE IF NOT EXISTS history(id INTEGER,rev INTEGER,previous TEXT, PRIMARY KEY(id,rev));
+      CREATE TABLE IF NOT EXISTS receipts(rev INTEGER PRIMARY KEY,key TEXT UNIQUE,hash TEXT,result TEXT);
+      CREATE TABLE IF NOT EXISTS archive(id INTEGER PRIMARY KEY,category TEXT);
+      CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(body,tokenize='trigram');
+      CREATE TRIGGER IF NOT EXISTS note_insert AFTER INSERT ON notes BEGIN
+        INSERT INTO search(rowid,body) VALUES(new.id,new.text||' '||new.category||' '||new.tags); END;
+      CREATE TRIGGER IF NOT EXISTS note_update AFTER UPDATE ON notes BEGIN
+        UPDATE search SET body=new.text||' '||new.category||' '||new.tags WHERE rowid=new.id; END;
+      CREATE TRIGGER IF NOT EXISTS note_delete AFTER DELETE ON notes BEGIN
+        DELETE FROM search WHERE rowid=old.id; END;`)
+  }
+  get rev(){return Number(this.db.prepare('SELECT coalesce(max(rev),0) n FROM receipts').get()!.n)}
+  get canUndo(){return !!this.db.prepare('SELECT 1 FROM archive LIMIT 1').get()}
+  list(query='',archived=false,offset=0,limit=50){
+    const q=query.trim().slice(0,120)
+    const long=[...q].length>=3
+    const filter=long?'rowid IN (SELECT rowid FROM search WHERE body MATCH ?)':'instr(lower(text||\' \'||category||\' \'||tags),lower(?))>0'
+    const rows=this.db.prepare('SELECT * FROM notes WHERE archived=? AND '+filter+' ORDER BY pinned DESC,updated DESC,id DESC LIMIT ? OFFSET ?')
+      .all(+archived,long?'"'+q.replaceAll('"','""')+'"':q,limit,offset)
+    return (rows as Row[]).map(decode)
+  }
+  private find(id:number) {
+    const row=this.db.prepare('SELECT * FROM notes WHERE id=?').get(id)
+    if(!row)throw Error('没有这条便签')
+    return row as Row
+  }
+  get(id:number){return decode(this.find(id))}
+  history(id:number){
+    return this.db.prepare('SELECT previous FROM history WHERE id=? ORDER BY rev DESC').all(id)
+      .map(r=>decode(JSON.parse(String(r.previous))))
+  }
+  preview(){
+    return (this.db.prepare('SELECT * FROM notes WHERE pinned=0 AND archived=0 ORDER BY id').all() as Row[])
+      .map(n=>({id:n.id,category:n.category==='未分类'?category(n.text+' '+n.tags):n.category}))
+  }
+  export(format:'json'|'md'){
+    const all=(this.db.prepare('SELECT * FROM notes ORDER BY updated DESC,id DESC').all() as Row[]).map(decode)
+    if(format==='json')return JSON.stringify(all,null,2)
+    return all.map(n=>'## '+new Date(n.updated).toISOString()+' · '+n.category+(n.pinned?' · 置顶':'')+(n.archived?' · 已归档':'')+'\n\n'+n.text+'\n\n'+n.tags.map(t=>'#'+t).join(' ')).join('\n\n')
+  }
+  mutate(input:unknown):Receipt {
+    const parsed=write.safeParse(input)
+    if(!parsed.success)throw Error('请检查便签内容、请求编号和版本')
+    const cmd=parsed.data
+    const hash=createHash('sha256').update(JSON.stringify(cmd)).digest('hex')
+    this.db.exec('BEGIN IMMEDIATE')
+    try {
+      const prior=this.db.prepare('SELECT * FROM receipts WHERE key=?').get(cmd.requestId)
+      if(prior) {
+        if(prior.hash!==hash)throw Error('请求编号已用于另一项操作')
+        this.db.exec('COMMIT')
+        return JSON.parse(String(prior.result))
+      }
+      if(cmd.rev!==this.rev)throw Error('版本已变化，请刷新后再操作')
+      const rev=cmd.rev+1
+      const result:Receipt={rev,changed:1}
+      const saveVersion=(row:Row)=>this.db.prepare('INSERT INTO history VALUES(?,?,?)').run(row.id,rev,JSON.stringify(row))
+      if(cmd.op==='save') {
+        const old=cmd.id?this.find(cmd.id):undefined
+        if(old)saveVersion(old)
+        const fields=[cmd.text,cmd.category??old?.category??'未分类',cmd.tags?JSON.stringify([...new Set(cmd.tags)]):old?.tags??'[]',
+          Number(cmd.pinned??old?.pinned??0),Date.now()]
+        if(old){
+          this.db.prepare('UPDATE notes SET text=?,category=?,tags=?,pinned=?,updated=? WHERE id=?').run(...fields,old.id)
+          this.db.prepare('DELETE FROM archive WHERE id=?').run(old.id)
+          result.id=old.id
+        } else result.id=Number(this.db.prepare('INSERT INTO notes(text,category,tags,pinned,updated) VALUES(?,?,?,?,?)').run(...fields).lastInsertRowid)
+      } else if(cmd.op==='delete') {
+        saveVersion(this.find(cmd.id))
+        this.db.prepare('DELETE FROM notes WHERE id=?').run(cmd.id)
+        this.db.prepare('DELETE FROM archive WHERE id=?').run(cmd.id)
+      } else if(cmd.op==='archive') {
+        const plan=this.preview()
+        if(!plan.length)throw Error('没有可整理的便签')
+        this.db.exec('DELETE FROM archive;INSERT INTO archive SELECT id,category FROM notes WHERE pinned=0 AND archived=0')
+        const archive=this.db.prepare('UPDATE notes SET category=?,archived=1 WHERE id=?')
+        for(const item of plan)archive.run(item.category,item.id)
+        result.changed=plan.length
+      } else {
+        if(!this.canUndo)throw Error('没有可撤销的整理')
+        result.changed=Number(this.db.prepare('UPDATE notes SET archived=0,category=(SELECT category FROM archive WHERE archive.id=notes.id) WHERE id IN (SELECT id FROM archive)').run().changes)
+        this.db.exec('DELETE FROM archive')
+      }
+      this.db.prepare('INSERT INTO receipts VALUES(?,?,?,?)').run(rev,cmd.requestId,hash,JSON.stringify(result))
+      this.db.exec('COMMIT')
+      return result
+    } catch(err) {this.db.exec('ROLLBACK'); throw err}
+  }
+  close(){this.db.close()}
+}
