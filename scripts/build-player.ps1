@@ -25,4 +25,6 @@ try{
 $compiler=Join-Path $env:windir 'Microsoft.NET\Framework64\v4.0.30319\csc.exe'
 & $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ "/out:$target\PocketPlayer.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/r:$target\Microsoft.Web.WebView2.Core.dll" "/r:$target\Microsoft.Web.WebView2.WinForms.dll" "$root\integrations\windows\PocketPlayer.cs"
 if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
-Get-FileHash -LiteralPath "$target\PocketPlayer.exe"
+& $compiler /nologo /codepage:65001 /target:winexe /platform:x64 /optimize+ "/out:$target\PocketPhone.exe" /r:System.Windows.Forms.dll /r:System.Drawing.dll /r:System.Web.Extensions.dll "/r:$target\Microsoft.Web.WebView2.Core.dll" "/r:$target\Microsoft.Web.WebView2.WinForms.dll" "$root\integrations\windows\PocketPhone.cs"
+if($LASTEXITCODE -ne 0){exit $LASTEXITCODE}
+Get-FileHash -LiteralPath "$target\PocketPlayer.exe","$target\PocketPhone.exe"

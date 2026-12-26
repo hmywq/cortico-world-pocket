@@ -3,7 +3,9 @@ import {join,resolve} from 'node:path'
 import assert from 'node:assert/strict'
 import {fileURLToPath} from 'node:url'
 const root=realpathSync(fileURLToPath(new URL('..',import.meta.url)))
-const source=resolve(process.env.POCKET_FIGURE || 'D:/Xingli-Coopanion/data/home/companion/data/figures/gemini-pet')
+const input=process.argv[2]??process.env.POCKET_FIGURE
+assert(input,'请指定可信的本机 API 2 形象目录。使用手机小窗无需生成伴随包。')
+const source=resolve(input)
 const manifest=JSON.parse(readFileSync(join(source,'figure.json'),'utf8'))
 assert.equal(manifest.api,2)
 const orig=manifest.id

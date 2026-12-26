@@ -1,10 +1,10 @@
 {
   "name": "cortico-world-pocket",
-  "version": "0.2.0-alpha.2",
+  "version": "0.3.0-alpha.1",
   "private": true,
   "type": "module",
   "license": "UNLICENSED",
-  "description": "星璃的口袋手机，提供Gemini 手机伴随动作、便签、闹钟、B 站播放窗和文字阅读",
+  "description": "星璃的口袋手机，提供独立桌面手机、原生闹钟与 GitMem、轻便签、B 站播放及按需多模态陪看",
   "keywords": [
     "cortico-world"
   ],
@@ -37,6 +37,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "build": "node scripts/clean-build.mjs && tsc -p tsconfig.build.json && node scripts/build-panel.mjs",
+    "release:windows": "pnpm build:windows && node scripts/release.mjs",
+    "build:windows": "pnpm build && pnpm build:player",
     "build:player": "pwsh -NoProfile -File scripts/build-player.ps1",
     "pack:figure": "node scripts/pack-figure.mjs",
     "sandbox": "node --import tsx sandbox/server.ts",

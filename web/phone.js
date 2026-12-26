@@ -1,5 +1,5 @@
 import {apps,phases} from '../integrations/figure-shared/pocket-prop.js'
-export async function mountPhone(root,api,{lab=false,detached=false,icons=()=>{},onState=()=>{},listen,tab}={}) {
+export async function mountPhone(root,api,{lab=false,desktop=false,detached=false,icons=()=>{},onState=()=>{},listen,tab}={}) {
 const $=selector=>root.querySelector(selector)
 const view=$('#view')
 const nav=[['home','house','首页'],['clock','alarm-clock','闹钟'],['notes','notebook-pen','便签'],['browser','globe-2','浏览'],['memory','library','记忆']]
@@ -9,7 +9,20 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const date=ms=>new Date(ms).toLocaleString('zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
 const time=ms=>new Date(ms).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'})
 let active='home',phone={phase:'rest',held:false},pinned=detached,noticeTimer,version=0,screenKey=0
-let watching=false
+let watching=false,interaction=0,latest=0
+const activity=root.ownerDocument.createElement('div')
+activity.className='activity'
+activity.setAttribute('aria-live','polite')
+$('#view').before(activity)
+function highlight(label,selector){
+ activity.textContent=label
+ const el=$(selector)
+ if(!el||window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)return
+ el.animate?.([{boxShadow:'0 0 0 2px #947ff0',backgroundColor:'#e8e1ff'},{boxShadow:'0 0 0 8px #947ff000'}],{duration:480,easing:'cubic-bezier(.23,1,.32,1)'})
+}
+if(!lab&&!desktop)for(const name of ['pointerdown','input','wheel','keydown'])root.addEventListener(name,()=>{
+ if(phone.held&&Date.now()-interaction>900){interaction=Date.now();void api('touch').catch(()=>{})}
+},{passive:true})
 let lastRead,query='',archived=false,offset=0,lastParams,request=0
 function toast(msg){
   $('#toast').textContent=msg;$('#toast').hidden=false
@@ -56,8 +69,11 @@ function openTab(tab,manual=true){
  const key=++screenKey
  active=tab
  for(const item of root.querySelectorAll('nav button'))item.setAttribute('aria-current',String(item.dataset.tab===tab))
- if(manual&&!detached&&tab!=='clock'&&!watching)void api('preview-app',{app:tab,keep:false}).catch(e=>toast(e.message))
- $('#source').textContent=({home:lab?'本地沙盒':'本机手机',clock:lab?'模拟原生接口':'原生闹钟',notes:'本地 SQLite',browser:'B 站独立播放 · AI 只读文字',memory:lab?'隔离记忆样本':'只读记忆'})[tab]
+ if(manual&&!detached){
+   activity.textContent='正在查看 · '+apps[tab]
+   void api('preview-app',{app:tab}).catch(e=>toast(e.message))
+ }
+ $('#source').textContent=({home:lab?'本地沙盒':'本机手机',clock:lab?'模拟原生接口':'原生闹钟',notes:'本地 SQLite',browser:'B 站独立播放 · 按需看一眼',memory:lab?'隔离记忆样本':'只读记忆'})[tab]
  scene(apps[tab],'<div class="muted">正在打开…</div>')
  return ({home:homePage,clock:clockPage,notes:notePage,browser:browserPage,memory:memoryPage})[tab](key).catch(e=>{
    if(key===screenKey)scene(apps[tab],'<p class="card">'+esc(e.message)+'</p>')
@@ -68,7 +84,7 @@ async function homePage(key){
  if(key!==screenKey)return
  version=data.rev
  const day=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})
- scene('我的手机','<div class="hero"><div class="orbit"></div><p>'+day+'</p><h3>你好，主人</h3><p>我是星璃，一起看看今天的记录吧。</p></div>'+
+ scene('我的手机','<div class="hero"><div class="orbit"></div><p>'+day+'</p><h3>你好，主人</h3><p>今天想看点什么？</p></div>'+
  '<div class="appgrid">'+nav.slice(1).map(([id,ic],i)=>'<button data-open="'+id+'" style="--tone:'+['#e2836c','#8267d7','#448dc7','#469d8c'][i]+'">'+icon(ic)+'<strong>'+apps[id]+'</strong><small>'+['查看原生提醒','写下想法','网页与 B 站','只读翻阅'][i]+'</small></button>').join('')+'</div>'+
  '<h3 class="listTitle">最近便签</h3>'+(data.items.length?data.items.slice(0,2).map(noteRow).join(''):'<button class="entry" id="first"><strong>写下第一条便签</strong><small>可以用「高数」这样的短词来查找</small></button>'))
  for(const b of view.querySelectorAll('[data-open]'))bind('[data-open="'+b.dataset.open+'"]',()=>openTab(b.dataset.open))
@@ -76,13 +92,13 @@ async function homePage(key){
  bind('#first',async()=>{await openTab('notes');await editor()})
 }
 async function clockPage(key,rows){
- const data=rows??await tool('read',{kind:'alarms'})
+ const data=rows??await api('alarms')
  if(key!==screenKey)return
  scene('闹钟',(lab?'<div class="hero"><div class="orbit"></div><p>隔离演示 · 不触发真实提醒</p><h3>原生闹钟</h3><p>模拟原生设置，逐项核对落盘记录</p></div>'+
  '<form id="alarmForm"><div class="row"><input type="time" name="at" aria-label="闹钟时间" value="08:00" required><input name="note" aria-label="提醒内容" maxlength="64" value="复习高数" required></div><button class="primary">'+icon('plus')+' 模拟桌宠设置</button></form>'+
- '':'<p class="muted">只读查看，设置或取消请使用桌宠原生闹钟。</p>')+
+ '':'<div class="syncCard"><strong>'+icon('alarm-clock')+' 同步原生闹钟</strong><p>直接告诉桌宠要提醒的时间和内容，这里会同步显示。</p></div>')+
  '<div class="listTitle">'+(lab?'本地样本':'闹钟列表')+' · '+data.items.length+' 项</div>'+
- (data.items.map(n=>'<div class="card"><div class="row"><b class="bigtime">'+time(n.at)+'</b><span class="tag">'+(n.verified?'已核对落盘':'待核实')+'</span></div><p>'+esc(n.note)+'</p><small>'+date(n.at)+' · '+esc(n.id)+'</small></div>').join('')||'<p class="muted">还没有闹钟。可以请星璃设置提醒。</p>'))
+ (data.items.map(n=>'<div class="card"><div class="row"><b class="bigtime">'+time(n.at)+'</b><span class="tag">'+(n.verified?'已核对落盘':'待核实')+'</span></div><p>'+esc(n.note)+'</p><small>'+date(n.at)+' · '+esc(n.id)+'</small></div>').join('')||'<p class="muted">还没有闹钟。可以请桌宠设置提醒。</p>'))
  if(lab)$('#alarmForm').onsubmit=async e=>{
   e.preventDefault()
   const btn=e.currentTarget.querySelector('button');btn.disabled=true
@@ -126,7 +142,7 @@ async function notePage(key){
  const download=async format=>{
    const link=document.createElement('a')
    link.href=URL.createObjectURL(new Blob([await api('export',{format})],{type:'text/plain;charset=utf-8'}))
-   link.download='星璃便签.'+format;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
+   link.download='口袋便签.'+format;link.click();setTimeout(()=>URL.revokeObjectURL(link.href),1000)
  }
  bind('#md',()=>download('md'));bind('#jsonFile',()=>download('json'))
 }
@@ -159,10 +175,15 @@ async function editor(n){
 async function memoryPage(key){
  const data=await api('memory')
  if(key!==screenKey)return
- scene('原生记忆','<p class="card muted">'+(lab?'只读 · 这里展示隔离样本，不读取正式桌宠的私人资料。':'只读 · 点击查看选定条目，内容不会发给模型。')+'</p>'+data.items.map((p,i)=>'<button class="entry" id="file'+i+'">'+icon('file-text')+' '+esc(p)+'</button>').join('')+'<div id="memoryText" class="reading"></div>')
+ scene('原生记忆','<div class="syncCard"><strong>GitMem · 同步原生目录</strong><p>'+data.items.length+' 个文本条目 · 只读，点开查看</p></div>'+
+ '<input id="filterMemory" aria-label="查找记忆" placeholder="按文件名或目录查找">'+
+ '<div id="memoryText" class="reading" hidden></div><div id="memoryList">'+data.items.map((p,i)=>'<button class="entry" id="file'+i+'">'+icon('file-text')+' '+esc(p.split('/').pop())+'<small>'+esc(p.includes('/')?p.slice(0,p.lastIndexOf('/')):'工作区')+'</small></button>').join('')+'</div>')
+ $('#filterMemory').oninput=e=>data.items.forEach((p,i)=>{$('#file'+i).hidden=!p.toLowerCase().includes(e.target.value.toLowerCase())})
  data.items.forEach((path,i)=>bind('#file'+i,async()=>{
    const d=await api('memory',{path})
-   if($('#memoryText'))$('#memoryText').textContent=d.content
+   if(key!==screenKey)return
+   const text=$('#memoryText')
+   text.hidden=false;text.textContent=path+'\n\n'+d.content;view.scrollTop=0
  }))
 }
 async function browserPage(){
@@ -187,7 +208,7 @@ async function browserPage(){
    void browse({kind,...(kind==='page'?{url:value}:kind==='info'?{bvid:value}:{q:value})})
  }
  if(lastRead)renderReading(lastRead)
- else $('#results').innerHTML='<div class="card"><h3>和星璃一起看</h3><p class="muted">输入关键词搜视频，点「播放」打开带声音的独立窗口。也可粘贴 BV 号直接展开。简介、分 P、字幕和热评单独阅读。</p></div>'
+ else $('#results').innerHTML='<div class="card"><h3>一起看视频</h3><p class="muted">输入关键词搜视频，点「播放」打开带声音的独立窗口。也可粘贴 BV 号直接展开。简介、分 P、字幕和热评单独阅读。</p></div>'
 }
 function parseVideo(value){
  if(/^BV[0-9A-Za-z]{10}$/.test(value))return {bvid:value,page:1}
@@ -206,7 +227,11 @@ function renderPlayer(){
  if(!box)return
  box.hidden=!watching
  if(!watching){box.replaceChildren();return}
- box.innerHTML='<span class="tag">一起看</span><button id="sizeVideo">小窗 / 展开</button><button id="closeVideo">关闭播放</button>'
+ box.innerHTML='<span class="tag">一起看</span><button id="sizeVideo">小窗 / 展开</button><button id="closeVideo">关闭播放</button><button id="peek">看一眼当前画面</button><small>单次发图给当前模型</small><div class="reading" id="seen"></div>'
+ bind('#peek',async()=>{
+   const data=await tool('read',{kind:'watch'})
+   if($('#seen'))$('#seen').textContent=data.currentTime.toFixed(1)+' 秒 · '+data.description
+ })
  bind('#sizeVideo',()=>api('video',{command:'zoom'}))
  bind('#closeVideo',async()=>{await tool('act',{op:'close'});watching=false;renderPlayer()})
 }
@@ -259,19 +284,50 @@ function renderReading(data){
  bind('#write',async()=>{await api('demo-write');if(!pinned)await openTab('notes',false);toast('模拟原生记录动作，不复制记忆内容')})
  editPin(pinned);drawIcons()
  const data=await api('state');version=data.rev;watching=!!data.video;phoneUpdate(data.phone)
+if(desktop)editPin(data.phone.pinned)
+async function follow(e){
+ if(lab||!e||e.sequence<=latest||$('#edit'))return
+ latest=e.sequence
+ const action=e.action
+ if(e.app==='browser'){
+   if(e.params){lastParams=e.params;lastRead=e.page??null}
+   if(action==='play'&&e.bvid){lastParams={kind:'info',bvid:e.bvid};lastRead=null}
+   if(active!=='browser'||e.params||action==='play')await openTab('browser',false)
+   if(active!=='browser'||e.sequence!==latest)return
+   const q=String(e.params?.q??e.params?.bvid??e.params?.url??'').slice(0,100)
+   if(action==='loading'){
+     $('#results').innerHTML='<div class="card progress">正在读取…</div>'
+     highlight('正在查找 · '+q,'#go')
+   }else if(action==='result')highlight((e.page?.items?.length?'找到 '+e.page.items.length+' 项':'正在阅读')+' · '+(q||e.page.title),'#r0, #results')
+   else if(action==='error'){$('#results').textContent=e.label;highlight('暂时未能读取','#lookup')}
+   else if(action==='play')highlight('陪你看 · '+(e.label||e.bvid)+' · P'+e.part,'#watch')
+   else if(action==='watch')highlight('正在看这一帧…','#peek')
+   else if(action==='seen'){if($('#seen'))$('#seen').textContent=e.label;highlight('已看过这一帧','#seen')}
+   else highlight('打开浏览器','[data-tab="browser"]')
+   return
+ }
+ if(e.app==='notes'&&e.query!=null){query=e.query;offset=0}
+ if(active!==e.app||!['tab','open'].includes(action))await openTab(e.app,false)
+ if(e.sequence!==latest||active!==e.app)return
+ const hint={home:'打开手机',clock:'同步原生闹钟',notes:action==='save'?'记下一条速记':'查看便签',memory:'查阅 GitMem · 原生记忆'}
+ const row=e.id&&$('#n'+e.id)
+ if(row)row.scrollIntoView({block:'nearest'})
+ highlight((hint[e.app]||'查看手机')+(e.query?' · '+e.query:''),row?'#n'+e.id:'[data-tab="'+e.app+'"]')
+}
 listen(e=>{
   if(e.type==='phone')phoneUpdate(e.state)
   if(e.type==='video'){watching=e.open;renderPlayer();phoneUpdate(phone)}
   if(e.type==='receipt')showReceipt(e)
-  if(!pinned&&!lab&&e.type==='alarms'&&!$('#edit')){
+  if(!lab&&e.type==='alarms'&&!$('#edit')){
     active='clock'
     for(const item of root.querySelectorAll('nav button'))item.setAttribute('aria-current',String(item.dataset.tab==='clock'))
     $('#source').textContent='原生闹钟'
     void clockPage(++screenKey,e)
   }
-  if(!pinned&&!lab&&e.type==='display'&&e.app==='notes'&&!$('#edit'))void openTab('notes',false)
-  if(!pinned&&!lab&&e.type==='display'&&e.app==='browser'&&!$('#edit')){lastRead=e.page;void openTab('browser',false)}
+  if(e.type==='display')void follow(e).catch(err=>toast(err.message))
+  if(e.type==='phone'&&!$('#edit')&&!detached&&pinned!==e.state.pinned)editPin(e.state.pinned)
 })
-await openTab(nav.some(n=>n[0]===tab)?tab:'home',false)
+if(data.display&&!lab)await follow(data.display)
+else await openTab(nav.some(n=>n[0]===tab)?tab:'home',false)
 return {state:()=>phone,refresh:()=>phoneUpdate(phone),openTab}
 }

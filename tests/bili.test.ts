@@ -26,5 +26,7 @@ it('B站响应解析覆盖混合搜索结果、149 分P、时间轴和热评，�
  expect(estimateTokens(brief)).toBeLessThanOrEqual(800)
  expect(JSON.parse(brief).items.length).toBeGreaterThan(1)
  expect((await reader.read({kind:'subtitles',bvid,cid:2})).text).toContain('第一节介绍极限')
+ expect(await reader.nearby(bvid,1,1,new AbortController().signal)).toContain('第一节介绍极限')
+ expect(await reader.nearby(bvid,1,109,new AbortController().signal)).toBe('')
  expect((await reader.read({kind:'comments',bvid})).text).toContain('讲得清楚')
 })

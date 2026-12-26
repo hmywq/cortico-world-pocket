@@ -8,15 +8,15 @@ export class Gesture {
   private app=''
   private timer?:NodeJS.Timeout
   constructor(private dataDir:string){}
-  sync(app:string,held:boolean,owned:boolean){
+  sync(app:string,held:boolean){
     if(!held&&!this.app)return
-    if(held&&app===this.app&&!!this.timer===owned)return
+    if(held&&app===this.app)return
     clearInterval(this.timer)
     this.timer=undefined
     this.app=held?app:''
     this.id=randomUUID()
     this.publish()
-    if(held&&owned)this.timer=setInterval(()=>this.publish(),6000).unref()
+    if(held)this.timer=setInterval(()=>this.publish(),6000).unref()
   }
   private publish(){
     const payload=JSON.stringify({id:this.id,app:this.app,until:this.app?Date.now()+15000:0})

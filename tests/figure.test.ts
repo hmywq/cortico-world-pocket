@@ -78,7 +78,7 @@ test('五个注册项和自动收起、睡眠、隐藏、超时',()=>{
    for(const id of ['coo','whale','kitten'])expect(profileFor(id).kind).toBe('bubble')
    expect(profileFor('constructor').kind).toBe('bubble')
    const p=createPhone(()=>{})
-   p.open('notes');vi.advanceTimersByTime(6010)
+   p.open('notes');vi.advanceTimersByTime(91000)
    expect(p.state().phase).toBe('rest')
    p.pose('walk');p.open('clock');vi.advanceTimersByTime(15000)
    expect(p.state().phase).toBe('rest')

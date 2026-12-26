@@ -1,22 +1,26 @@
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process'
 import {existsSync,mkdirSync} from 'node:fs'
 import {join} from 'node:path'
-import {fileURLToPath} from 'node:url'
+import {childEnv,executable,type Bounds} from './desktop.ts'
 import {createInterface} from 'node:readline'
 import {z} from 'zod'
+import {randomUUID} from 'node:crypto'
 
 export const play=z.strictObject({op:z.literal('play'),bvid:z.string().regex(/^BV[A-Za-z0-9]{10}$/),page:z.number().int().min(1).max(10000).default(1)})
 export const command=z.enum(['play','pause','mute','sound','zoom'])
 type Command=z.infer<typeof command>
-const sample=z.object({seconds:z.number().finite(),width:z.number().int(),height:z.number().int(),frames:z.number().int(),
+const sample=z.object({duration:z.number().nonnegative(),title:z.string().max(160),seconds:z.number().finite(),width:z.number().int(),height:z.number().int(),frames:z.number().int(),
   audio:z.boolean(),volume:z.number(),muted:z.boolean(),paused:z.boolean(),compact:z.boolean(),ended:z.boolean(),browser:z.number().int()})
 const report=z.union([sample,z.object({error:z.enum(['navigation','runtime','no-media','webview'])})])
-type Video={bvid:string,page:number,pid?:number,media?:z.infer<typeof report>}
+export type Video={bvid:string,page:number,pid?:number,media?:z.infer<typeof report>}
+export type Shot={jpeg:Buffer,seconds:number,source:'player'|'video'}
 export interface Player {
   open(bvid:string,page:number):Promise<void>
   close():Promise<void>
   control(op:Command):void
+  dock?(position:Bounds):void
   state():Video|null
+  frame(signal:AbortSignal):Promise<Shot>
 }
 
 export class VideoWindow implements Player {
@@ -24,11 +28,16 @@ export class VideoWindow implements Player {
   private video:Video|null=null
   private exited?:Promise<void>
   private changing=false
+  private position?:Bounds
+  dock(position:Bounds){
+    this.position=position
+    if(this.child?.stdin.writable)this.child.stdin.write('dock:'+position.x+','+position.w+'\n')
+  }
+  private reply?:(raw?:string)=>void
   constructor(private root:string,private closed:()=>void){}
   state(){return this.video}
   async open(bvid:string,page:number){
-    const built=fileURLToPath(new URL('../player/PocketPlayer.exe',import.meta.url))
-    const bin=existsSync(built)?built:fileURLToPath(new URL('../dist/player/PocketPlayer.exe',import.meta.url))
+    const bin=executable('PocketPlayer')
     if(process.platform!=='win32'||!existsSync(bin))throw Error('需安装带 Windows 播放组件的口袋手机')
     if(this.changing)throw Error('正在切换视频')
     this.changing=true
@@ -36,14 +45,16 @@ export class VideoWindow implements Player {
       await this.close()
       const profile=join(this.root,'pocket','webview')
       mkdirSync(profile,{recursive:true})
-      const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>
-        /^(SystemRoot|windir|LOCALAPPDATA|APPDATA|USERPROFILE|TEMP|TMP|PROGRAMFILES(?:\(X86\))?|PROGRAMDATA|SystemDrive|COMSPEC|PATH)$/i.test(key)))
+      const env=childEnv()
       const child=this.child=spawn(bin,[bvid,String(page),profile],{env,stdio:'pipe',shell:false})
       this.video={bvid,page,pid:child.pid}
       child.stdin.on('error',()=>{})
+      if(this.position)this.dock(this.position)
       child.stderr.resume()
       createInterface({input:child.stdout}).on('line',line=>{
-        if(this.child!==child||!this.video||line.length>2048)return
+        if(this.child!==child||!this.video||line.length>380000)return
+        if(line.includes('"request":')){this.reply?.(line);return}
+        if(line.length>2048)return
         try{
           const r=report.safeParse(JSON.parse(line))
           if(r.success)this.video.media=r.data
@@ -51,7 +62,7 @@ export class VideoWindow implements Player {
       })
       this.exited=new Promise(resolve=>{
         child.once('close',()=>{
-          if(this.child===child){this.child=undefined;this.video=null;this.closed()}
+          if(this.child===child){this.reply?.();this.child=undefined;this.video=null;this.closed()}
           resolve()
         })
       })
@@ -60,6 +71,29 @@ export class VideoWindow implements Player {
         child.once('error',()=>bad(Error('播放窗启动失败')))
       })
     }finally{this.changing=false}
+  }
+  async frame(signal:AbortSignal):Promise<Shot>{
+    signal.throwIfAborted()
+    const child=this.child
+    if(!child?.stdin.writable||this.reply)throw Error('播放尚未就绪或正在读帧')
+    const id=randomUUID()
+    return new Promise<Shot>((ok,bad)=>{
+      const stop=()=>this.reply?.()
+      const timer=setTimeout(stop,3500)
+      signal.addEventListener('abort',stop,{once:true})
+      this.reply=raw=>{
+        try{
+          const f=JSON.parse(raw??'null')
+          if(f&&f.request!==id)return
+          if(!f||!Number.isFinite(f.seconds)||f.seconds<0||!['player','video'].includes(f.source)||typeof f.jpeg!=='string')throw Error()
+          const jpeg=Buffer.from(f.jpeg,'base64')
+          if(jpeg.length<256||jpeg.length>262144||jpeg[0]!==255||jpeg[1]!==216)throw Error()
+          ok({seconds:f.seconds,jpeg,source:f.source})
+        }catch{bad(Error('当前视频帧不可读，请等待画面就绪'))}
+        clearTimeout(timer);signal.removeEventListener('abort',stop);this.reply=undefined
+      }
+      child.stdin.write('watch:'+id+'\n')
+    })
   }
   control(op:Command){
     if(!this.child?.stdin.writable)throw Error('播放窗没有打开')

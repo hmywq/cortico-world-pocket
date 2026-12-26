@@ -1,6 +1,8 @@
 using System;
 using System.Drawing;
 using System.IO;
+using System.Drawing.Imaging;
+using System.Text;
 using System.Threading.Tasks;
 using System.Windows.Forms;
 using System.Web.Script.Serialization;
@@ -14,7 +16,7 @@ sealed class PocketPlayer : Form {
     readonly FlowLayoutPanel bar = new FlowLayoutPanel();
     readonly Label status = new Label();
     readonly Timer clock = new Timer { Interval = 950 };
-    readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 2048 };
+    readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 410000 };
     readonly string address, storage;
     readonly Button play, mute, zoom;
     CoreWebView2 core;
@@ -23,7 +25,7 @@ sealed class PocketPlayer : Form {
     CoreWebView2Environment environment;
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
-    int volume = 25;
+    int volume = 25,phoneX,phoneWidth;
     DateTime opened = DateTime.UtcNow;
     protected override bool ShowWithoutActivation { get { return true; } }
 
@@ -32,6 +34,8 @@ sealed class PocketPlayer : Form {
         if (args.Length != 3 || !Regex.IsMatch(args[0], @"\ABV[0-9a-zA-Z]{10}\z") ||
             !int.TryParse(args[1], out part) || part < 1 || part > 10000 || !Path.IsPathRooted(args[2])) return;
         SetProcessDPIAware();
+        Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
+        Console.SetIn(new StreamReader(Console.OpenStandardInput(),Encoding.UTF8));
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
         Application.Run(new PocketPlayer(args[0],part,args[2]));
@@ -89,6 +93,18 @@ sealed class PocketPlayer : Form {
         Left=first?a.Left+Math.Max(12,(a.Width-Width)/3):Math.Max(a.Left,Math.Min(Left,a.Right-Width));
         Top=first?a.Top+Math.Max(12,(a.Height-Height)/3):Math.Max(a.Top,Math.Min(Top,a.Bottom-Height));
         zoom.Text=compact?"展开":"小窗";
+        DockVideo();
+    }
+    void DockVideo(){
+        if(phoneWidth<1||WindowState!=FormWindowState.Normal)return;
+        var a=Screen.FromControl(this).WorkingArea;
+        if(phoneX>=a.Right||phoneX+phoneWidth<=a.Left)return;
+        int left=phoneX-a.Left-16,right=a.Right-phoneX-phoneWidth-16;
+        if(Math.Max(left,right)<Width&&Math.Max(left,right)>=MinimumSize.Width){
+            Width=Math.Max(left,right);Height=Width*9/16+bar.Height+40;
+        }
+        Left=right>=Width?phoneX+phoneWidth+12:Math.Max(a.Left,phoneX-Width-12);
+        Top=Math.Max(a.Top,Math.Min(Top,a.Bottom-Height));
     }
     async void ReadPipe(){
         try {
@@ -143,6 +159,12 @@ sealed class PocketPlayer : Form {
         if(closing)return;
         if(op=="close"){Close();return;}
         if(op=="zoom"&&WindowState!=FormWindowState.Minimized){compact=!compact;SizePlayer(false);return;}
+        if(op.StartsWith("dock:")){
+            var parts=op.Substring(5).Split(',');
+            if(parts.Length==2&&int.TryParse(parts[0],out phoneX)&&int.TryParse(parts[1],out phoneWidth))DockVideo();
+            return;
+        }
+        if(op.StartsWith("watch:")){await Watch(op.Substring(6));return;}
         if(core==null)return;
         try{
             if(op=="mute"||op=="sound"){
@@ -163,7 +185,57 @@ sealed class PocketPlayer : Form {
             Sample();
         }catch{if(!closing)status.Text="请使用播放器控件";}
     }
+    // Only the Bilibili WebView. No desktop capture, frame timer, cache, temp file or page messaging.
+    async Task Watch(string request){
+        if(!Regex.IsMatch(request,"^[0-9a-f-]{36}$"))return;
+        try{
+            if(core==null||!observed||closing)throw new InvalidOperationException();
+            string raw=await core.ExecuteScriptAsync(@"(()=>{const v=document.querySelector('video');
+              if(!v||v.readyState<2||!v.videoWidth)return null;
+              const r=v.getBoundingClientRect();
+              const canvas=document.createElement('canvas');
+              const k=Math.min(1,1120/v.videoWidth,720/v.videoHeight);
+              canvas.width=Math.round(v.videoWidth*k);canvas.height=Math.round(v.videoHeight*k);
+              let data='';
+              try{canvas.getContext('2d').drawImage(v,0,0,canvas.width,canvas.height);
+                for(const q of [.88,.73,.55]){data=canvas.toDataURL('image/jpeg',q).split(',')[1];if(data.length<350000)break;}
+              }catch{data=''}
+              return {seconds:v.currentTime,x:r.x/innerWidth,y:r.y/innerHeight,w:r.width/innerWidth,h:r.height/innerHeight,
+                  jpeg:data.length<350000?data:''}})()");
+            var shot=json.Deserialize<Frame>(raw);
+            if(shot==null||closing)throw new InvalidOperationException();
+            string source="video";
+            if(String.IsNullOrEmpty(shot.jpeg)){
+                if(shot.w<=0||shot.h<=0||WindowState==FormWindowState.Minimized)throw new InvalidOperationException();
+                source="player";
+                using(var stream=new MemoryStream()){
+                    await core.CapturePreviewAsync(CoreWebView2CapturePreviewImageFormat.Png,stream);
+                    if(closing)return;
+                    stream.Position=0;
+                    using(var im=Image.FromStream(stream)){
+                        var rect=Rectangle.Intersect(new Rectangle(0,0,im.Width,im.Height),new Rectangle(
+                            (int)(shot.x*im.Width),(int)(shot.y*im.Height),(int)(shot.w*im.Width),(int)(shot.h*im.Height)));
+                        if(rect.Width<120||rect.Height<64)throw new InvalidOperationException();
+                        double k=Math.Min(1,Math.Min(1120.0/rect.Width,720.0/rect.Height));
+                        using(var bitmap=new Bitmap((int)(rect.Width*k),(int)(rect.Height*k)))
+                        using(var buffer=new MemoryStream()){
+                            using(var g=Graphics.FromImage(bitmap))g.DrawImage(im,new Rectangle(0,0,bitmap.Width,bitmap.Height),rect,GraphicsUnit.Pixel);
+                            bitmap.Save(buffer,ImageFormat.Jpeg);
+                            if(buffer.Length>262144)throw new InvalidOperationException();
+                            shot.jpeg=Convert.ToBase64String(buffer.GetBuffer(),0,(int)buffer.Length);
+                        }
+                    }
+                }
+            }
+            Report(new {request=request,seconds=shot.seconds,jpeg=shot.jpeg,source=source});
+        }catch{Report(new {request=request,error="unavailable"});}
+    }
+    public sealed class Frame {
+        public double seconds {get;set;} public string jpeg {get;set;}
+        public double x {get;set;} public double y {get;set;} public double w {get;set;} public double h {get;set;}
+    }
     public sealed class Media {
+        public double duration {get;set;} public string title {get;set;}
         public double seconds {get;set;} public double volume {get;set;}
         public int width {get;set;} public int height {get;set;} public int frames {get;set;}
         public bool paused {get;set;} public bool muted {get;set;} public bool ended {get;set;}
@@ -173,7 +245,7 @@ sealed class PocketPlayer : Form {
         busy=true;
         try{
             string raw=await core.ExecuteScriptAsync(@"(()=>{const v=document.querySelector('video');if(!v)return null;
-              return {seconds:v.currentTime,width:v.videoWidth,height:v.videoHeight,
+              return {seconds:v.currentTime,duration:Number.isFinite(v.duration)?v.duration:0,title:document.title.slice(0,120),width:v.videoWidth,height:v.videoHeight,
                 frames:v.getVideoPlaybackQuality().totalVideoFrames,paused:v.paused,muted:v.muted,volume:v.volume,ended:v.ended}})()");
             if(closing)return;
             var m=json.Deserialize<Media>(raw);
@@ -189,7 +261,7 @@ sealed class PocketPlayer : Form {
             bool audio=core.IsDocumentPlayingAudio&&!core.IsMuted&&!m.muted&&m.volume>0;
             play.Text=m.paused?"播放":"暂停";mute.Text=core.IsMuted||m.muted?"开声音":"静音";
             status.Text=m.ended?"已播完":m.paused?"已暂停":m.height+"p  ·  "+(audio?"有声":core.IsMuted||m.muted?"静音":"播放中");
-            Report(new {seconds=m.seconds,frames=m.frames,width=m.width,height=m.height,volume=m.volume,paused=m.paused,
+            Report(new {seconds=m.seconds,duration=m.duration,title=m.title,frames=m.frames,width=m.width,height=m.height,volume=m.volume,paused=m.paused,
                 muted=m.muted||core.IsMuted,audio=audio,compact=compact,ended=m.ended,browser=core.BrowserProcessId});
         }catch{if(!closing)status.Text="正在等待播放…";}
         finally{busy=false;}

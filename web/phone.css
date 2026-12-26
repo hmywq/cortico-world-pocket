@@ -1,0 +1,29 @@
+.native{padding:0;max-width:none;width:100%;height:100dvh}
+.native>.row,.native>.muted,.native>details,.native .gesture,.native .phone:before,.native .phone:after{display:none}
+.native .phone{border:none;padding:0;border-radius:0;box-shadow:none}
+.native .screen{height:100dvh;border-radius:0;background:linear-gradient(164deg,#f2efff,#fbfbff 42%,#f5f5fa)}
+.native .camera{width:60px;height:6px;background:#b8b4d3;top:16px}
+.native .camera:after{display:none}
+.native .status{padding:12px 19px 4px;color:#625b81}
+.native .appbar{padding:12px 18px 8px}
+.native .appbar h2{font-size:22px}
+.native nav{padding:7px 9px 9px}
+.native nav button{padding:7px 6px}
+.native #view{padding:0 16px 16px;overscroll-behavior:contain}
+.native #view .appgrid button{padding:13px}
+.native #view .appgrid button:hover{border-color:#cfc5f9}
+.native .phone{background:white}
+.native .screen{animation:arrive .2s cubic-bezier(.23,1,.32,1)}
+@keyframes arrive{from{opacity:.5;transform:translateY(8px)}}
+.activity{display:flex;align-items:center;font-size:12px;font-weight:600;color:#59469c;padding:9px 12px;border-radius:12px;background:#e9e5fc;margin:2px 16px 8px;overflow-wrap:anywhere;max-height:72px;overflow:auto}
+.activity:empty{display:none}
+.activity:before{content:"";flex:none;width:7px;height:7px;background:#8170da;border-radius:50%;margin-right:8px;box-shadow:0 0 0 3px #d6cffb}
+.syncCard{padding:16px 16px 14px;border:1px solid #ddd6fa;border-radius:18px;background:linear-gradient(120deg,#faf8ff,#eeeaff);margin:6px 0 12px}
+.syncCard strong{font-size:15px;color:#493786}
+.syncCard p{font-size:12px;line-height:1.8;color:#625b81;margin-top:5px}
+#memoryList [hidden]{display:none}
+#memoryText:not([hidden]),#seen:not(:empty){padding:12px;background:white;border-radius:14px;max-height:250px;overflow:auto;margin-top:10px;line-height:1.7}
+#view .playItem{margin:-5px 0 8px 6px}
+#playing small{font-size:11px;color:#625b81}
+#playing #seen{flex-basis:100%;overflow-wrap:anywhere}
+@media (prefers-reduced-motion:reduce){.native .screen{animation:none}}
