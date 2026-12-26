@@ -68,6 +68,11 @@ function highlight(label,selector){
  animate(el,[{transform:'scale(.94)'},{transform:'scale(1.04)'},{transform:'none'}],270)
 }
 function setDevice(name){
+ const input=$('#rename input')
+ if(input&&input.value===deviceName){
+   input.value=name
+   input.oninput?.()
+ }
  deviceName=name
  $('#device').textContent=name;$('#device').title=name
  for(const el of root.querySelectorAll('[data-name]')){
@@ -167,16 +172,26 @@ async function homePage(key){
  for(const id of ['#first','#jot'])bind(id,async()=>{await openTab('notes');await editor()})
 }
 async function aboutPage(){
- scene('关于本机','<div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 · M5</small></div><form id="rename"><label>名称或型号<input name="name" maxlength="32" required value="'+esc(deviceName)+'"></label><button class="primary">'+icon('check')+' 保存名称</button></form>')
+ const models=['iPhone 17 Pro','小米 15 Ultra','红米 K90','iQOO 15','星海 Pro']
+ scene('关于本机','<div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 · M5.1</small></div>'+
+  '<form id="rename"><label>名称或型号<input name="name" maxlength="32" required value="'+esc(deviceName)+'"></label>'+
+  '<div class="models" role="group" aria-label="快捷型号">'+models.map(name=>'<button type="button" data-model="'+name+'">'+name+'</button>').join('')+'</div>'+
+  '<button class="primary" type="submit">'+icon('check')+' 保存名称</button></form>')
  const form=$('#rename')
+ const input=form.elements.name,presets=form.querySelectorAll('[data-model]')
+ const mark=()=>{for(const b of presets)b.setAttribute('aria-pressed',String(input.value===b.dataset.model))}
+ for(const b of presets)b.onclick=()=>{input.value=b.dataset.model;mark()}
+ input.oninput=mark;mark()
  form.onsubmit=async e=>{
    e.preventDefault()
-   const button=form.querySelector('button')
+   const button=form.querySelector('[type="submit"]')
    if(button.disabled)return
    button.disabled=true
    try{
      const data=await tool('act',{op:'rename',name:form.elements.name.value})
-     setDevice(data.name);form.elements.name.value=data.name;toast('已更名')
+     setDevice(data.name);input.value=data.name;mark()
+     animate($('#device'),[{transform:'scale(.94)'},{transform:'scale(1.06)'},{transform:'none'}],260)
+     toast('已更名为 '+data.name,1400)
    }catch(e){toast(e.message)}finally{button.disabled=false}
  }
 }
@@ -275,18 +290,40 @@ async function editor(n){
 const memoryPage=memoryView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,current:key=>key===screenKey})
 const stickers=stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,highlight,current:key=>key===screenKey})
 const qq=qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate})
+async function go(url){
+ if(!url)throw Error('请先填写完整网址')
+ toast('正在打开手机网页')
+ const res=await tool('read',{kind:'go',url})
+ if(res.notice)toast(res.notice)
+}
+let bookRequest=0
+async function refreshBooks(){
+ const box=$('#books')
+ if(!box)return
+ const seq=++bookRequest
+ const {items,current,saved}=await api('bookmarks')
+ if(!box.isConnected||seq!==bookRequest)return
+ box.innerHTML='<div class="row"><strong>我的收藏</strong><button id="saveBook" '+(!current?'disabled':'')+' title="'+esc(current||'打开公开页面或视频后可收藏')+'">'+
+   (saved?'★ 取消收藏':watching?'☆ 收藏视频':'☆ 收藏此页')+'</button></div><div class="bookStrip">'+
+   items.map(b=>'<button data-book="'+b.id+'" '+(!b.id?'id="openBili"':'')+' title="'+esc(b.title)+'">'+esc(b.title)+'</button>').join('')+'</div>'
+ bind('#saveBook',async()=>{
+   await tool('read',saved?{kind:'bookmark',do:'remove',id:saved}:{kind:'bookmark',do:'save'})
+   await refreshBooks()
+   toast(saved?'已取消收藏':'已加入我的收藏',1200)
+ })
+ for(const b of items)bind('[data-book="'+b.id+'"]',()=>{
+   const video=parseVideo(b.url)
+   if(desktop)return tool('read',{kind:'bookmark',do:'open',id:b.id})
+   if(video&&video.page>1)return watch(video.bvid,video.page)
+   return browse(video?{kind:'info',bvid:video.bvid}:{kind:'page',url:b.url})
+ })
+}
 async function browserPage(){
- const mobile=desktop?'<div class="quick"><button id="openBili">刷 B 站</button><button id="openDouyin">看抖音</button><button id="openWeb">打开网址</button></div>':'<small class="muted">此处可查资料、看图和读 PDF，竖屏浏览请用 Windows 手机。</small>'
- scene('浏览器',mobile+'<form id="lookup"><div class="row"><select name="kind" aria-label="来源"><option value="bili">B 站视频</option><option value="search">五站查梗</option><option value="page">网页 / 图片 / PDF</option><option value="visual">网页画面</option><option value="info">BV 号</option></select><button class="primary" id="go">'+icon('search')+' 搜索</button></div><input name="value" placeholder="输入关键词、网址或 BV 号" aria-label="搜索或网址" required value="'+esc(lastParams?.q??lastParams?.url??lastParams?.bvid??'')+'"></form>'+
+ const mobile=desktop?'<div class="quick"><button id="openDouyin">看抖音</button><button id="openWeb">打开网址</button></div>':'<small class="muted">此处可查资料、看图和读 PDF，竖屏浏览请用 Windows 手机。</small>'
+ scene('浏览器','<section id="books" aria-label="我的收藏"></section>'+mobile+'<form id="lookup"><div class="row"><select name="kind" aria-label="来源"><option value="bili">B 站视频</option><option value="search">五站查梗</option><option value="page">网页 / 图片 / PDF</option><option value="visual">网页画面</option><option value="info">BV 号</option></select><button class="primary" id="go">'+icon('search')+' 搜索</button></div><input name="value" placeholder="输入关键词、网址或 BV 号" aria-label="搜索或网址" required value="'+esc(lastParams?.q??lastParams?.url??lastParams?.bvid??'')+'"></form>'+
  '<div class="tools"><button type="button" id="watch" class="primary">▶ 展开播放</button><small class="muted">粘贴 BV 号或视频链接</small></div><div id="playing" class="tools" hidden></div><div id="results"></div>')
  const form=$('#lookup')
- const go=async url=>{
-   if(!url)throw Error('请先填写完整网址')
-   toast('正在打开手机网页')
-   const res=await tool('read',{kind:'go',url})
-   if(res.notice)toast(res.notice)
- }
- bind('#openBili',()=>go('bili'))
+ void refreshBooks().catch(e=>toast(e.message))
  bind('#openDouyin',()=>go('douyin'))
  bind('#openWeb',()=>go(form.elements.value.value.trim()))
  bind('#watch',()=>{
@@ -347,11 +384,12 @@ async function browse(params){
  fields.value.value=params.q??params.url??params.bvid??''
  restoreSource($('#lookup'),params)
  $('#results').innerHTML='<div class="card">正在读取公开资料…</div>'
+ if($('#saveBook'))$('#saveBook').disabled=true
  $('#go').disabled=true
  try{
    const data=await tool('read',params)
    if(seq!==request||active!=='browser')return
-   lastRead=data;renderReading(data)
+   lastRead=data;renderReading(data);await refreshBooks()
  }catch(err){if($('#results')&&seq===request)$('#results').innerHTML='<div class="card">'+esc(err.message)+'</div>'}
  finally{if($('#go')&&seq===request)$('#go').disabled=false}
 }
@@ -415,7 +453,7 @@ if(desktop){
  animate(screen,[{transform:'translateY(24px) scale(.94)',opacity:.55},{transform:'none',opacity:1}],275,elastic)
  welcome()
 }
-const isEditing=()=>!!$('#edit, #memoryDetail, .curtain, .stickerHead.selecting')||!!$('#rename input:focus')
+const isEditing=()=>!!$('#edit, #memoryDetail, .curtain, .stickerHead.selecting, #rename input:focus')||!!$('#rename')&&$('#rename input').value!==deviceName
 async function follow(e){
  if(!e||e.sequence<=latest||isEditing()||detached||pinned&&active!==e.app&&latest>0)return
  latest=e.sequence
@@ -428,6 +466,7 @@ async function follow(e){
    if(action==='play'&&e.bvid){lastParams={kind:'info',bvid:e.bvid};lastRead=null}
    if(active!=='browser'||e.params||action==='play')await openTab('browser',false)
    if(active!=='browser'||e.sequence!==latest)return
+   if(action==='web'&&!lastRead)$('#results')?.replaceChildren()
    const q=String(e.params?.q??e.params?.bvid??e.params?.url??'').slice(0,100)
    if(action==='loading'){
      $('#results').innerHTML='<div class="card progress">正在读取…</div>'
@@ -453,6 +492,7 @@ listen(e=>{
   if(e.type==='qq'&&(!e.show||!isEditing()&&!pinned&&!detached))qq(e.show)
   if(e.type==='put')animate(screen,[{transform:'none'},{transform:'translateY(19px) scale(.95)',opacity:.55}],165)
   if(e.type==='name')setDevice(e.name)
+  if(e.type==='bookmarks'||e.type==='video')void refreshBooks().catch(e=>toast(e.message))
   if(e.type==='apps'){
     installed=e.apps
     if(active==='home'||!installed.some(a=>a.id===active))void openTab('home',false)

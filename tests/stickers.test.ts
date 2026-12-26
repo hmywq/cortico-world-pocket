@@ -59,6 +59,16 @@ it('按版本原子批改，兼容自定义目录和未知字段，旧插件回�
  writeFileSync(index,JSON.stringify(newer))
  expect((await list()).items[0].label).toBe('另一端新标注')
 })
+it('批量快标回传新版本，可继续单张快标，保留标签和别名',async()=>{
+ const {panel,list,disk}=await setup()
+ const edit=(rev:string,files:string[],emotion:string)=>panel('sticker-edit',{rev,files,patch:{emotion}})
+ const first=await edit((await list()).rev,files.slice(0,2),'未知')
+ expect(first.rev).toBe((await list()).rev)
+ const next=await edit(first.rev,files.slice(0,2),'得意')
+ await edit(next.rev,[files[5]],'吃瓜')
+ expect((await list()).items.some((r:any)=>r.emotion==='未知')).toBe(false)
+ expect(disk()[rows[5].hash]).toEqual({...rows[5],emotion:'吃瓜'})
+})
 it('关机等待已确认的修改完成后再释放数据库',async()=>{
  const {list,panel,disk}=await setup()
  const save=panel('sticker-edit',{rev:(await list()).rev,files,patch:{tag:'晚安'}})

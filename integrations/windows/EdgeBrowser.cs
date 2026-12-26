@@ -17,6 +17,7 @@ sealed class EdgeBrowser : Panel {
     }
     public sealed class Message {
         public string type {get;set;} public string ticket {get;set;}
+        public bool saved {get;set;} public bool error {get;set;}
         public bool enabled {get;set;} public string proxy {get;set;} public ActionData action {get;set;}
     }
     readonly JavaScriptSerializer json=new JavaScriptSerializer {MaxJsonLength=7000000};
@@ -24,6 +25,9 @@ sealed class EdgeBrowser : Panel {
     readonly FlowLayoutPanel strip=new FlowLayoutPanel();
     readonly System.Windows.Forms.Timer clock=new System.Windows.Forms.Timer {Interval=650};
     readonly Label site=new Label();
+    readonly Button star=new Button();
+    bool saved;
+    int pageVersion;
     readonly Panel parent;
     readonly Action<object> send;
     readonly Action leave;
@@ -61,12 +65,18 @@ sealed class EdgeBrowser : Panel {
         play=Add("播放",48,()=>Toggle());
         sound=Add("开声",48,()=>Sound());
         Add("退出",47,leave);
-        site.Dock=DockStyle.Top;site.Height=24;site.Padding=new Padding(9,0,5,0);
+        var address=new Panel {Dock=DockStyle.Top,Height=visual?24:34};
+        site.Dock=DockStyle.Fill;site.Padding=new Padding(9,0,5,0);
         site.ForeColor=Color.FromArgb(85,73,125);site.AutoEllipsis=true;site.TextAlign=ContentAlignment.MiddleLeft;
         site.Text="正在打开网页…";site.UseMnemonic=false;
         view.Dock=DockStyle.Fill;view.DefaultBackgroundColor=Color.White;
         view.AllowExternalDrop=false;
-        Controls.Add(view);Controls.Add(site);Controls.Add(strip);
+        star.Dock=DockStyle.Right;star.Width=88;star.Text="☆ 收藏";star.FlatStyle=FlatStyle.Flat;
+        star.FlatAppearance.BorderSize=0;star.Cursor=Cursors.Hand;star.ForeColor=site.ForeColor;
+        star.Visible=!visual;star.Enabled=false;star.TabStop=false;
+        star.Click+=delegate{star.Enabled=false;send(new {type="edge-bookmark",saved=saved});};
+        address.Controls.Add(site);address.Controls.Add(star);
+        Controls.Add(view);Controls.Add(address);Controls.Add(strip);
         parent.Controls.Add(this);parent.Visible=true;parent.BringToFront();
         clock.Tick+=delegate{Sample();};
         SetMode(false);NoVideo();
@@ -83,6 +93,22 @@ sealed class EdgeBrowser : Panel {
         mode.ForeColor=on?Color.White:Color.FromArgb(92,60,164);
         mode.Enabled=hasMedia||on;
     }
+    public void SetStar(bool on,bool error){
+        if(disposed||Visual)return;
+        if(!error)saved=on;
+        star.Text=error?"重试收藏":saved?"★ 已收藏":"☆ 收藏";
+        star.BackColor=saved?Color.FromArgb(255,237,205):Color.White;
+        star.Enabled=true;
+    }
+    async void PageChanged(bool loaded){
+        if(disposed||Visual)return;
+        int version=++pageVersion;
+        star.Enabled=false;star.Text="☆ 收藏";star.BackColor=Color.White;
+        if(!loaded){send(new {type="edge-page"});return;}
+        Dictionary<string,object> data=null;
+        try{data=await Evaluate(new ActionData {kind="bookmark"});}catch{}
+        if(version==pageVersion&&!disposed)send(new {type="edge-page",data=data});
+    }
     async Task Start(string proxy){
         env=await CoreWebView2Environment.CreateAsync(null,Path.Combine(storage,Visual?"public-preview":"mobile"),WebSurface.Options(proxy));
         if(disposed)return;
@@ -98,11 +124,13 @@ sealed class EdgeBrowser : Panel {
         core.Settings.IsZoomControlEnabled=false;core.IsMuted=true;
         core.NavigationStarting+=(s,e)=>{
             if(!e.Cancel)UserAgent(e.Uri);
-            generation++;context=0;NoVideo();
+            generation++;context=0;NoVideo();PageChanged(false);
             if(!e.Cancel)site.Text="  "+new Uri(e.Uri).Host+"  ·  加载中";
         };
+        core.SourceChanged+=(s,e)=>{if(!e.IsNewDocument)PageChanged(true);};
         core.NavigationCompleted+=(s,e)=>{
             if(disposed)return;
+            PageChanged(e.IsSuccess);
             if(e.IsSuccess)site.Text="  "+new Uri(core.Source).Host+(Visual?"  ·  公开预览":"  ·  手机浏览");
             else site.Text="  未打开网页，请检查连接或访问权限";
         };
@@ -192,7 +220,7 @@ sealed class EdgeBrowser : Panel {
             var area=Screen.FromControl(phone).WorkingArea;
             int w=Math.Min(970,Math.Min(area.Width-44,(area.Height-160)*16/9));
             landscape=new Cinema {Text="一起看 · 横屏",StartPosition=FormStartPosition.Manual,
-                ClientSize=new Size(w,w*9/16+strip.Height+site.Height),MinimumSize=new Size(370,270),
+                ClientSize=new Size(w,w*9/16+strip.Height+site.Parent.Height),MinimumSize=new Size(370,270),
                 BackColor=BackColor,Font=Font};
             landscape.Left=Math.Max(area.Left,phone.Left-landscape.Width-12);
             if(landscape.Right>phone.Left&&phone.Right+landscape.Width<area.Right)landscape.Left=phone.Right+10;

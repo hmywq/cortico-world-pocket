@@ -19,7 +19,7 @@ export function stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toa
    for(const img of base.querySelectorAll('img'))observer?observer.observe(img):load(img)
  }
  async function open(key,picks){
-   const {rev,items}=await api('stickers')
+   let {rev,items}=await api('stickers')
    if(!current(key))return
    if(!items.length){
      scene('表情包库','<div class="emptyStickers">'+icon('smile')+'<h3>还没有表情</h3><p>有本地图库就能独立整理。请在数据目录放好 sticker-index.json 和对应的 emoji 图片，或使用 QQ 插件收藏第一张。</p></div>')
@@ -28,13 +28,34 @@ export function stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toa
    const selected=new Set()
    const groups=[...new Set([...moods,...items.map(i=>i.emotion)])]
    if(picks){mood='全部';q=''}
-   let multi=false,rows=[]
+   let multi=false,rows=[],saving=false
    scene('表情包库','<div class="stickerHead"><div class="row"><div class="searchBar">'+icon('search')+
     '<input id="stickerQ" type="search" maxlength="40" autocomplete="off" placeholder="搜别名、标签或用途" aria-label="搜索表情" value="'+esc(q)+'"></div>'+
-    '<button id="multi">多选</button></div><div class="moodStrip"></div><div class="stickerCount"></div></div><div class="stickerGrid"></div>')
+    '<button id="multi">多选</button></div><div class="moodStrip"></div><div class="stickerCount" aria-live="polite"></div></div><div class="stickerGrid"></div>'+
+    '<div class="fastMoods" hidden role="group" aria-label="点击情绪立即保存">'+moods.slice(1).map(m=>'<button data-fast="'+m+'">'+m+'</button>').join('')+'</div>')
    const grid=$('.stickerGrid'),bar=$('.stickerCount'),strip=$('.moodStrip'),query=$('#stickerQ')
    const files=()=>[...selected]
    const selection=()=>files().map(f=>items.find(i=>i.file===f))
+   const fast=$('.fastMoods'),head=$('.stickerHead')
+   for(const b of fast.children)bind('[data-fast="'+b.dataset.fast+'"]',async()=>{
+     if(saving||!selected.size||mood!=='未知'||!multi)return
+     saving=head.inert=grid.inert=fast.inert=true
+     const emotion=b.dataset.fast
+     try{
+       const saved=await api('sticker-edit',{rev,files:files(),patch:{emotion}})
+       if(!current(key))return
+       rev=saved.rev
+       for(const item of selection())item.emotion=emotion
+       for(const tile of Array.from(grid.children))if(selected.has(tile.dataset.file))tile.remove()
+       rows=rows.filter(i=>!selected.has(i.file))
+       selected.clear()
+       if(!rows.length){
+         grid.innerHTML='<p class="muted">'+(q?'本次筛选已标完':'全部标好啦')+'</p>'
+         multi=false
+       }
+       update()
+     }finally{saving=head.inert=grid.inert=fast.inert=false}
+   })
    const reload=async msg=>{
      if(!current(key))return
      await open(key)
@@ -118,15 +139,21 @@ export function stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toa
    function update(){
      const count=selected.size
      $('#multi').textContent=multi?'完成':'多选'
-     $('.stickerHead').classList.toggle('selecting',multi)
+     head.classList.toggle('selecting',multi)
+     const remaining=items.filter(i=>i.emotion==='未知').length
+     const quick=multi&&mood==='未知'&&!picks
+     fast.hidden=!quick||!count
      for(const el of grid.children)if(el.dataset.file)el.setAttribute('aria-pressed',String(selected.has(el.dataset.file)))
      if(!multi){
        bar.innerHTML='<strong>'+(picks?'正在挑表情包':esc(mood))+' · '+rows.length+' 张</strong>'+
-         (picks?'<button class="bare" id="allStickers">查看全部</button>':'<span>待分类 '+items.filter(i=>i.emotion==='未知').length+'</span>')
+         (picks?'<button class="bare" id="allStickers">查看全部</button>':'<button id="unsorted" '+(!remaining?'disabled':'')+'>待分类 '+remaining+'</button>')
+       bind('#unsorted',()=>{
+         q=query.value='';mood='未知';multi=true;strip.scrollLeft=0;render()
+       })
        bind('#allStickers',()=>{picks=undefined;render()})
        return
      }
-     bar.innerHTML='<strong>已选 '+count+'</strong><button id="selectAll">'+(rows.length&&count===rows.length?'清空':'全选')+'</button>'+
+     bar.innerHTML='<strong>'+(quick?'待分类 '+remaining+' · ':'')+'已选 '+count+'</strong><button id="selectAll">'+(rows.length&&count===rows.length?'清空':'全选')+'</button>'+
        '<button id="editStickers" class="primary" '+(!count?'disabled':'')+'>整理</button><button id="removeStickers" '+(!count?'disabled':'')+'>删除</button>'
      bind('#selectAll',()=>{
        if(count===rows.length)selected.clear()
@@ -147,8 +174,8 @@ export function stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toa
        '<span><img loading="lazy" decoding="async" alt="" data-file="'+esc(i.file)+'"></span><strong>'+esc(title(i))+'</strong>'+
        '<small class="'+(i.emotion==='未知'?'unsorted':'')+'">'+esc(i.emotion==='未知'?'待分类':i.emotion)+'</small></button>').join('')||
        '<p class="muted">没找到，换个词或情绪试试。</p>'
-     for(const [i,b] of Array.from(grid.querySelectorAll('button')).entries())b.onclick=()=>{
-       if(!multi)return editor([rows[i]])
+     for(const b of grid.querySelectorAll('button'))b.onclick=()=>{
+       if(!multi)return editor([rows.find(i=>i.file===b.dataset.file)])
        if(selected.has(b.dataset.file))selected.delete(b.dataset.file)
        else if(selected.size<100)selected.add(b.dataset.file)
        else toast('一次最多选择 100 张')
@@ -175,7 +202,9 @@ export function qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate}){
  return show=>{
    const stage=$('#qqStage')
    if(!show||show.until<=Date.now())return hide()
+   const heading=show.label||(show.target&&show.target!=='QQ'?'QQ '+show.target:'QQ 消息')
    if(stage?.dataset.at===String(show.at)&&stage.dataset.text===(show.text??'')&&stage.dataset.sticker===(show.sticker??'')){
+     stage.querySelector('.conversation strong').textContent=heading
      stage.querySelector('.qqPhase').textContent=show.done?'动作结束':show.kind
      return
    }
@@ -188,7 +217,7 @@ export function qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate}){
     '<div class="composer">'+icon('smile')+'<span></span><b>'+icon('sparkles')+'</b></div>'
    screen.append(el);drawIcons()
    el.querySelector('button').onclick=()=>{hide();void api('qq-dismiss').catch(()=>{})}
-   el.querySelector('.conversation strong').textContent=show.target&&show.target!=='QQ'?'QQ '+show.target:'QQ 消息'
+   el.querySelector('.conversation strong').textContent=heading
    el.querySelector('.qqPhase').textContent=show.done?'动作结束':show.kind
    el.querySelector('time').textContent=new Date(show.at).toTimeString().slice(0,5)
    el.querySelector('.composer span').textContent=show.sticker?'选中一张表情':show.kind

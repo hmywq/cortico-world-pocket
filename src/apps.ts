@@ -7,7 +7,8 @@ const installed=[
   {id:'browser',name:'浏览器',icon:'globe-2',actions:{
     go:'url=bili/douyin/网址',snapshot:'可见编号',type:'id q submit?',tap:'id',swipe:'direction? up/down',wide:'on',back:'',leave:'',
     bili:'q page?',search:'q sources?',page:'url 或 pageRef + linkId/cursor/page，mode? auto/text/visual',
-    info:'bvid',comments:'bvid rpid? sort?',subtitles:'bvid cid?/p?',play:'bvid page?',watch:'看当前帧',cowatch:'on'
+    info:'bvid',comments:'bvid rpid? sort?',subtitles:'bvid cid?/p?',play:'bvid page?',watch:'看当前帧',cowatch:'on',
+    bookmark:'do:save 当前页 title? / remove id? / list offset? / open id'
   }},
   {id:'memory',name:'记忆',icon:'library',actions:{}},
   {id:'stickers',name:'表情',icon:'smile',actions:{pick:'emotion? q? 按情绪或短别名挑图，复制标记给 QQ'}},

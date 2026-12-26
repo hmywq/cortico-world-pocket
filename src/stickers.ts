@@ -59,7 +59,7 @@ export class Stickers {
   private readonly data:string
   private readonly path:string
   private pending?:{token:string,until:number,rev:string,files:string[],stamps:string[]}
-  private writing?:Promise<{changed:number}>
+  private writing?:Promise<{changed:number,rev:string}>
   constructor(data:string,private bot:string,private db:Notes){
     this.data=resolve(data);this.path=join(this.data,'sticker-index.json')
   }
@@ -193,7 +193,8 @@ export class Stickers {
         }
         edits.set(item.hash,fields)
       }
-      await writeFile(tmp,JSON.stringify(src.index),{flag:'wx',mode:0o600,flush:true})
+      const raw=JSON.stringify(src.index)
+      await writeFile(tmp,raw,{flag:'wx',mode:0o600,flush:true})
       for(const item of records){
         const path=join(src.dir,item.file)
         if((await image(path,false)).stamp!==item.stamp)throw changed()
@@ -207,7 +208,7 @@ export class Stickers {
       committed=true
       this.db.saveStickerEdits(records.map(item=>item.hash),edits)
       for(const moved of staged.keys())await unlink(moved)
-      return {changed:records.length}
+      return {changed:records.length,rev:hash(src.dir+'\0'+raw)}
     }catch(e){
       if(committed)throw Error('索引已保存，请核对本机标注与临时图片')
       for(const [moved,path] of staged)await rename(moved,path)
