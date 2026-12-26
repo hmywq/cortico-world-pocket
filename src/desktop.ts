@@ -26,7 +26,8 @@ const bounds=z.object({x:z.number().int(),y:z.number().int(),w:z.number().int(),
   folded:z.boolean(),scale:z.number().int(),browser:z.number().int()})
 export type Bounds=z.infer<typeof bounds>
 type Args=Record<string,unknown>
-const rpc=z.object({id:z.number().int(),method:z.enum(['state','notes','history','preview','organize','export','memory','memory-excerpts','memory-prepare','memory-cancel','memory-confirm','app-page','app-action','read','act','pin','preview-app','alarms','video','touch','picture']),arg:z.record(z.string(),z.unknown())})
+const rpc=z.object({id:z.number().int(),method:z.enum(['state','notes','history','preview','organize','export','memory','memory-excerpts','memory-prepare','memory-cancel','memory-confirm','app-page','app-action','read','act','pin','preview-app','alarms','video','touch','picture',
+  'qq-dismiss','stickers','sticker-picture','sticker-edit','sticker-prepare','sticker-cancel','sticker-delete']),arg:z.record(z.string(),z.unknown())})
 
 export class Desktop {
   private child?:ChildProcessWithoutNullStreams
@@ -128,7 +129,7 @@ export class Desktop {
         if(!request.success)return
         const {id,method,arg}=request.data
         this.markReady()
-        if(method!=='state')this.activity()
+        if(method!=='state'&&method!=='sticker-picture')this.activity()
         this.invoke(method,arg).then(value=>{
           if(child===this.child)this.send({id,value})
         },()=>{if(child===this.child)this.send({id,error:method==='memory-confirm'?'未核实写入结果，请重读文件后核对':'操作未完成，请检查内容与状态'})})

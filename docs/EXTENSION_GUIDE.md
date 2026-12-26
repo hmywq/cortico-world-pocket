@@ -1,0 +1,84 @@
+# 口袋手机应用接入指南
+
+已有工具只需演出，选第一档。需要独立桌面图标、详情和按钮，选第二档。两档都复用静态 `pocket_use`，无需修改 `ENV_PROMPT.md`、工具声明或手机前端。
+
+在可信的同进程适配器里取得**已启动**的 `PocketWorld` 实例 `world`。以下代码以仓库根目录为例。独立插件进程无法直接传入回调，需要由持有该实例的宿主适配器完成注册。手机停用会清理注册，重新启用后再挂载。
+
+## 第一档 · 让现有动作在手机上演出
+
+```ts
+const unlink = world.apps.link('my_collect', 'stickers')
+const present = () => world.apps.present('stickers', 'collect')
+// 已有工具走 link，本地事件可直接调用 present()。同一动作选一种。
+// 插件停用时调用 unlink()
+```
+
+- `link(tool, id)` 监听工具开始。目标须已安装，工具名不能重复，不能绑定 `pocket_use`。它只安排页面展示，不调用工具处理器。
+- `present(id, action)` 用微任务通知界面。返回值只说明目标是否存在。动作名使用固定短词，不传消息、账号、文件路径或密钥。
+- QQ 有专用临时演出，会让位给显式的同名映射。请避免重复绑定内置动作。
+
+## 第二档 · 注册一个标准应用
+
+```ts
+import {slots, type PhoneApp, type PocketWorld} from './src/index.ts'
+
+export function mountGallery(world: PocketWorld) {
+  let caption = '暂无作品'
+  const app: PhoneApp = {
+    id: slots.gallery, name: '相册', icon: 'image',
+    actions: [{op: 'find', label: '查找作品', input: '关键词'}],
+    render(signal) {
+      signal.throwIfAborted()
+      return {title: '最近作品', text: caption}
+    },
+    run(op, {q}, signal) {
+      signal.throwIfAborted()
+      if (op === 'find') caption = '正在查找「' + q + '」'
+    }
+  }
+  const remove = world.apps.register(app)
+  return {
+    created(title: string) {
+      caption = title.slice(0, 80)
+      world.apps.present(slots.gallery, 'created')
+    },
+    dispose: remove
+  }
+}
+```
+
+接入时运行 `const gallery = mountGallery(world)`。生图插件完成后调 `gallery.created('月下小屋')`，停用时调 `gallery.dispose()`。这是 M6 相册的文字预览示例，实际图片读取、鉴权与搜索由生图插件提供。可在同一手机上依次试以下两个请求。
+
+```json
+{"op":"open","app":"gallery"}
+```
+
+```json
+{"op":"find","app":"gallery","args":{"q":"月光"}}
+```
+
+### M6 双宠小游戏预留
+
+以下示例用于展示回合。联机、配对和回合校验留给游戏插件。
+
+```ts
+let turn = '等待另一只桌宠'
+const uninstall = world.apps.register({
+  id: 'duo-game', name: '双宠游戏', icon: 'gamepad-2',
+  actions: [{op: 'ready', label: '准备'}],
+  render: () => ({title: '双宠游戏', text: turn}),
+  run(_op, _args, signal) {
+    signal.throwIfAborted()
+    turn = '本机已准备'
+  }
+})
+// 联机插件收到合法回合后更新 turn 并调用 world.apps.present('duo-game', 'turn')
+// 停用时调用 uninstall()
+```
+
+## 发布前自查
+
+1. id 和 op 用小写字母开头，可带数字、下划线、连字符，最多 24 位。避开内置 id、home、video、open、close、state 和对象原型名。图标可选 `image`、`gamepad-2`、`message-circle`、`compass`、`smile`、`sparkles`、`smartphone`。
+2. 应用名、标题、按钮和输入提示均为 1～16 字符。最多六个动作。声明 input 时只接受 1～180 字符的 q，否则只接受空参数。显式传 app，避免动作重名。
+3. render 只读，返回最多 500 字符的纯文本。模型也能读到，勿放私人数据。短回执按估算 200 Token 限制，重要信息放在最前。run 自行鉴权，处理取消。两者都可异步。
+4. 测试安装、调用、取消、卸载和再次启动。禁止向宿主添加额外模型工具。执行 `pnpm check:all`，再执行 `pnpm build:player`。

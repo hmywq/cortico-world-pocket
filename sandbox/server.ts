@@ -83,6 +83,7 @@ async function demoAlarm(a:Record<string,unknown>){
   return world.panel('read',{kind:'alarms'})
 }
 const fixed:Record<string,string>={
+  '/stickers.js':'web/stickers.js',
   '/':'sandbox/index.html','/app.js':'sandbox/app.js','/lab.css':'sandbox/lab.css','/stage.js':'sandbox/stage.js',
   '/shape.js':'sandbox/shape.js','/pocket-prop.js':'integrations/figure-shared/pocket-prop.js',
   '/companion.js':'integrations/figure-shared/companion.js','/gemini.js':'integrations/figure-shared/gemini.js','/icons.js':'node_modules/lucide/dist/umd/lucide.min.js',
@@ -187,6 +188,8 @@ if(smoke){
       return await r.json()
     }
     assert.equal((await call('state')).rev,0)
+    assert.equal((await call('stickers')).items.length,0)
+    assert.equal((await fetch(origin+'/api/sticker-picture',{method:'POST'})).status,403)
     assert.equal((await call('demo-alarm')).data.items[0].verified,true)
     const rows=(await call('memory')).rows
     assert.equal(rows.length,6)

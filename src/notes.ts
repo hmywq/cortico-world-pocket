@@ -22,6 +22,7 @@ export class Notes {
     this.db=new DatabaseSync(file)
     this.db.exec(`PRAGMA busy_timeout=2000;
       CREATE TABLE IF NOT EXISTS handset(singleton INTEGER PRIMARY KEY CHECK(singleton=1), name TEXT NOT NULL);
+      CREATE TABLE IF NOT EXISTS sticker_edits(hash TEXT PRIMARY KEY, fields TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT,text TEXT NOT NULL,category TEXT NOT NULL,
         tags TEXT NOT NULL,pinned INTEGER NOT NULL,archived INTEGER NOT NULL DEFAULT 0,updated INTEGER NOT NULL);
       CREATE TABLE IF NOT EXISTS history(id INTEGER,rev INTEGER,previous TEXT, PRIMARY KEY(id,rev));
@@ -36,6 +37,25 @@ export class Notes {
         DELETE FROM search WHERE rowid=old.id; END;`)
   }
   get name(){return String(this.db.prepare('SELECT name FROM handset WHERE singleton=1').get()?.name??'口袋手机')}
+  // Save only fields explicitly edited on the handset. qq-final can flush a
+  // stale in-memory index later, including on shutdown.
+  stickerEdits(){
+    const rows=this.db.prepare('SELECT hash,fields FROM sticker_edits').all() as {hash:string,fields:string}[]
+    return new Map(rows.map(r=>[r.hash,JSON.parse(r.fields) as Record<string,{was:string,now:string}>]))
+  }
+  saveStickerEdits(hashes:string[],edits:ReadonlyMap<string,object>){
+    const save=this.db.prepare('INSERT OR REPLACE INTO sticker_edits VALUES(?,?)')
+    const drop=this.db.prepare('DELETE FROM sticker_edits WHERE hash=?')
+    this.db.exec('BEGIN IMMEDIATE')
+    try{
+      for(const id of hashes){
+        const fields=edits.get(id)
+        if(fields)save.run(id,JSON.stringify(fields))
+        else drop.run(id)
+      }
+      this.db.exec('COMMIT')
+    }catch(e){this.db.exec('ROLLBACK');throw e}
+  }
   rename(name:unknown){
     const value=z.string().trim().min(1).max(32).regex(/^[^\p{Cc}\u202a-\u202e\u2066-\u2069]+$/u).safeParse(name)
     if(!value.success)throw Error('名称需 1～32 个字符，请去掉控制符')
