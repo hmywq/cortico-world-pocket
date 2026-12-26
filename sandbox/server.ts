@@ -145,7 +145,11 @@ const lab=createServer(async(req,res)=>{
     json(res,{error:/ENOENT|[A-Z]:\\|SQLITE/.test(msg)?'资源不可用':msg.slice(0,160)},400)
   }
 })
+let closing=false
 async function stop(){
+  if(closing)return
+  closing=true
+  process.stdin.pause()
   unsubscribe()
   for(const client of clients)client.end()
   clients.clear()
@@ -161,7 +165,11 @@ lab.listen(port,'127.0.0.1')
 await once(lab,'listening')
 port=(lab.address() as {port:number}).port
 origin='http://127.0.0.1:'+port
-console.log('星璃的口袋手机 · '+origin+' · Ctrl+C 退出')
+console.log('星璃的口袋手机 · '+origin+' · 输入 q 回车退出')
+if(!smoke&&process.stdin.isTTY){
+  process.stdin.setEncoding('utf8')
+  process.stdin.on('data',s=>{if(String(s).trim().toLowerCase()==='q')void stop()})
+}
 if(smoke){
   try{
     const home=await fetch(origin)
