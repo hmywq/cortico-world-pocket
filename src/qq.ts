@@ -10,7 +10,7 @@ const actions=new Map([
   ['qq_reminder',new Map([['add','设置提醒'],['cancel','取消提醒']])]
 ])
 export const qqTool=(name:string)=>kinds.has(name)||actions.has(name)
-const marker=/\[(?:表情包|图片):((?:sticker|image)-[a-f0-9]{16}\.(?:webp|png|jpe?g|gif))\]/i
+const marker=/\[(?:表情包|图片)[:：]((?:sticker|image)-[a-f0-9]{16}\.(?:webp|png|jpe?g|gif))\]/i
 const sensitive=/验证码|校验码|动态码|口令|密码|密钥|私钥|住址|地址|住在|电话|手机号|账号|身份[证證]|私密|群号|扣扣号|token|secret|password|cookie|api.?key|authorization|otp|qq\s*(?:号|[:：]|\d)/i
 function labels(data:unknown){
   const rows=(data as {convs?:unknown})?.convs
@@ -60,16 +60,23 @@ function preview(name:string,args:string,hidePrivate:boolean,partial=false):Deta
   }catch{return {}}
 }
 function sanitize(raw:string,partial=false){
-  let normalized=raw.normalize('NFKC').replace(/\p{Cf}/gu,'')
-  if(partial)normalized=normalized.replace(/\[[^\]]*$/u,'').replace(/[a-zA-Z0-9_./:@%+-]+$/u,'')
-  const sticker=normalized.match(marker)?.[1]
-  const body=normalized.replace(/\[(?:图片|表情包):[^\]\n]*\]/g,'')
-  if(sensitive.test(body.replace(/\s/g,''))||/[\d零〇一二三四五六七八九幺]{7,}/.test(body.replace(/[\s.()+-]/g,'')))
-    return {text:'内容已隐藏'}
-  const clean=body.replace(/\[[^\]\n]{0,200}\]/g,'').replace(/(?:[a-z]{2,12}:\/\/|www\.|[\w.-]{1,128}\.[a-z]{2,}\b|[\w.+-]{0,64}@|#)\S*/gi,'…')
-    .replace(/[\p{N}零〇一二三四五六七八九]{2,}|[a-zA-Z0-9_./:@%+-]{16,}/gu,'…')
-    .replace(/[^\p{Script=Han}\p{Extended_Pictographic}a-zA-Z ,，。？！、～…!?]/gu,'').trim()
-  return {sticker,text:Array.from(clean).slice(0,30).join('')}
+  // Preserve punctuation on screen. Inspect the full normalized message before clipping.
+  let body=raw.replace(/\p{Cf}/gu,'').replace(/[^，？！：；（）～…]+/gu,s=>s.normalize('NFKC'))
+  if(partial)body=body.replace(/\[[^\]]*$/u,'')
+  const sticker=body.match(marker)?.[1]
+  body=body.replace(/\[(?:图片|表情包)[:：][^\]\n]*\]/g,'')
+  const check=body.normalize('NFKC').replace(/\s/g,'')
+  const number=/[\p{Nd}零〇一二三四五六七八九幺]{7,}/u
+  if(sensitive.test(check)||/[a-z]{2,12}:\/\/|www\.|[\w.-]{1,128}\.[a-z]{2,}\b|[\w.+-]@/i.test(check)||
+    number.test(check.replace(/[.()+\p{Pd}]/gu,'')))return {text:'内容已隐藏'}
+  if(partial)body=body.replace(/[a-zA-Z0-9_./:@%+-]+$/u,'')
+  const clean=body.replace(/\[[^\]\n]{0,200}\]/g,'').replace(/[@#]\S*/g,'…')
+    .replace(/[a-zA-Z0-9_./:@%+-]{16,}/g,'…')
+    .replace(/[^\p{Script=Han}\p{Extended_Pictographic}a-zA-Z0-9 ,.:;()，。？！、：；「」『』（）“”‘’《》—～…!?-]/gu,'').trim()
+  // Stripped tags or symbols may have joined two fragments of a number.
+  if(number.test(clean.replace(/[\s.()+（）\p{Pd}]/gu,'')))return {text:'内容已隐藏'}
+  const chars=Array.from(clean)
+  return {sticker,text:chars.length>240?chars.slice(0,240).join('')+'…':clean}
 }
 type Bubble={side:'left'|'right',text:string,sticker?:string}
 type Timed={at:number,bubble:Bubble}

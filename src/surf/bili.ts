@@ -2,11 +2,12 @@ import { createHash } from 'node:crypto';
 import { setTimeout as delay } from 'node:timers/promises';
 import { JSDOM } from 'jsdom';
 import { SURFING_DEFAULTS, type SurfingConfigSection } from './config.ts';
-import { ReadError, validatePublicUrl, type ReadOperation } from './network.ts';
+import { biliVisitorCookie, ReadError, validatePublicUrl, type ReadOperation } from './network.ts';
 import type { Material, Unit } from './snapshots.ts';
 
 const MIXIN_ORDER = [46,47,18,2,53,8,23,32,15,50,10,31,58,3,45,35,27,43,5,49,33,9,42,19,29,28,14,39,12,38,41,13,37,48,7,16,24,55,40,61,26,17,0,1,60,51,30,4,22,25,54,21,56,59,6,63,57,62,11,36,20,34,44,52];
 const API = 'https://api.bilibili.com';
+const searchFallback = '请改用手机内置网页 go(url="bili") 搜索和播放。';
 const videoHosts = new Set(['bilibili.com', 'www.bilibili.com', 'm.bilibili.com']);
 export interface BiliInput { p?: number; bvid?: string; aid?: number; cid?: number; url?: string }
 export interface BiliCommentsInput extends BiliInput { sort?: 'hot' | 'time'; root?: string }
@@ -92,14 +93,21 @@ export function signWbi(params: Record<string, string | number>, images: WbiImag
 
 export class BiliClient {
   private wbi?: { images: WbiImages; expiresAtMs: number };
+  private visitor?: { cookie: string; expiresAtMs: number };
 
-  private async json(operation: ReadOperation, url: string, allowHost: (host: string) => boolean, checkCode = true): Promise<Record<string, unknown>> {
-    const response = await operation.get(url, { allowHost, headers: { referer: 'https://www.bilibili.com/' } });
+  private async json(operation: ReadOperation, url: string, allowHost: (host: string) => boolean, checkCode = true, cookie?: string): Promise<Record<string, unknown>> {
+    const headers = { referer: 'https://www.bilibili.com/', ...(cookie ? { cookie } : {}) };
+    const response = await operation.get(url, { allowHost, headers });
+    const search = !!cookie || url === API + '/x/frontend/finger/spi';
+    if (search && [403, 412, 429].includes(response.status))
+      throw new ReadError('access_denied', 'B站暂时限制了访客搜索。' + searchFallback);
     if (response.status === 404) throw new ReadError('not_found', '视频或字幕不存在。');
     if (response.status !== 200) throw new ReadError('access_denied', `B站读取请求失败（HTTP ${response.status}）。`);
     let result: Record<string, unknown>;
     try { result = object(JSON.parse(response.body.toString('utf8'))); }
     catch { throw new ReadError('protocol_error', '平台返回了无法解析的响应。'); }
+    if (search && (result.v_voucher || (result.data as { v_voucher?: unknown } | null)?.v_voucher || result.code === -352 || result.code === -412))
+      throw new ReadError('access_denied', 'B站搜索需要验证。' + searchFallback);
     if (result.code !== undefined && !Number.isInteger(result.code)) throw new ReadError('protocol_error', '平台响应代码格式发生变化。');
     if (checkCode && result.code !== undefined && result.code !== 0) {
       if (result.code === -404 || result.code === 62002) throw new ReadError('not_found', '视频不存在或不可公开访问。');
@@ -292,15 +300,23 @@ export class BiliClient {
 
   async search(query: string, page: number, operation: ReadOperation): Promise<Material> {
     if (typeof query !== 'string' || !query.trim() || [...query].length > 240) throw new ReadError('invalid_input', '搜索词需为1–240字符。');
+    if (!this.visitor || this.visitor.expiresAtMs <= Date.now()) {
+      const spi = await this.json(operation, API + '/x/frontend/finger/spi', host => host === 'api.bilibili.com');
+      const { b_3, b_4 } = object(spi.data);
+      const cookie = typeof b_3 === 'string' ? 'buvid3=' + b_3 + (typeof b_4 === 'string' && b_4 ? '; buvid4=' + b_4 : '') : '';
+      if (!biliVisitorCookie.test(cookie)) throw new ReadError('protocol_error', '未取得B站公开访客标识。' + searchFallback);
+      this.visitor = { cookie, expiresAtMs: Date.now() + 3600000 };
+    }
     const url = await this.signed(operation, '/x/web-interface/wbi/search/type', { keyword: query, search_type: 'video', page, page_size: 20 });
-    const result = await this.json(operation, url, host => host === 'api.bilibili.com');
+    const result = await this.json(operation, url, host => host === 'api.bilibili.com', true, this.visitor.cookie);
     const data = object(result.data);
-    if (!Array.isArray(data.result)) throw new ReadError('protocol_error', '视频搜索响应格式发生变化。');
+    const entries = data.numResults === 0 ? [] : data.result;
+    if (!Array.isArray(entries)) throw new ReadError('protocol_error', 'B站未返回可用的视频列表。' + searchFallback);
     const dom = new JSDOM('<!doctype html><body></body>');
     const decodeTitle = (title: string) => { dom.window.document.body.innerHTML = title; return dom.window.document.body.textContent ?? ''; };
     try {
       // Some search pages include non-playable cards. Do not discard the valid videos.
-      const units: Unit[] = data.result.flatMap((entry: unknown): Unit[] => {
+      const units: Unit[] = entries.flatMap((entry: unknown): Unit[] => {
         if (!entry || typeof entry !== 'object') return [];
         const video = object(entry);
         if (typeof video.bvid !== 'string') return [];
@@ -309,7 +325,7 @@ export class BiliClient {
         return [{ kind: 'result', value: { bvid, aid: id(video.aid, 'aid', 'protocol_error'), title: decodeTitle(text(video.title)),
           author: text(video.author), duration: text(video.duration) } }];
       });
-      if (data.result.length && !units.length) throw new ReadError('protocol_error', '本页没有可用的视频编号。');
+      if (entries.length && !units.length) throw new ReadError('protocol_error', '本页没有可用的视频编号。');
       const totalPages = Number(data.numPages ?? data.num_pages ?? 1);
       return { kind: 'search', key: 'search:' + query, source: 'https://search.bilibili.com/all?keyword=' + encodeURIComponent(query),
         title: 'B站视频搜索', scope: { kind: 'video-search', query, page }, units,

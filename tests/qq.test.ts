@@ -252,7 +252,7 @@ it('QQ 开始时只入队，先开始后参数仍然配对，形象仅收动作�
    const before=JSON.stringify(w.tools()),files=readdirSync(dir,{recursive:true})
    expect((await w.panel('state') as {apps:{id:string}[]}).apps.some(a=>a.id==='qq')).toBe(false)
    expect(phase('qq_send')).toBeUndefined()
-   call('qq_send','一起喝茶吗？ @小天 https://example.com [表情包:sticker-123456789abcdef0.webp]')
+   call('qq_send','一起喝茶吗？ @小天 [表情包:sticker-123456789abcdef0.webp]')
    expect(events).toHaveLength(0)
    expect(readFileSync(marker,'utf8')).toBe('{}')
    await flush()
@@ -266,7 +266,7 @@ it('QQ 开始时只入队，先开始后参数仍然配对，形象仅收动作�
    await flush()
    expect(events).toHaveLength(2)
    expect(events[1]).toMatchObject({show:{done:true}})
-   expect(JSON.stringify(events)).not.toMatch(/group:|138123|小天|example|送达|已发送|receipt/)
+   expect(JSON.stringify(events)).not.toMatch(/group:|138123|小天|送达|已发送|receipt/)
    expect(pushEvent).not.toHaveBeenCalled()
    expect(JSON.stringify(w.tools())).toBe(before)
    expect(JSON.parse(readFileSync(marker,'utf8'))).toEqual(signal)
@@ -343,18 +343,37 @@ it.each(['qq_poke','qq_forward_by_id'])('仅有 %s 阶段也演出，关机取�
    expect(events.filter(e=>e.type==='qq'&&e.show)).toHaveLength(1)
  }finally{await stop()}
 })
-it('私聊默认可读，链接与号码脱敏，敏感短句和录屏设置可隐藏整个预览',async()=>{
+it('草稿、当前与左右历史共用 240 字预览，保留数字和中文标点，超长时才加省略号',async()=>{
+ const line='先看「猫猫」：15分钟；『小狗』（25分钟）—2026年再看～'
+ const full=line+'猫'.repeat(239-Array.from(line).length)+'🐈'
+ const row={cursor:1,ts:new Date(Date.now()-1000).toISOString(),source:'qqbot',type:'qq.message',senderKey:'group:1',text:full}
+ const {begin,delta,done,phase,w,stop}=await lab('',false,{store:{range:()=>[row]}})
+ const state=async()=>{await flush();await flush();return (await w.panel('state') as any).qq}
+ try{
+   begin();delta('{"to":"group:1","text":"'+full)
+   expect((await state()).text).toBe(full)
+   done(full+'[表情包:sticker-123456789abcdef0.png]');phase('qq_send');phase()
+   expect((await state()).text).toBe(full)
+   begin();done(full+'尾');phase('qq_send')
+   const qq=await state()
+   expect(qq.text).toBe(full+'…')
+   expect(qq.history).toEqual([{side:'left',text:full},{side:'right',text:full,sticker:'sticker-123456789abcdef0.png'}])
+ }finally{await stop()}
+})
+it('私聊默认可读，链接、邮箱、号码、敏感词和录屏设置隐藏整个预览',async()=>{
  const {events,phase,call,stop}=await lab()
  const show=async(text:string)=>{
    call('qq_send',text,'private:123');phase('qq_send');phase();await flush()
    return (events.at(-1)?.show as {text:string}).text
  }
  try{
-   const normal=await show('用手机看这只猫！https://example.org/图 @小七')
-   expect(normal).toContain('用手机看这只猫')
-   expect(normal).not.toMatch(/example|小七|图/)
-   for(const msg of ['验证码 1234','密 码 小猫','密钥藏这儿','Token:abcdef','138 1234 5678','11010119900101123X','住址在星光街','我住在明月路一号','OTP 1234'])
+   expect(await show('用手机看这只猫！ @小七')).toBe('用手机看这只猫！ …')
+   for(const msg of ['验证码 1234','密 码 小猫','密钥藏这儿','Token:abcdef','138 1234 5678','11010119900101123X','住址在星光街','我住在明月路一号','OTP 1234',
+     '用手机看这只猫！https://example.org/图 @小七','www.example.org','见 example.org/视频','me＠example.org','口令 25','身份证','ＱＱ号：1234',
+     '１２３４５６７','一二三四五六七','123-4567','123[微笑]4567','123/4567','月亮'.repeat(123)+'密码[表情包:sticker-123456789abcdef0.png]'])
      expect(await show(msg)).toBe('内容已隐藏')
+   expect(await show('一起喝茶吗？ @小天 https://example.com [表情包:sticker-123456789abcdef0.webp]')).toBe('内容已隐藏')
+   expect(events.at(-1)?.show).not.toHaveProperty('sticker')
  }finally{await stop()}
  const recording=await lab('',true)
  try{
