@@ -1,0 +1,245 @@
+import type {BlobInput} from 'cortico/core/types.ts'
+import {z} from 'zod'
+import {edgeOps,edgeAction,edgeView,decodeShot} from './edge.ts'
+import {play} from './player.ts'
+import {biliHome,bookmarkAction,bookmarkPage,openBookmark,playerUrl,videoUrl} from './bookmarks.ts'
+import {receipt} from './reader.ts'
+import {estimateTokens} from './surf/snapshots.ts'
+import type {Args,Payload,PocketSession} from './session.ts'
+
+export type Api='act'|'read'|'app'
+const simple=z.strictObject({kind:z.enum(['state','notes','alarms']),id:z.number().int().positive().optional(),
+  q:z.string().max(120).optional(),archived:z.boolean().optional(),offset:z.number().int().nonnegative().optional()})
+const uiOnly=z.union([z.strictObject({op:z.literal('close')}),z.strictObject({op:z.literal('open'),app:z.string().optional()})])
+
+async function screen(session:PocketSession,signal:AbortSignal):Promise<Payload>{
+  const {phase,app}=session.phone.state()
+  if(phase==='rest'||phase==='putting')return {ok:true,phase:'rest'}
+  if(app==='home'){
+    const list=session.apps.list()
+    const labels=list.map(a=>a.id+' '+a.name)
+    return {ok:true,apps:estimateTokens(JSON.stringify(labels))<185?labels:list.map(a=>a.id)}
+  }
+  const id=app==='video'?'browser':app
+  const builtin=session.apps.builtin(id)
+  if(!builtin)return {ok:true,app:id,...await session.apps.page(id,signal)}
+  if(id==='memory')return {ok:true,app:id,mode:'主人面板查改，桌宠沿用原生记忆工具'}
+  const video=id==='browser'?session.progress():null
+  if(video)return {ok:true,app:id,video:{...video,title:video.title.slice(0,30)},cowatch:session.together.state().enabled,
+    actions:{capture:'保存到相册',watch:'当前帧',cowatch:'on',bookmark:'do:save/remove/list',...(session.mobile?{wide:'on',snapshot:'编号',tap:'id',leave:'退出网页'}:{close:'关闭播放'})}}
+  return {ok:true,app:id,actions:builtin.actions,...(id==='notes'?{rev:session.store.rev}:{}),
+    ...(id==='about'?{name:session.store.name}:{})}
+}
+
+export async function execute(session:PocketSession,api:Api,args:Args,parent?:AbortSignal){
+  let cap=200
+  let blobs:BlobInput[]|undefined
+  let projected:Payload|undefined
+  let result:Payload
+  let failed=false
+  const life=session.life
+  try{
+    if(!life)throw Error('手机未启动')
+    const db=session.store
+    const signal=parent?AbortSignal.any([life.signal,parent]):life.signal
+    signal.throwIfAborted()
+    const book=api==='read'&&args.kind==='bookmark'?bookmarkAction.safeParse(args):undefined
+    if(book&&!book.success)throw Error('请使用 save、remove、list 或 open 和对应参数')
+    if(book?.data?.do==='open'){
+      const id=book.data.id
+      const item=id===0?biliHome:db.bookmarks.list().find(b=>b.id===id)
+      if(!item)throw Error('未找到公开书签')
+      args=openBookmark(item,!!session.desktop)
+    }
+    if(api==='app'){
+      const app=String(args.app)
+      const page=await session.apps.page(app,signal,String(args.op),args.args)
+      session.present(app,String(args.op))
+      result={ok:true,app,...page}
+    }else if(api==='act'){
+      if(args.op==='rename'){
+        if(Object.keys(args).length!==2)throw Error('只需要名称')
+        const name=db.rename(args.name)
+        session.send({type:'name',name})
+        session.present('about','rename')
+        result={ok:true,name}
+      }else if(args.op==='play'){
+        const p=play.safeParse(args)
+        if(!p.success)throw Error('请提供 BV 号和有效分 P')
+        session.reading?.abort()
+        session.together.set(false);session.title=''
+        session.phone.open('video','准备播放 · P'+p.data.page,true)
+        session.display('browser',{action:'play',bvid:p.data.bvid,part:p.data.page})
+        await session.player.open(p.data.bvid,p.data.page)
+        const current=session.player.state()
+        if(current)void session.reader.read({kind:'info',bvid:p.data.bvid},AbortSignal.any([life.signal,AbortSignal.timeout(4800)])).then(info=>{
+          if(session.player.state()===current){
+            session.title=info.title
+            if(session.phone.state().app==='video')session.display('browser',{action:'play',bvid:current.bvid,part:current.page,label:session.title})
+          }
+        }).catch(()=>{})
+        if(signal.aborted){await session.player.close();signal.throwIfAborted()}
+        session.phone.open('video','一起看 B 站 · P'+p.data.page,true)
+        session.send({type:'video',open:true})
+        result={ok:true,window:'opened',bvid:p.data.bvid,page:p.data.page}
+      }else if(args.op==='save'){
+        const before=db.rev
+        const saved=db.mutate(args)
+        if(saved.rev>before)session.record('notes')
+        result={ok:true,...saved}
+        session.phone.open('notes','已保存便签',!!session.player.state())
+      }else{
+        const parsed=uiOnly.safeParse(args)
+        if(!parsed.success)throw Error('只允许打开、播放、收起或保存')
+        if(parsed.data.op==='open'){
+          const app=parsed.data.app??'home'
+          if(!session.apps.has(app))throw Error('应用未安装')
+          session.phone.open(app,'打开手机',!!session.player.state())
+          session.desktop?.command('unfold')
+          session.display(app,{action:'open'})
+        }
+        else {session.clearBadge();session.qq.clear();session.reading?.abort();session.watchJob?.abort();session.phone.close();await Promise.all([session.player.close(),session.desktop?.close()])}
+        result=await screen(session,signal)
+      }
+    }else if(book?.data&&book.data.do!=='open'){
+      const a=book.data,books=db.bookmarks
+      if(a.do==='list'){
+        const all=[biliHome,...books.list()]
+        const items=all.slice(a.offset,a.offset+6).map(({id,title})=>({id,title:Array.from(title).slice(0,18).join('')}))
+        const next=a.offset+items.length
+        result={ok:true,items,...(next<all.length?{next}:{})}
+      }else{
+        const page=session.currentPage
+        if(a.do==='save'){
+          if(!page)throw Error('请先打开公开页面或视频')
+          result={ok:true,id:await books.save({...page,title:a.title??page.title},signal)}
+        }else{
+          const id=a.id??(page&&books.find(page.url))
+          if(!id)throw Error('请指定收藏编号或打开已收藏的页面')
+          books.remove(id);result={ok:true,removed:id}
+        }
+        session.bookmarksChanged()
+      }
+    }else if(args.kind==='pick'){
+      const {items,files}=await session.stickers!.pick(args)
+      signal.throwIfAborted()
+      session.phone.open('stickers','正在挑表情包',!!session.player.state())
+      session.desktop?.command('unfold')
+      session.display('stickers',{action:'pick',files})
+      result={ok:true,items,...(!items.length?{hint:'没有匹配的表情，可换个词或不带条件试试'}:{})}
+    }else if(args.kind==='cowatch'){
+      const data=z.strictObject({kind:z.literal('cowatch'),on:z.boolean()}).parse(args)
+      session.mode(data.on)
+      result={ok:true,...session.together.state()}
+    }else if(edgeOps.has(String(args.kind))){
+      const action=edgeAction(args)
+      if(!session.desktop)throw Error('需要 Windows 独立手机。可用 page、bili、search 阅读')
+      if(['drag','hidden','sleep'].includes(session.phone.state().mode))throw Error('请在桌宠停稳后打开')
+      if(action.kind==='leave'){
+        session.browsing?.abort();session.desktop.leave()
+        result={ok:true}
+      }else{
+        if(session.player.state())throw Error('独立播放中，请先 close 再打开网页')
+        session.reading?.abort()
+        session.article=undefined
+        session.phone.open('browser','手机浏览')
+        session.display('browser',{action:'web'})
+        session.browsing?.abort()
+        const operation=session.browsing=new AbortController()
+        const browsing=AbortSignal.any([signal,operation.signal])
+        let response=await session.desktop.edge(action,browsing)
+        if(action.kind==='tap'&&response.card){
+          const id=await session.reader.resolveCard(response,browsing)
+          if(!session.desktop||session.phone.state().app!=='browser'||session.phone.state().phase==='putting')throw Error('已离开浏览器')
+          response=await session.desktop.edge({kind:'go',url:playerUrl(id)},browsing)
+        }
+        const reply=edgeView.parse(response)
+        const elements=reply.elements
+        if(reply.notice){failed=true;result={ok:false,error:reply.notice}}
+        else result={ok:true,...reply}
+        cap=600
+        if(elements)while(elements.length&&estimateTokens(JSON.stringify(result))>cap)elements.pop()
+      }
+    }else if(args.kind==='song'){
+      const a=z.strictObject({kind:z.literal('song'),do:z.enum(['search','play','next','pause','resume','list','stop']),q:z.string().optional(),bvid:z.string().optional()}).parse(args)
+      const {kind,do:op,...params}=a
+      if(['sleep','hidden','drag'].includes(session.phone.state().mode)&&!['stop','pause'].includes(op))throw Error('请在桌宠停稳后打开')
+      session.present('music')
+      const data=await session.music!.run({op,...params},signal)
+      session.send({type:'songs',search:op==='search'})
+      result={ok:true,status:data.status,items:(op==='search'?data.results:data.favorites).map(({title,bvid})=>({bvid,title:title.slice(0,28)}))}
+    }else if(args.kind==='capture'){
+      if(Object.keys(args).length!==1)throw Error('抓拍只接受当前视频')
+      result=await session.capture(signal)
+    }else if(args.kind==='watch'){
+      if(Object.keys(args).length!==1)throw Error('watch 仅查看本机当前播放窗')
+      cap=800
+      result=await session.watch(signal)
+    }else if(['state','notes','alarms'].includes(String(args.kind))){
+      const parsed=simple.safeParse(args)
+      if(!parsed.success)throw Error('不支持的读取参数')
+      const a=parsed.data
+      if(a.kind==='state')result=await screen(session,signal)
+      else if(a.kind==='notes'){
+        session.phone.open('notes','翻阅便签',!!session.player.state())
+        if(a.id){
+          const n=db.get(a.id)
+          result={ok:true,rev:db.rev,id:n.id,text:n.text.slice(a.offset??0)}
+        }else result={ok:true,rev:db.rev,items:db.list(a.q,a.archived,a.offset,5).map(n=>({id:n.id,text:n.text.slice(0,35),pinned:n.pinned}))}
+      }else{
+        session.phone.open('clock','同步原生闹钟',!!session.player.state())
+        session.display('clock',{action:'alarm_list'})
+        const {items,timezone}=await session.native.alarms(signal)
+        result={ok:true,timezone,items:items.slice(a.offset??0).map(a=>({...a,note:a.note.slice(0,30)}))}
+      }
+    }else {
+      if(['drag','hidden','sleep'].includes(session.phone.state().mode))throw Error('请在桌宠停稳后阅读')
+      session.reading?.abort()
+      session.browsing?.abort();session.desktop?.leave()
+      session.article=undefined
+      const request=session.reading=new AbortController()
+      const combined=AbortSignal.any([signal,request.signal])
+      session.phone.open('browser','正在查阅',true)
+      const params={kind:args.kind,q:args.q,bvid:args.bvid,url:args.url}
+      session.display('browser',{action:'loading',params})
+      try{
+        const {projection,attachment,...page}=await session.reader.read(args,combined,session.desktop?async(url,page,signal)=>{
+          const data=await session.desktop!.edge({kind:'visual',url,page},signal)
+          return {bytes:decodeShot(data,1150000).jpeg,pages:z.number().int().positive().parse(data.pages),title:String(data.title??'')}
+        }:undefined)
+        if(page.kind==='page')session.record('browser',page.title)
+        projected=projection
+        if(attachment)blobs=[attachment]
+        combined.throwIfAborted()
+        if(typeof page.bvid==='string')session.article=bookmarkPage(videoUrl(page.bvid,Number(page.page)||1),page.title)
+        else if(page.kind==='page'&&page.pageRef)session.article=bookmarkPage(session.reader.pageUrl(page.pageRef),page.title)
+        cap=800
+        result={ok:true,...page}
+      }finally{
+        if(session.reading===request){
+          session.reading=undefined
+          if(session.phone.state().app==='browser'){
+            if(combined.aborted)session.phone.close()
+            else session.phone.open('browser','查看结果',!!session.player.state())
+          }
+        }
+      }
+    }
+  }catch(error){
+    failed=true
+    if(args.op==='play'&&!session.player.state()&&session.phone.state().app==='video')session.phone.open('browser','未能打开播放窗')
+    const message=api==='app'?'应用暂未完成操作，请核对动作和参数':error instanceof Error?error.message:'操作未完成'
+    result={ok:false,error:(/ENOENT|EACCES|fetch failed|ECONNREFUSED|SQLITE|[A-Z]:\\/i.test(message)?'资料暂不可用，请核对连接和权限':message).slice(0,120)}
+  }
+  // UI owns the full result. The model gets a bounded and separately projected view.
+  const text=receipt(failed?result:projected??result,cap)
+  const reply={text,failed,bytes:Buffer.byteLength(text),tokens:estimateTokens(text)}
+  if(life===session.life && life){
+    session.send({type:'receipt',...reply})
+    if(!failed&&projected)session.display('browser',{action:'result',page:result,params:args})
+    if(!failed&&args.kind==='watch')session.display('browser',{action:'seen',label:result.description})
+    if(failed&&args.kind!=='bookmark'&&session.phone.state().app==='browser'&&!session.reading)session.display('browser',{action:'error',label:result.error})
+    if(!failed&&(args.op==='save'||args.kind==='notes'))session.display('notes',{id:result.id,query:args.q,action:args.op??args.kind})
+  }
+  return {...reply,data:result,blobs:failed?undefined:blobs}
+}

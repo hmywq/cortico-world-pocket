@@ -1,0 +1,95 @@
+import {z} from 'zod'
+import {readImage} from './album.ts'
+import {biliHome} from './bookmarks.ts'
+import {command} from './player.ts'
+import type {Api,execute} from './commands.ts'
+import type {Args,PocketSession} from './session.ts'
+
+type Dispatch=(api:Api,args:Args)=>ReturnType<typeof execute>
+
+export async function invokePanel(session:PocketSession,method:string,arg:Args,dispatch:Dispatch):Promise<unknown>{
+  const db=session.store
+  switch(method){
+    case 'state':return {standalone:session.standalone,name:db.name,apps:session.apps.list(),rev:db.rev,phone:session.phone.state(),undo:db.canUndo,video:session.player.state(),progress:session.progress(),
+      desktop:session.desktop?.state(),cowatch:session.together.state(),framesRequested:session.frameCount,display:session.lastDisplay,qq:session.qq.state(),badge:session.badge}
+    case 'badge-dismiss':session.clearBadge();return true
+    case 'footprint':return db.footprint.list(arg,session.ctx.cfg.hidePrivate)
+    case 'theme':{
+      const value=db.theme(arg)
+      session.desktop?.command(value.mode==='dark'?'night':'day')
+      if(Object.keys(arg).length)session.send({type:'theme'})
+      return value
+    }
+    case 'album':return session.album.list(arg)
+    case 'photo':return session.album.photo(arg.id)
+    case 'photo-import':{
+      const {bytes,format}=readImage(z.strictObject({image:z.string()}).parse(arg).image)
+      const item=await session.album.add(bytes,format,false)
+      session.record('collect');return item
+    }
+    case 'photo-prepare':return session.album.prepare(arg.id)
+    case 'photo-cancel':session.album.cancel();return true
+    case 'photo-delete':return session.album.remove(arg)
+    case 'photo-note':{
+      const a=z.strictObject({id:z.string(),caption:z.string().trim().max(240),requestId:z.string().uuid()}).parse(arg)
+      const photo=await session.album.photo(a.id)
+      const saved=db.mutate({op:'save',rev:db.rev,requestId:a.requestId,category:'相册',
+        text:(a.caption||photo.source)+'\n'+photo.source+' · '+new Date(photo.at).toLocaleString('zh-CN')},photo.id)
+      session.record('notes')
+      return saved
+    }
+    case 'qq-dismiss':session.qq.clear();return true
+    case 'qq-tray':return session.stickers!.tray(session.qq.state()?.sticker)
+    case 'bookmarks':{
+      const page=session.currentPage
+      return {items:[biliHome,...db.bookmarks.list()],current:page?.title,saved:page&&db.bookmarks.find(page.url)}
+    }
+    case 'stickers':return session.stickers!.list()
+    case 'sticker-picture':return session.stickers!.picture(arg,session.qq.state()?.sticker)
+    case 'sticker-edit':return session.stickers!.change(arg)
+    case 'sticker-prepare':return session.stickers!.prepare(arg)
+    case 'sticker-cancel':session.stickers!.cancel();return true
+    case 'sticker-delete':return session.stickers!.change(arg,true)
+    case 'touch':session.phone.touch();return true
+    case 'alarms':return session.native.alarms(session.life!.signal)
+    case 'window':session.desktop?.command(z.enum(['fold','unfold','scale']).parse(arg.command));session.phone.touch();return true
+    case 'music':{
+      if(['play','resume','next','prev'].includes(String(arg.op))&&session.phone.state().phase==='rest')session.present('music')
+      return session.music!.run(arg,session.life!.signal)
+    }
+    case 'capture':return session.capture(session.life!.signal,true)
+    case 'video':if(arg.command==='pause')session.together.cancel();session.player.control(command.parse(arg.command));return {ok:true}
+    case 'pin':session.phone.pin(arg.pin===true);return session.phone.state()
+    case 'preview-app':{
+      const app=z.string().parse(arg.app)
+      if(!session.apps.has(app))throw Error('应用未安装')
+      session.phone.open(app,'浏览手机',!!session.player.state())
+      session.display(app,{action:'tab'})
+      return session.phone.state()
+    }
+    case 'app-page':return session.apps.page(String(arg.app),session.life!.signal)
+    case 'app-action':return dispatch('app',arg)
+    case 'notes':return {rev:db.rev,undo:db.canUndo,items:db.list(String(arg.q??''),arg.archived===true,z.number().int().nonnegative().parse(arg.offset??0),50).map(n=>({...n,photo:db.photo(n.id)}))}
+    case 'history':return db.history(z.number().int().positive().parse(arg.id))
+    case 'preview':session.pendingPlan=db.rev;return {rev:db.rev,items:db.preview()}
+    case 'organize':{
+      if(arg.op==='archive'&&(session.pendingPlan!==db.rev||arg.confirm!==true))throw Error('请重新预览并确认')
+      if(!['archive','undo','delete'].includes(String(arg.op)))throw Error('未知操作')
+      const {confirm,...cmd}=arg
+      const change=db.mutate(cmd);session.pendingPlan=undefined;session.record('organize')
+      session.phone.open('notes','便签已更新',!!session.player.state());return change
+    }
+    case 'export':return db.export(arg.format==='md'?'md':'json')
+    case 'memory-excerpts':return session.native.excerpts(arg,session.life!.signal)
+    case 'memory-prepare':return session.native.prepare(arg)
+    case 'memory-cancel':session.native.cancel(String(arg.token));return true
+    case 'memory-confirm':{const saved=await session.native.confirm(arg,session.life!.signal);session.record('memory');return saved}
+    case 'memory':return session.native.memory(arg.path===undefined?undefined:String(arg.path),session.life!.signal)
+    case 'picture':return session.reader.picture(String(arg.pageRef))
+    case 'read':case 'act':{
+      const {blobs,...publicReply}=await dispatch(method,arg)
+      return publicReply
+    }
+    default:throw Error('未开放的面板操作')
+  }
+}
