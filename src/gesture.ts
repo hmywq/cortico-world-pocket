@@ -1,5 +1,5 @@
 import {randomUUID} from 'node:crypto'
-import {existsSync,lstatSync,realpathSync,renameSync,writeFileSync,unlinkSync} from 'node:fs'
+import {existsSync,readdirSync,lstatSync,realpathSync,renameSync,writeFileSync,unlinkSync} from 'node:fs'
 import {join,resolve} from 'node:path'
 
 // The figure origin is sandboxed. Publish only to our own companion marker, never to the source figure.
@@ -20,12 +20,22 @@ export class Gesture {
   }
   private publish(){
     const payload=JSON.stringify({id:this.id,app:this.app,until:this.app?Date.now()+15000:0})
-    for(const pack of ['gemini-pet','xingli','coo','kitten','whale']){
-      const dir=resolve(this.dataDir,'figures',pack+'-pocket')
+    const base=resolve(this.dataDir,'figures')
+    let packs:string[]
+    try{
+      if(realpathSync.native(base)!==base)return
+      packs=readdirSync(base,{withFileTypes:true}).filter(d=>d.isDirectory()&&/^[a-z0-9][a-z0-9-]{0,24}-pocket$/.test(d.name)).map(d=>d.name)
+    }catch{return}
+    for(const pack of packs){
+      const dir=resolve(base,pack)
       const target=join(dir,'pocket-state.json')
       const tmp=target+'.'+randomUUID()
       try{
         if(!existsSync(target)||realpathSync.native(dir)!==dir||!lstatSync(target).isFile())continue
+        if(!['gemini-pet-pocket','xingli-pocket','coo-pocket','kitten-pocket','whale-pocket'].includes(pack)){
+          const entry=join(dir,'pocket-entry.js')
+          if(!existsSync(entry)||!lstatSync(entry).isFile())continue
+        }
         writeFileSync(tmp,payload,{flag:'wx'})
         renameSync(tmp,target)
       }catch{

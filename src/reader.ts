@@ -1,3 +1,5 @@
+import {readImage} from './album.ts'
+import {Comments} from './danmaku.ts'
 import { z } from 'zod'
 import { SnapshotCache, estimateTokens, type Material } from './surf/snapshots.ts'
 import { PublicClient, ReadError,validatePublicUrl } from './surf/network.ts'
@@ -80,12 +82,13 @@ export function receipt(value:Record<string,unknown>,cap=200){
 }
 
 export class Reader {
+  private comments?:Comments
   private bili?:BiliClient
   private cache=new SnapshotCache()
   private subtitles?:{id:string,until:number,material:Material}
   private image?:{ref:string,data:NonNullable<Material['image']>}
   constructor(private client=new PublicClient()){}
-  clear(){this.cache.clear();this.image=undefined;this.subtitles=undefined;this.bili=undefined}
+  clear(){this.comments=undefined;this.cache.clear();this.image=undefined;this.subtitles=undefined;this.bili=undefined}
   pageUrl(ref:string){
     try{return this.cache.source(ref,SURFING_DEFAULTS).url}
     catch{return ''} // A search snapshot can be read but has no single page to save.
@@ -108,6 +111,31 @@ export class Reader {
     if(!rows.length&&normal(query)!==normal(card))rows=await matches(card)
     if(rows.length!==1)throw Error('未唯一匹配标题和 UP 主，请用 bili 搜索后确认')
     return String((rows[0] as Record<string,unknown>).bvid)
+  }
+  async cover(bvid:string,signal:AbortSignal){
+    const url=this.bili?.cover(bvid)
+    if(!url)return ''
+    const op=this.client.operation({requestTimeoutMs:3000,maxDownloadBytes:320000},signal)
+    try{
+      const res=await op.get(url+'@240w_240h_1c.webp',{allowHost:h=>/^i[0-9]\.hdslb\.com$/.test(h)})
+      if(res.status!==200)return ''
+      const data='data:image/webp;base64,'+res.body.toString('base64')
+      readImage(data)
+      return data
+    }finally{op.close()}
+  }
+  async lyrics(bvid:string,signal:AbortSignal){
+    const op=this.client.operation({requestTimeoutMs:4200,maxDownloadBytes:1024*1024},signal)
+    try{
+      this.bili??=new (await import('./surf/bili.ts')).BiliClient()
+      const m=await this.bili.read({bvid,p:1},op,0,{maxSubtitleRetries:0,subtitleRetryDelayMs:0})
+      return m.units.flatMap(u=>u.kind==='text'&&u.startSec!=null&&u.endSec!=null?
+        [{start:u.startSec,end:u.endSec,line:u.text.replace(/^\[.*?\]\s*/,'').trim().slice(0,90)}]:[])
+    }finally{op.close()}
+  }
+  async danmaku(bvid:string,page:number,seconds:number,signal:AbortSignal){
+    this.bili??=new (await import('./surf/bili.ts')).BiliClient()
+    return (this.comments??=new Comments(this.client)).nearby(this.bili,bvid,page,seconds,signal)
   }
   async nearby(bvid:string,page:number,seconds:number,signal:AbortSignal){
     const id=bvid+'-'+page

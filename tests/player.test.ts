@@ -64,3 +64,24 @@ test('播放只接受 BV 和分 P，关闭时收回手机，信号文件不含�
    expect(signal().until).toBe(0)
  }finally{await w.stop();rmSync(dir,{recursive:true})}
 })
+test('capture 只取播放中的本地画面，清零原帧，不调用识图或回传附件',async()=>{
+ const dir=mkdtempSync('.sandbox-snap-')
+ const jpeg=Buffer.from('/9j/4AAQSkZJRgABAQAAAQABAAD/2wBDAAMCAgICAgMCAgIDAwMDBAYEBAQEBAgGBgUGCQgKCgkICQkKDA8MCgsOCwkJDRENDg8QEBEQCgwSExIQEw8QEBD/2wBDAQMDAwQDBAgEBAgQCwkLEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBAQEBD/wAARCAAIAAgDASIAAhEBAxEB/8QAFQABAQAAAAAAAAAAAAAAAAAAAAn/xAAUEAEAAAAAAAAAAAAAAAAAAAAA/8QAFAEBAAAAAAAAAAAAAAAAAAAAAP/EABQRAQAAAAAAAAAAAAAAAAAAAAD/2gAMAwEAAhEDEQA/AJVAA//Z','base64')
+ const frame=vi.fn(async()=>({source:'video' as const,jpeg,seconds:1}))
+ const inspect=vi.fn()
+ const w=new PocketWorld({dataDir:dir,botDir:dir,cfg:{enabled:true,consoleUrl:''}},new Reader(),()=>({
+   frame,open:vi.fn(),control:vi.fn(),close:vi.fn(),state:()=>({bvid:'BV1234567890',page:1,media:{seconds:1}} as never)
+ }),inspect)
+ try{
+   await w.start({} as WorldHost)
+   const call=(args:object)=>w.tools()[0].handler({op:'capture',app:'browser',args},{} as never)
+   expect(await call({path:'../x'})).toHaveProperty('failed',true)
+   const reply=await call({})
+   expect(reply).not.toHaveProperty('blobs')
+   expect(JSON.parse((reply as {text:string}).text)).toMatchObject({ok:true,album:true})
+   expect(jpeg.some(Boolean)).toBe(false)
+   expect(frame).toHaveBeenCalledOnce()
+   expect(inspect).not.toHaveBeenCalled()
+   expect(await w.panel('album')).toMatchObject({total:1,items:[{source:'视频抓拍'}]})
+ }finally{await w.stop();rmSync(dir,{recursive:true})}
+})

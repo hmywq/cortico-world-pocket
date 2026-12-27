@@ -1,3 +1,4 @@
+import {lifeView} from './life.js'
 import {memoryView} from './memory.js'
 import {stickerView,qqView} from './stickers.js'
 import {phases} from '../integrations/figure-shared/pocket-prop.js'
@@ -7,8 +8,10 @@ const view=$('#view')
 let installed=[],deviceName='',previousPoint
 const screen=$('.screen')
 const statusTime=$('#time')
+let life
 function tick(){
  if(!statusTime.isConnected)return
+ life?.clock()
  statusTime.textContent=new Date().toTimeString().slice(0,5)
  setTimeout(tick,60000-Date.now()%60000)
 }
@@ -110,7 +113,7 @@ async function tool(method,arg){
  return reply.data
 }
 function bind(selector,fn,base=root){
- const el=base.querySelector(selector)
+ const el=typeof selector==='string'?base.querySelector(selector):selector
  if(el)el.onclick=async e=>{
    e.preventDefault()
    if(el.disabled)return
@@ -147,6 +150,7 @@ function openTab(tab,manual=true,picks){
  stickers.disconnect()
  const key=++screenKey
  active=tab
+ life.pageChange(tab)
  activity.textContent=''
  $('#up').hidden=tab==='home'
  bind('#up',()=>openTab('home'))
@@ -154,7 +158,7 @@ function openTab(tab,manual=true,picks){
  if(manual&&!detached)void api('preview-app',{app:tab}).catch(e=>toast(e.message))
  $('#source').textContent=({home:lab?'隔离沙盒':'本机手机',clock:'原生闹钟',notes:'临时便签 · 不写入记忆',browser:'独立播放',memory:'原生记忆与交接',about:'设备名称'})[tab]??title(tab)
  scene(title(tab),'<div class="skeleton" aria-label="加载中"></div>',0)
- return (({home:homePage,clock:clockPage,notes:notePage,browser:browserPage,memory:memoryPage,stickers:stickers.open,about:aboutPage})[tab]??extensionPage)(key,picks).catch(e=>{
+ return (({home:homePage,clock:clockPage,notes:notePage,browser:browserPage,memory:memoryPage,stickers:stickers.open,album:life.album,music:life.music,footprint:life.footprint,about:aboutPage})[tab]??extensionPage)(key,picks).catch(e=>{
    if(key===screenKey)scene(title(tab),'<p class="card">'+esc(e.message)+'</p>')
  })
 }
@@ -162,22 +166,25 @@ async function homePage(key){
  const data=await api('notes')
  if(key!==screenKey)return
  version=data.rev
- const day=new Date().toLocaleDateString('zh-CN',{month:'long',day:'numeric',weekday:'long'})
- scene('我的桌面','<button class="sky" data-open="about"><span>'+day+'</span><strong data-name>'+esc(deviceName)+'</strong><small>关于本机 '+icon('chevron-right')+'</small><i class="planet"></i><i class="ring"></i><i class="star">✦</i></button>'+
- '<div class="appgrid">'+installed.filter(a=>a.id!=='about').map(({id,icon:ic,name},i)=>'<button data-open="'+id+'"><span class="tile tone'+i%6+'">'+icon(ic)+'</span><strong>'+esc(name)+'</strong></button>').join('')+'</div>'+
- '<div class="row"><h3 class="listTitle">最近便签</h3><button class="bare" id="first" aria-label="新建便签">'+icon('plus')+'</button></div>'+
- (data.items.length?data.items.slice(0,2).map(noteRow).join(''):'<button class="entry blank" id="jot">'+icon('notebook-pen')+' 随手记一点…</button>'),-1)
+ const icons=installed.filter(a=>a.id!=='about')
+ icons.splice(8,0,{id:'wallpaper',name:'壁纸',icon:'palette'},{id:'about',name:'本机',icon:'settings-2'})
+ const note=data.items[0]
+ scene('我的桌面',life.home()+
+   '<div class="appgrid">'+icons.map(({id,icon:ic,name},i)=>'<button data-open="'+id+'"><span class="tile tone'+i%10+'">'+icon(ic)+'</span><strong>'+esc(name)+'</strong></button>').join('')+'</div>'+
+   '<section class="recent glass"><button class="entry" id="jot">'+icon('notebook-pen')+'<strong>'+esc(note?.text.slice(0,48)||'随手记一点…')+'</strong></button><button class="bare" id="first" aria-label="新建便签">'+icon('plus')+'</button></section>',-1)
  setDevice(deviceName)
- for(const b of view.querySelectorAll('[data-open]'))bind('[data-open="'+b.dataset.open+'"]',()=>openTab(b.dataset.open))
- for(const n of data.items.slice(0,2))bind('#n'+n.id,async()=>{await openTab('notes');await editor(n)})
- for(const id of ['#first','#jot'])bind(id,async()=>{await openTab('notes');await editor()})
+ for(const b of view.querySelectorAll('.sky,.appgrid button,#trail'))bind(b,()=>openTab(b.dataset.open==='wallpaper'?'about':b.dataset.open))
+ bind('#jot',async()=>{await openTab('notes');await editor(note)})
+ bind('#first',async()=>{await openTab('notes');await editor()})
+ life.bindHome()
 }
 async function aboutPage(){
  const models=['iPhone 17 Pro','小米 15 Ultra','红米 K90','iQOO 15','星海 Pro']
- scene('关于本机','<div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 · M5.1</small></div>'+
+ scene('关于本机','<section class="glass" id="walls"></section><div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 · M6</small></div>'+
   '<form id="rename"><label>名称或型号<input name="name" maxlength="32" required value="'+esc(deviceName)+'"></label>'+
   '<div class="models" role="group" aria-label="快捷型号">'+models.map(name=>'<button type="button" data-model="'+name+'">'+name+'</button>').join('')+'</div>'+
   '<button class="primary" type="submit">'+icon('check')+' 保存名称</button></form>')
+ life.wallpaper()
  const form=$('#rename')
  const input=form.elements.name,presets=form.querySelectorAll('[data-model]')
  const mark=()=>{for(const b of presets)b.setAttribute('aria-pressed',String(input.value===b.dataset.model))}
@@ -266,9 +273,11 @@ async function editor(n){
  const rev=version
  editPin(true)
  scene(n?'编辑便签':'新建便签','<form id="edit"><label>内容<textarea name="text" rows="5" required maxlength="6000" placeholder="记下今天想做的事…">'+esc(n?.text)+'</textarea></label>'+
+ (n?.photo?'<button type="button" id="attached">'+icon('image')+' 查看关联照片</button>':'')+
  '<label>分类<input name="category" maxlength="24" value="'+esc(n?.category??'未分类')+'"></label><label>标签<input name="tags" placeholder="逗号分隔" value="'+esc(n?.tags.join('，'))+'"></label>'+
  '<label><input type="checkbox" name="pinned" '+(n?.pinned?'checked':'')+'> 置顶，整理时保留</label><div class="tools"><button id="back" type="button">返回</button><button class="primary" id="save">保存便签</button>'+(n?'<button type="button" id="history">历史</button><button type="button" id="delete">删除</button>':'')+'</div></form><div id="versions"></div>')
  bind('#back',()=>openTab('notes'))
+ bind('#attached',()=>life.preview(n.photo))
  const form=$('#edit')
  form.onsubmit=async e=>{
    e.preventDefault();$('#save').disabled=true
@@ -288,6 +297,7 @@ async function editor(n){
    await openTab('notes')
  })
 }
+life=lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,openTab,current:key=>key===screenKey,animate})
 const memoryPage=memoryView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,current:key=>key===screenKey})
 const stickers=stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,highlight,current:key=>key===screenKey})
 const qq=qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate})
@@ -369,7 +379,8 @@ function renderPlayer(){
  if(!box)return
  box.hidden=!watching
  if(!watching){box.replaceChildren();return}
- box.innerHTML='<span class="tag">一起看</span><button id="autoWatch" aria-pressed="'+together+'">'+(together?'安静播放':'主动陪看')+'</button><button id="sizeVideo">小窗 / 展开</button><button id="closeVideo">关闭播放</button><button id="peek">看一眼当前画面</button><small>单次发图给当前模型</small><div class="reading" id="seen"></div>'
+ box.innerHTML='<span class="tag">一起看</span><button id="autoWatch" aria-pressed="'+together+'">'+(together?'安静播放':'主动陪看')+'</button><button id="takePhoto">抓拍</button><button id="sizeVideo">小窗 / 展开</button><button id="closeVideo">关闭播放</button><button id="peek">看一眼当前画面</button><small>单次发图给当前模型</small><div class="reading" id="seen"></div>'
+ bind('#takePhoto',()=>api('capture'))
  bind('#peek',async()=>{
    const data=await tool('read',{kind:'watch'})
    if($('#seen'))$('#seen').textContent=data.currentTime.toFixed(1)+' 秒 · '+data.description
@@ -433,6 +444,7 @@ function renderReading(data){
 }
  const data=await api('state')
  installed=data.apps;setDevice(data.name)
+ await life.init(data)
  const nav=[['home','house','首页'],...installed.filter(a=>['clock','notes','browser','memory'].includes(a.id)).map(a=>[a.id,a.icon,a.id==='browser'?'浏览':a.name])]
  $('nav').innerHTML=nav.map(([id,ic,name])=>'<button data-tab="'+id+'">'+icon(ic)+name+'</button>').join('')
  for(const [id] of nav)bind('[data-tab="'+id+'"]',()=>openTab(id))
@@ -452,7 +464,7 @@ function renderReading(data){
 if(desktop)editPin(data.phone.pinned)
 if(desktop){
  animate(screen,[{transform:'translateY(24px) scale(.94)',opacity:.55},{transform:'none',opacity:1}],275,elastic)
- if(!data.qq)welcome()
+ if(!data.qq&&!data.badge?.star)welcome()
 }
 const isEditing=()=>!!$('#edit, #memoryDetail, .curtain, .stickerHead.selecting, #rename input:focus')||!!$('#rename')&&$('#rename input').value!==deviceName
 async function follow(e){
@@ -490,6 +502,7 @@ async function follow(e){
  highlight(hint[e.app]||title(e.app),target)
 }
 listen(e=>{
+  life.event(e)
   if(e.type==='qq'&&(!e.show||!isEditing()&&!pinned&&!detached))qq(e.show)
   if(e.type==='put')animate(screen,[{transform:'none'},{transform:'translateY(19px) scale(.95)',opacity:.55}],165)
   if(e.type==='name')setDevice(e.name)

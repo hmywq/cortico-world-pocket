@@ -55,7 +55,9 @@ it('只合并同会话最近五条，剥离号码与头部，已结束的演出�
      {side:'left',text:'旧消息'},{side:'left',text:'今晚去看月亮吗'},{side:'left',text:'好呀'},
      {side:'left',text:'内容已隐藏'},{side:'right',text:'我带上相机'}])
    expect(range.mock.calls.every(([q])=>q.senderKey===undefined||q.senderKey==='private:9')).toBe(true)
-   expect(JSON.stringify(events)).not.toMatch(/123456|678|不要露出|外群|其他工具|过期提醒|非QQ来源|撤销|private:|星星/)
+   // The absolute millisecond clock can contain the sample message number 678.
+   const content=JSON.stringify(events,(key,value)=>['at','until'].includes(key)&&typeof value==='number'?undefined:value)
+   expect(content).not.toMatch(/123456|678|不要露出|外群|其他工具|过期提醒|非QQ来源|撤销|private:|星星/)
  }finally{await stop()}
 })
 it('异步历史晚到不会串到下一会话，隐藏私聊不读取历史，停止后内存清空',async()=>{

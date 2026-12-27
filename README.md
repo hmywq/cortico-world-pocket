@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <img alt="Version" src="https://img.shields.io/badge/version-0.6.1--alpha.1-6C5CE7?style=flat-square" />
+  <img alt="Version" src="https://img.shields.io/badge/version-0.7.0--alpha.1-6C5CE7?style=flat-square" />
   <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" />
   <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-3B82F6?style=flat-square" />
   <img alt="Coopanion" src="https://img.shields.io/badge/Coopanion-0.2.28%2B-8B5CF6?style=flat-square" />
@@ -21,13 +21,15 @@
 
 对桌宠说一句「拿出手机看看」，她会站定掏出手机，桌面同步弹出独立竖屏小窗：可以同步演出发 QQ 和划表情抽屉，也能刷手机版 B 站、开启主动陪看一起吐槽、随手记便签、整理表情包，并直连原生闹钟和长期记忆。
 
-> 当前为 **0.6.1-alpha.1（M5.1 公测候选版）**。Windows 用户直接前往 [**Releases 下载预编译安装包**](https://github.com/hmywq/cortico-world-pocket/releases/tag/v0.6.1-alpha.1) 即可三步安装，无需自己安装 Node 或编译环境。
+> 当前源码为 **0.7.0-alpha.1（M6 本地候选版）**。新增明暗主题与壁纸、相册抓拍、听歌、公开弹幕和今日足迹。可选生图库、星邮与生活节律接入方式见[协议](docs/PROTOCOL.md)。本地构建用 `pnpm build:windows`。
+>
+> 下方预览图和下载链接对应 **0.6.1-alpha.1（M5.1）**。Windows 用户直接前往 [**Releases 下载预编译安装包**](https://github.com/hmywq/cortico-world-pocket/releases/tag/v0.6.1-alpha.1) 即可三步安装，无需自己安装 Node 或编译环境。
 
 ## 核心亮点
 
 - **真站定掏手机 & 双重形态兼容**：打开闹钟、便签、浏览或喊她“自己玩会儿手机”时，桌宠停稳掏出手机，并按当前 App 切换手机图标；移动时收起道具。默认适配 `gemini-pet-pocket`（原版 `gemini-pet` 独立保留），其他形象自动走通用原生气泡 + 独立桌面手机窗，原生桌宠被双宠舞台接管时同样保留独立手机窗。
 - **独立桌面竖屏小窗**：基于 WebView2 构建（`PocketPhone.exe`），支持缩放、拖动记忆位置、贴边隐藏、固定页面与收起回收进程零残留。同时保留 Coopanion WebUI 入口（World → 口袋手机 → 手机详情）。
-- **QQ 同步演出 & 4 列真实表情抽屉**：发送 QQ、戳一戳、转发、发动态、选图和记提醒时自动唤起手机演出，实时展示敲字进度（完整显示最长 240 字）与 4 列真实表情抽屉；连续演出复用小窗，收尾后停留 28 秒。发完你的真 QQ 同步收到通知。支持录屏前开启「隐藏 QQ 私聊预览」。
+- **QQ 同步演出 & 4 列真实表情抽屉**：发送 QQ、戳一戳、转发、发动态、选图和记提醒时自动唤起手机演出，实时展示敲字进度（完整显示最长 240 字）与 4 列真实表情抽屉；连续演出复用小窗，收尾后停留 28 秒。发完你的真 QQ 同步收到通知。支持录屏前开启「录屏隐私保护」。
 - **内置竖屏浏览 & 主动陪看**：支持在手机小窗打开手机版 B 站、抖音网页版及公开网页，完成五站检索、滑屏、竖屏直播、书签收藏、公开图片/PDF 阅读以及一键切换独立横屏播放（`PocketPlayer.exe`）。默认安静播放；点「主动陪看」后按进度采样关键帧与附近字幕随原生事件送达，陪你边看边聊。
 - **原生闹钟、记忆与轻量工具箱**：闹钟和长期记忆/交接文档直接同步 Cortico 原生体系（`alarm_*` / `GitMem`），支持分类检索、版本防覆盖与删除二次确认。另附独立 SQLite 便签（搜索、修改历史、归类预览与撤销）及表情包网格管理器（待分类快标、情绪筛选、短别名搜索、单次最多 100 张多选整理、确认后删除）。
 - **彩蛋：自定义手机型号**：点状态栏或星空卡进入「关于本机」，可从 iPhone / 小米 / 红米 / iQOO 等快捷型号选择或自行输入，保存后同步状态栏、星空卡与 Windows 标题栏。

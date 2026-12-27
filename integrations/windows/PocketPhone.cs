@@ -13,6 +13,7 @@ sealed class PocketPhone : Form {
     WebView2 view=new WebView2();
     readonly Panel web=new Panel {Dock=DockStyle.Fill,Visible=false};
     EdgeBrowser browser;
+    bool dark;
     Task webDrained=Task.FromResult(true);
     void LeaveBrowser(bool tell){
         var old=browser;
@@ -26,6 +27,7 @@ sealed class PocketPhone : Form {
         if(m.type=="edge-stop"){LeaveBrowser(false);return;}
         if(m.type=="edge-cancel"){if(browser!=null)browser.Cancel(m.ticket);return;}
         if(m.type=="edge-mode"){if(browser!=null)browser.SetMode(m.enabled);return;}
+        if(m.type=="edge-saved"){if(browser!=null)browser.Saved(m.error);return;}
         if(m.type=="edge-star"){if(browser!=null)browser.SetStar(m.saved,m.error);return;}
         if(m.type!="edge"||m.action==null)return;
         bool visual=m.action.kind=="visual";
@@ -39,6 +41,7 @@ sealed class PocketPhone : Form {
                 await webDrained;
                 if(closing||folded||browser!=null)throw new InvalidOperationException();
                 browser=new EdgeBrowser(this,web,storage,visual,Report,()=>LeaveBrowser(true));
+                browser.Theme(dark);
             }
             target=browser;
             data=await target.Run(m);
@@ -180,6 +183,11 @@ sealed class PocketPhone : Form {
                 var data=await Task.Run(()=>Console.ReadLine());
                 if(closing)return;
                 if(data==null||data=="close"){Close();return;}
+                if(data=="night"||data=="day"){
+                    dark=data=="night";
+                    if(browser!=null)browser.Theme(dark);
+                    continue;
+                }
                 if(data=="unfold"){if(folded)Fold(false);continue;}
                 if(data=="fold"){Fold(true);continue;}
                 if(data=="scale"){scale=(scale+1)%3;Arrange(true);continue;}

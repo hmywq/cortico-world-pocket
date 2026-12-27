@@ -7,7 +7,7 @@ const profiles = new Map([
 export const profileFor = id => profiles.get(id) ?? { kind:'bubble' }
 export const delay = { settle:350, draw:260, put:200, use:90000 }
 export const phases = { rest:'已收起', waiting:'等待停稳', drawing:'掏出手机', using:'正在操作', putting:'收起手机' }
-export const apps = { home:'口袋手机', clock:'闹钟', notes:'便签', browser:'浏览器', video:'一起看', memory:'原生记忆', qq:'消息', stickers:'表情', about:'本机' }
+export const apps = { home:'口袋手机', clock:'闹钟', notes:'便签', browser:'浏览器', video:'一起看', memory:'原生记忆', qq:'消息', stickers:'表情', album:'相册', music:'听歌', footprint:'足迹', starpost:'星邮', about:'本机' }
 export const mobile = mode => !['idle','sit','look','stand'].includes(mode)
 export function createPhone(onChange) {
   let phase='rest', app='home', line='', mode='idle', pinned=false, timer, lease, queued, owned=false
@@ -94,7 +94,7 @@ export function mountProp(root, profile) {
         el.animate([{opacity:0,transform:'translate(-100%,-30%) scale('+size+') rotate(45deg)'},{opacity:1,transform}],{duration:delay.draw,easing:'cubic-bezier(.23,1,.32,1)'})
       }
       if (isRig) {
-        el.querySelector('b').textContent=({clock:'◷',notes:'✎',browser:'◎',memory:'▤',qq:'✉',stickers:'☻',about:'ⓘ'})[s.app]??'✦'
+        el.querySelector('b').textContent=({clock:'◷',notes:'✎',browser:'◎',memory:'▤',qq:'✉',stickers:'☻',album:'▣',footprint:'◴',starpost:'✉',music:'♫',about:'ⓘ'})[s.app]??'✦'
         el.querySelector('small').textContent=apps[s.app]??'手机'
         el.querySelector('i').style.scale=facing<0?'-1 1':'1'
       } else {

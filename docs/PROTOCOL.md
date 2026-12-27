@@ -1,11 +1,11 @@
-# 口袋手机协议 4 · M5.1
+# 口袋手机协议 5 · M6
 
 World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 的前缀约定。声明固定为 `{op, app?, args?}`。切页、装卸应用和手机名称只改变回执或界面。根目录 ENV_PROMPT.md 为静态提示，环境变量表始终为空。部署有覆盖提示时应同步核对旧工具名。缓存命中率由上游计量。
 
 ## 使用顺序
 
 1. `{"op":"state"}` 在收起时仅返回 `{"ok":true,"phase":"rest"}`。
-2. `{"op":"open"}` 展开桌面，只列已安装的应用。示例有 clock、notes、browser、memory、stickers 和 about。
+2. `{"op":"open"}` 展开桌面，只列已安装的应用。内置 clock、notes、browser、memory、stickers、album、music、footprint 和 about。
 3. `{"op":"open","app":"notes"}` 只给便签版本和本屏动作。调用动作的参数放在 args 下。内置动作允许省略 app，显式指定时必须匹配。扩展动作须指定 app。
 4. `{"op":"close"}` 一并关闭手机和播放窗。失败文本仍为 JSON，工具标记 failed。
 
@@ -23,6 +23,9 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 | browser | wide / play / watch / cowatch | wide 用 on 布尔值切换横竖屏。play 带 bvid 和可选 page 打开独立播放器。watch 单看当前帧。cowatch 用 on 开关主动陪看 |
 | memory | open | 提醒沿用原生记忆工具。模型拿不到面板正文和确认凭证 |
 | stickers | pick | 可选 emotion、q，返回至多 6 个候选，别名与真实 QQ 标记分开。无编辑和删除权限 |
+| album | capture | 不带参数。抓取可用视频帧，返回保存时间，不回传图片。可用 app=browser 或省略 app |
+| music | song | args.do 选 search（带 q）、play（带本次结果或收藏中的 bvid）、list、pause、resume、next、stop |
+| footprint | open | 打开手机本地页面。足迹明细只在主人面板可见 |
 | about | rename | name 为 1～32 个字符，示例「星海 Pro」 |
 
 ```json
@@ -33,7 +36,21 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 
 便签版本冲突后刷新。同次重试沿用相同请求编号和内容。SQLite 事务保存历史、版本与回执，归档排除置顶，最近一次归档可撤销。设备名称只写同库独立表，不占用便签版本。普通回执按加权估算限 200，阅读和单次陪看限 800。网页编号快照限 600。模型拿到短编号和续读游标，完整链接留在面板。公开图像通过工具附件返回。文字续读不重复附图。
 
+## 主题、相册与本地足迹
+
+- 手机顶栏切换明暗。「壁纸」或「本机」选择预设或本地图片。面板 `theme` 无参数读取，传 mode=light/dark、wall=mist/aurora/sunset/dust 或 image 数据地址写入。切换预设将替换当前自定义图片。
+- `album` 按 offset 每页 12 张。通过 `photo` 传 id 获取图片，`photo-import` 接收 image。PNG、JPEG、静态 WebP 单张不超过 4 MiB、最长边不超过 8192 像素、总计不超过 2400 万像素。不会传入本机文件路径。
+- 可在配置中填写 `worlds.pocket.galleryDir`，例如 `imggen/images`。相对 World 数据目录，最多四层，使用正斜线，留空关闭。只列该层普通图片。外部图只读，未安装或目录缺失时照常使用本地相册。
+- `photo-note` 传 id、caption 和 UUID requestId，写入便签并关联原图。原图被删或外部文件变化后，配文保留，旧关联无法预览。删除只接受本机相册图片，`photo-prepare` 返回 90 秒单次 token，`photo-cancel` 取消，`photo-delete` 传 token 和 confirm=true。删除前复核文件状态。
+- 手机网页底栏可以手动抓拍公开页面或视频。开启录屏隐私保护时停用普通网页抓拍。独立播放窗和模型仅抓视频，抓拍不调用识图。使用时请留意页面上本来就可见的信息。
+- `footprint` 的 offset 为 0 到 29，0 是今天，按本地自然日倒序展示至多 500 条。列表本地保存 30 个自然日，跨日写入或启动时清理。便签、记忆、闹钟、消息仅记活动类别。网页和影音过滤敏感标题。录屏隐私保护开启后，不显示已有浏览和听歌标题、不记新标题、不显示或新增 QQ 及星邮私聊足迹。
+- 星邮按 family、action 与 argsJson 中的会话类型区分群聊、私聊、漂流瓶、动态、广场和狼人杀。只显示类别，不转发收件人或正文。生活插件只做用餐、作息和日常状态提示。旁路反映工具活动，无法凭开始信号判断原生操作是否成功。
+
 ## 播放与隐私
+
+Windows 听歌使用独立公开播放视图，在其他应用内通过迷你条控制。面板 `music` 的 op 支持上述动作及 prev、favorite，后者传 bvid 切换收藏，最多 100 首。收起手机释放播放器。字幕和封面不可用时保留歌名、播放控制和音浪。没有 Windows 组件时仍可搜索、整理收藏。
+
+开启主动陪看后，按分 P 读取公开弹幕，匹配当前帧前 5 秒至后 1 秒，去重后至多 3 条。仅附在原有外部事件中。每分钟最多发起一次拉取，缓存当前分 P 15 分钟，失败静默降级。
 
 Windows 书签用手机内嵌播放器打开 BV 视频，保留分 P。通用播放器标题会替换为 BV 号。网页面板的公开阅读入口按链接读取正文，视频可转至简介或对应分 P。
 
@@ -47,7 +64,7 @@ B 站视频搜索只向指定的 HTTPS 搜索接口发送公开访客标识。�
 
 ## 接入 Phone App SDK
 
-详见[接入指南](EXTENSION_GUIDE.md)。内置应用占用 `stickers`。QQ 使用瞬时演出层，不注册常驻消息入口。旧版公开的 `slots.messages` 仍可由自定义应用注册，显式绑定的工具优先。
+详见[接入指南](EXTENSION_GUIDE.md)。内置应用占用 `stickers`、`music`、`album`、`footprint`。QQ 使用瞬时演出层，不注册常驻消息入口。旧版公开的 `slots.messages` 仍可由自定义应用注册，显式绑定的工具优先。
 
 ## QQ 与本地图库
 

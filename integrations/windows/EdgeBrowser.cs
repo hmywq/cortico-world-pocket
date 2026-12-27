@@ -31,7 +31,8 @@ sealed class EdgeBrowser : Panel {
     readonly Panel parent;
     readonly Action<object> send;
     readonly Action leave;
-    readonly Button mode,wide,play,sound;
+    readonly Button mode,wide,play,sound,snap;
+    bool dark;
     readonly string code,storage;
     readonly Form phone;
     readonly CancellationTokenSource life=new CancellationTokenSource();
@@ -58,13 +59,18 @@ sealed class EdgeBrowser : Panel {
         code=File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"edge.js"),System.Text.Encoding.UTF8);
         Dock=DockStyle.Fill;BackColor=Color.FromArgb(246,245,253);
         strip.Dock=DockStyle.Bottom;strip.Height=43;strip.WrapContents=false;
+        strip.SizeChanged+=delegate{
+            int unit=Math.Max(39,(strip.ClientSize.Width-11)/8);
+            foreach(Button b in strip.Controls)b.Width=b==mode?2*unit:unit;
+        };
         strip.BackColor=Color.FromArgb(243,241,253);strip.Padding=new Padding(2,3,0,0);
-        Add("返回",47,()=>{if(core!=null&&core.CanGoBack)core.GoBack();else leave();});
-        mode=Add("主动陪看",82,()=>send(new {type="cowatch",enabled=!active}));
-        wide=Add("横屏",47,()=>Expand(landscape==null));
-        play=Add("播放",48,()=>Toggle());
-        sound=Add("开声",48,()=>Sound());
-        Add("退出",47,leave);
+        Add("返回",42,()=>{if(core!=null&&core.CanGoBack)core.GoBack();else leave();});
+        mode=Add("主动陪看",64,()=>send(new {type="cowatch",enabled=!active}));
+        wide=Add("横屏",42,()=>Expand(landscape==null));
+        play=Add("播放",42,()=>Toggle());
+        sound=Add("开声",42,()=>Sound());
+        snap=Add("抓拍",44,()=>{snap.Enabled=false;send(new {type="edge-snap"});});
+        Add("退出",42,leave);
         var address=new Panel {Dock=DockStyle.Top,Height=visual?24:34};
         site.Dock=DockStyle.Fill;site.Padding=new Padding(9,0,5,0);
         site.ForeColor=Color.FromArgb(85,73,125);site.AutoEllipsis=true;site.TextAlign=ContentAlignment.MiddleLeft;
@@ -82,28 +88,45 @@ sealed class EdgeBrowser : Panel {
         SetMode(false);NoVideo();
     }
     Button Add(string label,int w,Action fn){
-        var b=new Button {Text=label,Width=w,Height=32,Font=new Font("Microsoft YaHei UI",8.5f),FlatStyle=FlatStyle.Flat,Margin=new Padding(0,2,1,0),
+        var b=new Button {Text=label,Width=w,Height=32,Font=new Font("Microsoft YaHei UI",12f,GraphicsUnit.Pixel),UseCompatibleTextRendering=true,FlatStyle=FlatStyle.Flat,Margin=new Padding(0,2,1,0),
           ForeColor=Color.FromArgb(71,58,106),BackColor=Color.White,Cursor=Cursors.Hand,TabStop=false};
         b.FlatAppearance.BorderSize=0;b.Click+=delegate{if(!disposed){send(new {type="touch"});fn();}};
         strip.Controls.Add(b);return b;
     }
+    public async void Saved(bool error){
+        if(disposed)return;
+        snap.Text=error?"重试":"已存";
+        await Task.Delay(1300);
+        if(!disposed){snap.Text="抓拍";snap.Enabled=true;}
+    }
+    public void Theme(bool night){
+        dark=night;
+        BackColor=strip.BackColor=night?Color.FromArgb(27,33,58):Color.FromArgb(243,241,253);
+        site.ForeColor=night?Color.White:Color.FromArgb(85,73,125);
+        foreach(Button b in strip.Controls){
+            b.BackColor=night?Color.FromArgb(45,52,84):Color.White;b.ForeColor=site.ForeColor;
+        }
+        SetMode(active);
+        SetStar(saved,false);
+    }
     public void SetMode(bool on){
         active=on;mode.Text=on?"安静播放":"主动陪看";
-        mode.BackColor=on?Color.FromArgb(108,74,192):Color.White;
-        mode.ForeColor=on?Color.White:Color.FromArgb(92,60,164);
+        mode.BackColor=on?Color.FromArgb(108,74,192):dark?Color.FromArgb(45,52,84):Color.White;
+        mode.ForeColor=on||dark?Color.White:Color.FromArgb(92,60,164);
         mode.Enabled=hasMedia||on;
     }
     public void SetStar(bool on,bool error){
         if(disposed||Visual)return;
         if(!error)saved=on;
         star.Text=error?"重试收藏":saved?"★ 已收藏":"☆ 收藏";
-        star.BackColor=saved?Color.FromArgb(255,237,205):Color.White;
+        star.BackColor=dark?Color.FromArgb(45,52,84):saved?Color.FromArgb(255,237,205):Color.White;
+        star.ForeColor=dark?Color.White:Color.FromArgb(85,73,125);
         star.Enabled=true;
     }
     async void PageChanged(bool loaded){
         if(disposed||Visual)return;
         int version=++pageVersion;
-        star.Enabled=false;star.Text="☆ 收藏";star.BackColor=Color.White;
+        star.Enabled=false;star.Text="☆ 收藏";star.BackColor=strip.BackColor;
         if(!loaded){send(new {type="edge-page"});return;}
         Dictionary<string,object> data=null;
         try{data=await Evaluate(new ActionData {kind="bookmark"});}catch{}
@@ -243,6 +266,12 @@ sealed class EdgeBrowser : Panel {
             var a=msg.action;
             if(core==null)await Start(msg.proxy);
             var token=life.Token;token.ThrowIfCancellationRequested();
+            if(a.kind=="still"&&!Visual&&Visible&&!hasMedia&&WebSurface.Public(core.Source)){
+                int v=generation;
+                var image=await WebSurface.Capture(core,null);
+                if(disposed||generation!=v)throw new InvalidOperationException();
+                return new {jpeg=image,seconds=0};
+            }
             if(a.kind=="frame"){
                 if(!hasMedia||!Visible||(landscape!=null&&landscape.WindowState==FormWindowState.Minimized))throw new InvalidOperationException();
                 return await WebSurface.Frame(core,msg.ticket,a.on);

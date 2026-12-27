@@ -7,7 +7,7 @@ import {memoryInfo} from '../src/native.ts'
 
 const template=readFileSync('sandbox/index.html','utf8')
 const apps=new PhoneApps(()=>{})
-apps.register({id:'album',name:'相册',icon:'image',actions:[],render:()=>({title:'星空',text:'<img src=x>'}),run(){}})
+apps.register({id:'gallery',name:'图集',icon:'image',actions:[],render:()=>({title:'星空',text:'<img src=x>'}),run(){}})
 const path='handoffs/手记.md'
 it.each([['comments','bili'],['subtitles','bili'],['page','page'],['visual','visual'],['search','search'],['info','info']])('浏览器恢复 %s 时来源有效',async(kind,expected)=>{
  const {emit,get}=await mount(true)
@@ -48,17 +48,17 @@ it('收藏栏提供 B 站，直达文章后可收藏、取消，标题纯文本'
  await get('#saveBook').onclick({preventDefault(){}})
  expect(api).toHaveBeenCalledWith('read',{kind:'bookmark',do:'remove',id:2})
 })
-it('首页五个内置入口同排，短屏的卡片、入口和首条便签适配可见高度',async()=>{
+it('首页保留原有首行和最近便签，双组件、壁纸和三个新入口同屏',async()=>{
  const {get}=await mount(false)
  const grid=get('.appgrid')
  expect([...grid.children].slice(0,5).map(b=>b.textContent)).toEqual(['闹钟','便签','浏览器','记忆','表情'])
  expect(get('#view .entry').textContent).toContain('星光')
  const css=readFileSync('web/phone.css','utf8')
  expect(css).toMatch(/\.appgrid\{[^}]*grid-template-columns:repeat\(5,/)
- // jsdom 不排版，限制短屏三块内容的高度。真实可见比例在 panel-test 页用元素边界复核。
- const compact=css.split('@container (max-height:560px)')[1]
- const height=selector=>parseFloat(compact.split(selector+'{')[1].match(/\bheight:([\d.]+)px/)[1])
- expect(height('#view button.sky')+height('.appgrid button')+height('.appgrid ~ .entry')+56).toBeLessThanOrEqual(284)
+ expect([...grid.children].slice(5,10).map(b=>b.textContent)).toEqual(['相册','听歌','足迹','壁纸','本机'])
+ expect(get('#mini').textContent).toContain('听歌')
+ expect(get('#trail').textContent).toContain('今日足迹')
+ expect(css).toContain('grid-template-rows:')
 })
 it('另一端改名时同步闲置输入框并恢复演出，保留未提交的型号草稿',async()=>{
  const {get,emit,phone}=await mount(true)
@@ -94,6 +94,10 @@ async function mount(shadow){
  const api=vi.fn(async(method,arg={})=>{
    switch(method){
      case 'state':return {phone:{phase:'using',held:true},display:{app:'home',action:'open',sequence:1},name:'月光',apps:apps.list()}
+     case 'theme':return {wall:'mist',mode:'light',...arg}
+     case 'footprint':return {items:[],date:'2026-12-27',offset:0}
+     case 'music':return {status:'idle',results:[],favorites:[]}
+     case 'album':return {total:0,items:[]}
      case 'notes':return {items:[{id:8,text:'星光',category:'日常',updated:1,tags:[]}],rev:0}
      case 'act':return {data:{name:arg.name},text:'',bytes:0,tokens:0}
      case 'bookmarks':return {items:[{id:0,title:'B 站',url:'https://m.bilibili.com/'},{id:1,title:'<img src=x>',url:'https://example.org/'}],saved,current}
@@ -303,7 +307,7 @@ it.each([true,false])('已有开机事件时首屏可点，扩展文本安全展
  expect(get('.sky')?.textContent).toContain('月光')
  get('#device').click()
  expect(get('#rename input').value).toBe('月光')
- await phone.openTab('album')
+ await phone.openTab('gallery')
  expect(get('#view').textContent).toContain('<img src=x>')
  expect(get('#view img')).toBeNull()
 })
@@ -328,4 +332,30 @@ it('侧滑详情，编辑中不被演出切走，取消不写，明确确认才�
  await vi.waitFor(()=>expect(get('#docBody').textContent).toBe('新稿'))
  expect(count()).toBe(1)
  expect(get('#toast').textContent).toContain('版本历史')
+})
+it('听歌切页保留封面，停止清除迷你条，壁纸和足迹可从桌面直达',async()=>{
+ const {phone,get,emit,api}=await mount(true)
+ const track={bvid:'BV1234567890',title:'风声 <img>',author:'原唱'}
+ emit({type:'music',data:{status:'playing',track,cover:'data:image/png;base64,AA=='}})
+ expect(get('#mini b').textContent).toBe(track.title)
+ await phone.openTab('album')
+ expect(get('#strip').hidden).toBe(false)
+ expect(get('#strip .artwork img')).toBeTruthy()
+ emit({type:'music',data:{status:'idle',track:null}})
+ expect(get('#strip').hidden).toBe(true)
+ await phone.openTab('home')
+ get('#light').click()
+ expect(api).toHaveBeenCalledWith('theme',{mode:'dark'})
+ get('[data-open="wallpaper"]').click()
+ expect(get('#walls .swatches').children).toHaveLength(4)
+ await phone.openTab('footprint')
+ expect(get('#timeline .dayBars').children).toHaveLength(24)
+})
+it('卡片和网格入口可分别点击，不因共用应用名漏绑',async()=>{
+ const {phone,get}=await mount(true)
+ for(const [trigger,selector] of [['.appgrid [data-open="music"]','#musicSearch'],['.appgrid [data-open="footprint"]','#timeline'],['.appgrid [data-open="about"]','#walls'],['#trail','#timeline'],['#mini .songLink','#musicSearch']]){
+   get(trigger).click()
+   await vi.waitFor(()=>expect(get(selector)).toBeTruthy(),{timeout:350})
+   await phone.openTab('home')
+ }
 })
