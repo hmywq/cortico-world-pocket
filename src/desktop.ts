@@ -28,6 +28,7 @@ const bounds=z.object({x:z.number().int(),y:z.number().int(),w:z.number().int(),
 export type Bounds=z.infer<typeof bounds>
 type Args=Record<string,unknown>
 const rpc=z.object({id:z.number().int(),method:z.enum(['state','notes','history','preview','organize','export','memory','memory-excerpts','memory-prepare','memory-cancel','memory-confirm','app-page','app-action','read','act','pin','preview-app','alarms','video','touch','picture',
+  'music','capture','badge-dismiss','footprint','theme','album','photo','photo-import','photo-prepare','photo-cancel','photo-delete','photo-note',
   'bookmarks','qq-dismiss','qq-tray','stickers','sticker-picture','sticker-edit','sticker-prepare','sticker-cancel','sticker-delete']),arg:z.record(z.string(),z.unknown())})
 
 export class Desktop {
@@ -94,12 +95,12 @@ export class Desktop {
   }
   constructor(private bot:string,private root:string,private invoke:(method:string,arg:Args)=>Promise<unknown>,
               private dismiss:()=>void,private place:(pos:Bounds)=>void,private activity:()=>void,private media:(m?:Media)=>void,private toggle:(enabled:boolean)=>void,
-              private bookmarksChanged:()=>void){}
+              private bookmarksChanged:()=>void,private visited?:(title:string)=>void){}
   state(){return this.child?{pid:this.child.pid,ready:this.ready,...this.position}:null}
   send(event:Args){
     if(this.ready&&this.child?.stdin.writable&&!this.exiting)this.child.stdin.write(JSON.stringify(event)+'\n')
   }
-  command(op:'scale'|'fold'|'unfold'){
+  command(op:'scale'|'fold'|'unfold'|'night'|'day'){
     if(this.child?.stdin.writable&&!this.exiting)this.child.stdin.write(op+'\n')
   }
   open(){
@@ -131,6 +132,10 @@ export class Desktop {
         if(!this.guard)return
         this.page=bookmarkPage(event.data?.url,event.data?.title)
         this.bookmarksChanged()
+        if(this.page)this.visited?.(this.page.title)
+      }else if(event?.type==='edge-snap'){
+        this.activity()
+        void this.invoke('capture',{}).then(()=>this.send({type:'edge-saved'}),()=>this.send({type:'edge-saved',error:true}))
       }else if(event?.type==='edge-bookmark'){
         if(!this.page||!this.guard)return
         this.activity()
@@ -147,7 +152,7 @@ export class Desktop {
         if(!request.success)return
         const {id,method,arg}=request.data
         this.markReady()
-        if(method!=='state'&&method!=='sticker-picture'&&method!=='qq-tray')this.activity()
+        if(!['state','sticker-picture','qq-tray','photo','footprint','theme'].includes(method))this.activity()
         this.invoke(method,arg).then(value=>{
           if(child===this.child)this.send({id,value})
         },()=>{if(child===this.child)this.send({id,error:method==='memory-confirm'?'未核实写入结果，请重读文件后核对':'操作未完成，请检查内容与状态'})})

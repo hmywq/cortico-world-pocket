@@ -1,6 +1,9 @@
 import {DatabaseSync} from 'node:sqlite'
 import {createHash} from 'node:crypto'
 import {z} from 'zod'
+import type {Track} from './music.ts'
+import {Footprint} from './footprint.ts'
+import {theme} from './album.ts'
 import {Bookmarks} from './bookmarks.ts'
 
 const base={rev:z.number().int().nonnegative(),requestId:z.string().min(1).max(100)}
@@ -19,11 +22,16 @@ type Receipt={rev:number,changed:number,id?:number}
 
 export class Notes {
   private db:DatabaseSync
+  readonly footprint:Footprint
   readonly bookmarks:Bookmarks
   constructor(file:string) {
     this.db=new DatabaseSync(file)
+    this.footprint=new Footprint(this.db)
     this.bookmarks=new Bookmarks(this.db)
     this.db.exec(`PRAGMA busy_timeout=2000;
+      CREATE TABLE IF NOT EXISTS favorites(bvid TEXT PRIMARY KEY,title TEXT,author TEXT,duration TEXT);
+      CREATE TABLE IF NOT EXISTS appearance(singleton INTEGER PRIMARY KEY CHECK(singleton=1),mode TEXT,wall TEXT,image TEXT);
+      CREATE TABLE IF NOT EXISTS photo_notes(note INTEGER PRIMARY KEY,photo TEXT);
       CREATE TABLE IF NOT EXISTS handset(singleton INTEGER PRIMARY KEY CHECK(singleton=1), name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sticker_edits(hash TEXT PRIMARY KEY, fields TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS notes(id INTEGER PRIMARY KEY AUTOINCREMENT,text TEXT NOT NULL,category TEXT NOT NULL,
@@ -39,6 +47,14 @@ export class Notes {
       CREATE TRIGGER IF NOT EXISTS note_delete AFTER DELETE ON notes BEGIN
         DELETE FROM search WHERE rowid=old.id; END;`)
   }
+  favorites(){return this.db.prepare('SELECT * FROM favorites ORDER BY rowid DESC').all() as Track[]}
+  favorite(t:Track){
+    if(this.db.prepare('DELETE FROM favorites WHERE bvid=?').run(t.bvid).changes)return
+    if(this.favorites().length>=100)throw Error('歌单已满，请先移除一首')
+    this.db.prepare('INSERT INTO favorites VALUES(?,?,?,?)').run(t.bvid,t.title,t.author,t.duration)
+  }
+  theme(input:unknown={}){return theme(this.db,input)}
+  photo(note:number){return this.db.prepare('SELECT photo FROM photo_notes WHERE note=?').get(note)?.photo}
   get name(){return String(this.db.prepare('SELECT name FROM handset WHERE singleton=1').get()?.name??'口袋手机')}
   // Save only fields explicitly edited on the handset. qq-final can flush a
   // stale in-memory index later, including on shutdown.
@@ -94,7 +110,7 @@ export class Notes {
     if(format==='json')return JSON.stringify(all,null,2)
     return all.map(n=>'## '+new Date(n.updated).toISOString()+' · '+n.category+(n.pinned?' · 置顶':'')+(n.archived?' · 已归档':'')+'\n\n'+n.text+'\n\n'+n.tags.map(t=>'#'+t).join(' ')).join('\n\n')
   }
-  mutate(input:unknown):Receipt {
+  mutate(input:unknown,photo?:string):Receipt {
     const parsed=write.safeParse(input)
     if(!parsed.success)throw Error('请检查便签内容、请求编号和版本')
     const cmd=parsed.data
@@ -123,6 +139,7 @@ export class Notes {
         } else result.id=Number(this.db.prepare('INSERT INTO notes(text,category,tags,pinned,updated) VALUES(?,?,?,?,?)').run(...fields).lastInsertRowid)
       } else if(cmd.op==='delete') {
         saveVersion(this.find(cmd.id))
+        this.db.prepare('DELETE FROM photo_notes WHERE note=?').run(cmd.id)
         this.db.prepare('DELETE FROM notes WHERE id=?').run(cmd.id)
         this.db.prepare('DELETE FROM archive WHERE id=?').run(cmd.id)
       } else if(cmd.op==='archive') {
@@ -137,6 +154,7 @@ export class Notes {
         result.changed=Number(this.db.prepare('UPDATE notes SET archived=0,category=(SELECT category FROM archive WHERE archive.id=notes.id) WHERE id IN (SELECT id FROM archive)').run().changes)
         this.db.exec('DELETE FROM archive')
       }
+      if(photo&&result.id)this.db.prepare('INSERT INTO photo_notes VALUES(?,?)').run(result.id,photo)
       this.db.prepare('INSERT INTO receipts VALUES(?,?,?,?)').run(rev,cmd.requestId,hash,JSON.stringify(result))
       this.db.exec('COMMIT')
       return result

@@ -83,6 +83,7 @@ async function demoAlarm(a:Record<string,unknown>){
   return world.panel('read',{kind:'alarms'})
 }
 const fixed:Record<string,string>={
+  '/life.js':'web/life.js',
   '/stickers.js':'web/stickers.js',
   '/':'sandbox/index.html','/app.js':'sandbox/app.js','/lab.css':'sandbox/lab.css','/stage.js':'sandbox/stage.js',
   '/shape.js':'sandbox/shape.js','/pocket-prop.js':'integrations/figure-shared/pocket-prop.js',

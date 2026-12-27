@@ -51,6 +51,10 @@ export function geminiKit(kit,base,state) {
         notes:'M-5 -4H5M-5 0H5M-5 4H1',
         qq:'M-6 6L-5 3Q-7 1 -7 -1Q-7 -6 0 -6T7 -1Q7 4 0 4H-2ZM-3 -1h.1M0 -1h.1M3 -1h.1',
         stickers:'M6 1V-2Q6 -6 2 -6H-2Q-6 -6 -6 -2V2Q-6 6 -2 6H1L6 1H4Q1 1 1 4V6M-2.5 -2v.4M2 -2v.4M-3 1Q-2 3 0 2',
+        album:'M-6 -5H6V5H-6ZM-6 3L-2 -1L1 2L3 0L6 3M2 -3h1',
+        music:'M-3 3V-4L5 -6V1M-3 3a2 2 0 1 1 -1 -1M5 1a2 2 0 1 1 -1 -1',
+        footprint:'M-5 -6V3L0 -1L5 3V-6M-5 6H5',
+        starpost:'M-7 -5H7V5H-7ZM-7 -5L0 1L7 -5',
         about:'M0 -6a6 6 0 1 0 .01 0M0 -3v.2M-1 0H0V3M-1.4 3H1.4',
         video:'M-3 -5L5 0 -3 5Z',browser:'M0 -6a6 6 0 1 0 .01 0M-5 0H5M0 -6Q6 0 0 6Q-6 0 0 -6'
       })[s.app]??'M0 -7Q1 -1 7 0Q1 1 0 7Q-1 1 -7 0Q-1 -1 0 -7Z')

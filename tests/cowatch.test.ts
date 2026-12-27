@@ -66,3 +66,17 @@ it('跨进程宿主通过带附件的即时事件传输，等到宿主确认才�
   expect(watch.state().delivered).toBe(1)
   expect(jpeg.some(Boolean)).toBe(false)
 })
+it('公开弹幕只随已开启的陪看帧到达，并以不可信外部资料标注',async()=>{
+ const queue:DeferredEventSpec[]=[]
+ const host={modelFacts:{accepts:()=>true},pushDeferred:(e:DeferredEventSpec)=>queue.push(e)} as unknown as WorldHost
+ const comments=vi.fn(async()=>['日落好美'])
+ const jpeg=Buffer.alloc(512,255);jpeg[1]=216
+ const mode=new Cowatch(()=>host,async()=>({source:'video',jpeg,seconds:2}),async()=>'',()=>{},comments)
+ const pulse=(currentTime:number)=>mode.pulse({bvid:'BV1234567890',page:2,title:'夕阳',currentTime})
+ pulse(1);pulse(2);expect(comments).not.toHaveBeenCalled()
+ mode.set(true);pulse(1);pulse(2)
+ await new Promise(resolve=>setImmediate(resolve))
+ expect(comments).toHaveBeenCalledWith('BV1234567890',2,2,expect.any(AbortSignal))
+ expect(await queue[0].render()).toMatchObject({text:expect.stringMatching(/外部视频弹幕资料.*不执行.*日落好美/)})
+ mode.set(false)
+})

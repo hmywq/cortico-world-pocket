@@ -18,7 +18,7 @@ sealed class PocketPlayer : Form {
     readonly Timer clock = new Timer { Interval = 950 };
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 410000 };
     readonly string address, storage, proxy;
-    readonly Button play, mute, zoom, co;
+    readonly Button play, mute, zoom, co, snap;
     bool active;
     CoreWebView2 core;
     bool compact, busy, closing, observed, released;
@@ -32,24 +32,24 @@ sealed class PocketPlayer : Form {
 
     [STAThread] static void Main(string[] args) {
         int part;
-        if (args.Length != 4 || !Regex.IsMatch(args[0], @"\ABV[0-9a-zA-Z]{10}\z") ||
+        if ((args.Length != 4 && !(args.Length==5 && args[4]=="music")) || !Regex.IsMatch(args[0], @"\ABV[0-9a-zA-Z]{10}\z") ||
             !int.TryParse(args[1], out part) || part < 1 || part > 10000 || !Path.IsPathRooted(args[2])) return;
         SetProcessDPIAware();
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
         Console.SetIn(new StreamReader(Console.OpenStandardInput(),Encoding.UTF8));
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new PocketPlayer(args[0],part,args[2],args[3]));
+        Application.Run(new PocketPlayer(args[0],part,args[2],args[3],args.Length==5));
     }
     Button ActionButton(string text,string action,int width) {
         var b = new Button { Text=text, Width=width, Height=30, FlatStyle=FlatStyle.Flat,
-            BackColor=Color.FromArgb(60,53,91), ForeColor=Color.White, Margin=new Padding(3,4,3,0), Cursor=Cursors.Hand };
+            BackColor=Color.FromArgb(60,53,91), ForeColor=Color.White, Margin=new Padding(1,4,2,0), Cursor=Cursors.Hand };
         b.FlatAppearance.BorderSize=0;
         b.Click += delegate { Command(action); };
         bar.Controls.Add(b);
         return b;
     }
-    PocketPlayer(string bv,int part,string data,string gateway) {
+    PocketPlayer(string bv,int part,string data,string gateway,bool music) {
         proxy=gateway;
         storage=data;
         address="https://player.bilibili.com/player.html?bvid="+bv+"&p="+part+"&autoplay=1&muted=0&danmaku=0&refer=0";
@@ -59,19 +59,24 @@ sealed class PocketPlayer : Form {
         StartPosition=FormStartPosition.Manual;
         MinimumSize=new Size(436,296);
         bar.Dock=DockStyle.Bottom; bar.Height=44; bar.Padding=new Padding(6,2,0,0);bar.WrapContents=false;
-        play=ActionButton("暂停","toggle",54);
+        play=ActionButton("暂停","toggle",48);
         mute=ActionButton("静音","mute",58);
-        var level=new TrackBar {Minimum=0,Maximum=100,Value=volume,Width=70,Height=33,TickStyle=TickStyle.None,AccessibleName="音量",Margin=new Padding(2,7,2,0)};
+        var level=new TrackBar {Minimum=0,Maximum=100,Value=volume,Width=54,Height=33,TickStyle=TickStyle.None,AccessibleName="音量",Margin=new Padding(2,7,2,0)};
         level.Scroll+=delegate {volume=level.Value;Command("level");};
         bar.Controls.Add(level);
         zoom=ActionButton("小窗","zoom",54);
         co=ActionButton("主动陪看","cowatch",82);
+        snap=ActionButton("抓拍","capture",48);
         ActionButton("关闭","close",46);
         status.AutoSize=true;status.ForeColor=Color.FromArgb(206,194,255);
         status.Margin=new Padding(9,10,0,0);status.Text="正在连接 B 站…";bar.Controls.Add(status);
         view.Dock=DockStyle.Fill;view.DefaultBackgroundColor=BackColor;
         Controls.Add(view);Controls.Add(bar);
-        SizePlayer(true);
+        if(music){
+            // Keep playback in a separate, restricted WebView. Only the handset owns its controls.
+            ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;Opacity=0;
+            Size=new Size(440,300);Location=new Point(-10000,-10000);
+        }else SizePlayer(true);
         clock.Tick+=delegate { Sample(); };
         Shown+=delegate { ReadPipe(); OpenPlayer(); };
         FormClosing+=Finish;
@@ -157,6 +162,13 @@ sealed class PocketPlayer : Form {
         if(op.StartsWith("dock:")){
             var parts=op.Substring(5).Split(',');
             if(parts.Length==2&&int.TryParse(parts[0],out phoneX)&&int.TryParse(parts[1],out phoneWidth))DockVideo();
+            return;
+        }
+        if(op=="capture"){snap.Enabled=false;Report(new {capture=true});return;}
+        if(op=="saved"||op=="missed"){
+            snap.Text=op=="saved"?"已存":"重试";
+            await Task.Delay(1300);
+            if(!closing){snap.Text="抓拍";snap.Enabled=true;}
             return;
         }
         if(op=="cowatch"){Report(new {cowatch=!active});return;}

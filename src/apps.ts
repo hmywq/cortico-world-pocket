@@ -12,6 +12,9 @@ const installed=[
   }},
   {id:'memory',name:'记忆',icon:'library',actions:{}},
   {id:'stickers',name:'表情',icon:'smile',actions:{pick:'emotion? q? 按情绪或短别名挑图，复制标记给 QQ'}},
+  {id:'album',name:'相册',icon:'images',actions:{capture:'抓拍当前视频帧'}},
+  {id:'music',name:'听歌',icon:'music-2',actions:{song:'do:search q / play bvid / pause / resume / next / list / stop'}},
+  {id:'footprint',name:'足迹',icon:'footprints',actions:{}},
   {id:'about',name:'关于本机',icon:'smartphone',actions:{rename:'name'}}
 ] as const
 const key=z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/)

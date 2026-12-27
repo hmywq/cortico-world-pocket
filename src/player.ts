@@ -21,7 +21,7 @@ export interface Player {
   control(op:Command):void
   dock?(position:Bounds):void
   state():Video|null
-  listen?(sample:()=>void,toggle:(on:boolean)=>void):void
+  listen?(sample:()=>void,toggle:(on:boolean)=>void,capture?:()=>Promise<unknown>):void
   mode?(enabled:boolean):void
   frame(signal:AbortSignal,auto?:boolean):Promise<Shot>
 }
@@ -34,14 +34,15 @@ export class VideoWindow implements Player {
   private position?:Bounds
   private sample?:()=>void
   private toggle?:(enabled:boolean)=>void
-  listen(sample:()=>void,toggle:(enabled:boolean)=>void){this.sample=sample;this.toggle=toggle}
+  private capture?:()=>Promise<unknown>
+  listen(sample:()=>void,toggle:(enabled:boolean)=>void,capture?:()=>Promise<unknown>){this.sample=sample;this.toggle=toggle;this.capture=capture}
   mode(enabled:boolean){if(this.child?.stdin.writable)this.child.stdin.write((enabled?'active':'quiet')+'\n')}
   dock(position:Bounds){
     this.position=position
     if(this.child?.stdin.writable)this.child.stdin.write('dock:'+position.x+','+position.w+'\n')
   }
   private reply?:(raw?:string)=>void
-  constructor(private root:string,private closed:()=>void){}
+  constructor(private root:string,private closed:()=>void,private music=false){}
   state(){return this.video}
   async open(bvid:string,page:number){
     const bin=executable('PocketPlayer')
@@ -50,11 +51,11 @@ export class VideoWindow implements Player {
     this.changing=true
     try{
       await this.close()
-      const profile=join(this.root,'pocket','webview')
+      const profile=join(this.root,'pocket',this.music?'music-view':'webview')
       mkdirSync(profile,{recursive:true})
       const env=childEnv()
       const guard=await networkGuard()
-      const child=this.child=spawn(bin,[bvid,String(page),profile,guard.server],{env,stdio:'pipe',shell:false})
+      const child=this.child=spawn(bin,[bvid,String(page),profile,guard.server,...this.music?['music']:[]],{env,stdio:'pipe',shell:false})
       this.video={bvid,page,pid:child.pid}
       child.stdin.on('error',()=>{})
       if(this.position)this.dock(this.position)
@@ -66,7 +67,14 @@ export class VideoWindow implements Player {
         try{
           const r=report.safeParse(JSON.parse(line))
           if(r.success){this.video.media=r.data;this.sample?.()}
-          else {const result=JSON.parse(line);if(typeof result.cowatch==='boolean')this.toggle?.(result.cowatch)}
+          else {
+            const result=JSON.parse(line)
+            if(typeof result.cowatch==='boolean')this.toggle?.(result.cowatch)
+            if(result.capture===true&&this.capture){
+              const finish=(msg:string)=>{if(child.stdin.writable)child.stdin.write(msg+'\n')}
+              void this.capture().then(()=>finish('saved'),()=>finish('missed'))
+            }
+          }
         }catch{ /* Invalid diagnostics are never shown or returned to the model. */ }
       })
       this.exited=new Promise(resolve=>{

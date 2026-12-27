@@ -92,6 +92,8 @@ export function signWbi(params: Record<string, string | number>, images: WbiImag
 }
 
 export class BiliClient {
+  private covers = new Map<string,string>();
+  cover(bvid:string) { return this.covers.get(bvid); }
   private wbi?: { images: WbiImages; expiresAtMs: number };
   private visitor?: { cookie: string; expiresAtMs: number };
 
@@ -322,6 +324,13 @@ export class BiliClient {
         if (typeof video.bvid !== 'string') return [];
         const bvid = video.bvid;
         if (!/^BV[0-9A-Za-z]{10}$/.test(bvid) || !Number.isSafeInteger(video.aid) || Number(video.aid) <= 0) return [];
+        if (typeof video.pic === 'string') {
+          const pic=video.pic.replace(/^http:|^(?=\/\/)/,'https:');
+          if (/^https:\/\/i[0-9]\.hdslb\.com\/bfs\/[a-zA-Z0-9/_-]+\.(?:png|jpg|jpeg|webp)$/.test(pic)) {
+            if(this.covers.size>=100)this.covers.delete(this.covers.keys().next().value!);
+            this.covers.set(bvid,pic);
+          }
+        }
         return [{ kind: 'result', value: { bvid, aid: id(video.aid, 'aid', 'protocol_error'), title: decodeTitle(text(video.title)),
           author: text(video.author), duration: text(video.duration) } }];
       });

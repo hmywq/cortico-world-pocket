@@ -25,6 +25,7 @@ export interface Address { address: string; family: number }
 export type Resolver = (hostname: string) => Promise<Address[]>;
 export interface PublicResponse { url: string; status: number; headers: Record<string, string>; body: Buffer }
 export interface GetOptions {
+  rawComments?: boolean;
   headers?: Record<string, string>; allowHost?: (hostname: string) => boolean;
 }
 export interface ReadOperation {
@@ -189,9 +190,11 @@ class Operation implements ReadOperation {
           return;
         }
         const encoding = normalized['content-encoding']?.toLowerCase();
-        const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'deflate' ? createInflate()
+        // Bilibili's XML endpoint labels raw DEFLATE as HTTP deflate. Its parser bounds both forms.
+        const rawComments = options.rawComments && url.origin === 'https://comment.bilibili.com' && /^\/\d+\.xml$/.test(url.pathname) && encoding === 'deflate';
+        const decoder = encoding === 'gzip' ? createGunzip() : encoding === 'deflate' && !rawComments ? createInflate()
           : encoding === 'br' ? createBrotliDecompress() : null;
-        if (encoding && encoding !== 'identity' && !decoder) {
+        if (encoding && encoding !== 'identity' && !decoder && !rawComments) {
           response.destroy();
           reject(new ReadError('protocol_error', '不支持的响应压缩格式。'));
           return;
