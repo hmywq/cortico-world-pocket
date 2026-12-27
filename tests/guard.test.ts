@@ -24,11 +24,18 @@ describe('代码安检门（行数上限与历史热点棘轮）',()=>{
     expect(inspectLines('tests/sample.test.ts',makeLines(TEST_LINE_LIMIT+1))).not.toBeNull()
   })
 
+  it('手机入口退出历史名单后执行 400 行硬上限',()=>{
+    expect(Object.hasOwn(LEGACY_LIMITS,'src/index.ts')).toBe(false)
+    expect(inspectLines('src/index.ts',makeLines(400))).toBeNull()
+    expect(inspectLines('src/index.ts',makeLines(401))?.limit).toBe(400)
+  })
+
   it('历史热点文件实行只降不增棘轮，多涨一行立即拦截',()=>{
-    const cap=LEGACY_LIMITS['src/index.ts']
-    expect(inspectLines('src/index.ts',makeLines(cap))).toBeNull()
-    expect(inspectLines('src/index.ts',makeLines(cap-20))).toBeNull()
-    const grown=inspectLines('src/index.ts',makeLines(cap+1))
+    const path='web/phone.js'
+    const cap=LEGACY_LIMITS[path]
+    expect(inspectLines(path,makeLines(cap))).toBeNull()
+    expect(inspectLines(path,makeLines(cap-20))).toBeNull()
+    const grown=inspectLines(path,makeLines(cap+1))
     expect(grown).not.toBeNull()
     expect(grown?.reason).toContain('历史热点棘轮上限')
   })

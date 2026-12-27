@@ -9,7 +9,6 @@ export const WARN_LINE_THRESHOLD=300
 
 // 历史已超 400 行的热点文件：实行「只降不增」棘轮，减到 400 行以下后从本表移除
 export const LEGACY_LIMITS=Object.freeze({
-  'src/index.ts':808,
   'web/phone.js':531,
   'web/phone.css':446,
   'src/surf/bili.ts':421,
