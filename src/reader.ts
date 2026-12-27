@@ -85,7 +85,7 @@ export class Reader {
   private subtitles?:{id:string,until:number,material:Material}
   private image?:{ref:string,data:NonNullable<Material['image']>}
   constructor(private client=new PublicClient()){}
-  clear(){this.cache.clear();this.image=undefined;this.subtitles=undefined}
+  clear(){this.cache.clear();this.image=undefined;this.subtitles=undefined;this.bili=undefined}
   pageUrl(ref:string){
     try{return this.cache.source(ref,SURFING_DEFAULTS).url}
     catch{return ''} // A search snapshot can be read but has no single page to save.
@@ -217,7 +217,7 @@ export class Reader {
       const text=body.slice(at,end).replace(/\[(?:L\d*)?$|[\ud800-\udbff]$/,'')
       const next=at+text.length,local=take<rows.length||next<body.length
       const more=local?after(take,next):m.nextBatch!=null&&m.kind!=='site-search'&&!m.sourceTruncated?batch:undefined
-      return {ok:true,...meta,text:text||undefined,items:take>start?rows.slice(start,take):undefined,cursor:more}
+      return {ok:true,...meta,text:text||undefined,items:take>start||m.kind==='search'&&!rows.length?rows.slice(start,take):undefined,cursor:more}
     }
     const fits=(take:number,end:number)=>estimateTokens(JSON.stringify(pack(take,end)))<=800
     let take=start,lo=at,hi=Math.min(body.length,at+2750)

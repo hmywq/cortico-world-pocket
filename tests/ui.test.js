@@ -193,12 +193,13 @@ it('草稿同步到输入框且不误发，历史左右分列，正式执行后�
    play({})
    expect(get('.qqPhase').textContent).toContain('正在输入')
    const input=get('.composer span')
-   const history=[{side:'left',text:'你看月亮'},{side:'right',text:'真圆啊'}]
+   const history=[{side:'left',text:'你看月亮'},{side:'right',text:'真圆啊',sticker:'sticker-123456789abcdef0.png'}]
    play({text:'好',history})
    expect(get('.composer span')).toBe(input)
    expect(input.textContent).toBe('好')
    expect(get('.qqHistory .left').textContent).toContain('你看月亮')
    expect(get('.qqHistory .right').textContent).toContain('真圆啊')
+   expect(get('.qqHistory .right > .qqHistoryStack > p + img')?.alt).toBe('表情')
    const ready={history,text:'好想拍下来',sticker:'sticker-123456789abcdef0.png'}
    play(ready)
    vi.advanceTimersByTime(2000)
@@ -226,11 +227,11 @@ it('草稿同步到输入框且不误发，历史左右分列，正式执行后�
    expect(get('#qqStage')).toBeNull()
  }finally{vi.useRealTimers()}
 })
-it.each([5,26,30])('QQ %i 字带表情在 1.3 秒内依次输入、选图、发送、浮出，续期不重播',async length=>{
+it.each([5,26,30,85,240])('QQ %i 字带表情在 1.2 秒内依次输入、选图、发送、浮出，续期不重播',async length=>{
  const {get,emit,api}=await mount(true)
  vi.useFakeTimers()
  try{
-   const show={target:'私聊',kind:'发送消息',text:'月亮很圆呀'.repeat(6).slice(0,length),sticker:'sticker-123456789abcdef0.png',at:Date.now(),until:Date.now()+28000}
+   const show={target:'私聊',kind:'发送消息',text:'月亮很圆呀'.repeat(48).slice(0,length),sticker:'sticker-123456789abcdef0.png',at:Date.now(),until:Date.now()+28000}
    const play=(patch={})=>emit({type:'qq',show:{...show,...patch}})
    play()
    const stage=get('#qqStage')
@@ -252,12 +253,18 @@ it.each([5,26,30])('QQ %i 字带表情在 1.3 秒内依次输入、选图、发�
    while(Date.now()-show.at<1200&&!get('.composer b.sending'))vi.advanceTimersByTime(10)
    expect(get('.composer b').classList.contains('sending')).toBe(true)
    expect(get('.utterance').hidden).toBe(true)
-   vi.advanceTimersByTime(1300-(Date.now()-show.at))
+   expect(Date.now()-show.at+110+170).toBeLessThanOrEqual(1200)
+   const chat=get('.chatBody')
+   // jsdom has no layout. A tall bubble adds 600 px of scrollable content when posted.
+   Object.defineProperties(chat,{scrollHeight:{value:850},clientHeight:{value:250}})
+   vi.advanceTimersByTime(110)
    expect(get('.utterance').hidden).toBe(false)
    expect(get('.qqBubble').textContent).toBe(show.text)
    expect(get('.qqSticker img')).toBe(img)
    expect(get('.qqTray').hidden).toBe(true)
    expect(get('.composer .typing')).toBeNull()
+   vi.advanceTimersByTime(1200-(Date.now()-show.at))
+   expect(chat.scrollTop).toBe(600)
    vi.advanceTimersByTime(26700)
    expect(get('#qqStage')).toBe(stage)
    play({at:Date.now(),until:Date.now()+28000})

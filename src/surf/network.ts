@@ -74,13 +74,18 @@ function responseHeaders(headers: IncomingHttpHeaders): Record<string, string> {
     .map(([key, value]) => [key, Array.isArray(value) ? value.join(', ') : value]));
 }
 
-export function requestHeaders(options: GetOptions): Record<string, string> {
+export const biliVisitorCookie = /^buvid3=[a-zA-Z0-9._%+/-]{1,128}={0,2}(?:; buvid4=[a-zA-Z0-9._%+/-]{1,128}={0,2})?$/;
+
+export function requestHeaders(options: GetOptions, url?: URL): Record<string, string> {
   const headers: Record<string, string> = {
     'user-agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36',
     'accept-encoding': 'gzip, deflate, br', accept: '*/*', 'accept-language': 'zh-CN,zh;q=0.9',
   };
   for (const [key, value] of Object.entries(options.headers ?? {})) {
     if (['accept', 'accept-language', 'referer', 'user-agent'].includes(key.toLowerCase())) headers[key.toLowerCase()] = value;
+    // Recheck the actual destination on every hop. Never forward general cookies.
+    if (key === 'cookie' && url?.origin === 'https://api.bilibili.com' && url.pathname === '/x/web-interface/wbi/search/type'
+      && biliVisitorCookie.test(value)) headers.cookie = value;
   }
   return headers;
 }
@@ -166,7 +171,7 @@ class Operation implements ReadOperation {
   }
 
   private request(url: URL, addresses: Address[], options: GetOptions, body?: string): Promise<PublicResponse> {
-    const headers = { ...requestHeaders(options), ...(body === undefined ? {} : { 'content-type': 'application/json' }) };
+    const headers = { ...requestHeaders(options, url), ...(body === undefined ? {} : { 'content-type': 'application/json' }) };
     const connection: Pick<TcpNetConnectOpts, 'autoSelectFamily' | 'autoSelectFamilyAttemptTimeout'> = {
       autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 1000,
     };

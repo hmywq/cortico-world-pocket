@@ -208,15 +208,18 @@ function chatHistory(root,rows,api){
  for(const row of rows??[]){
    const entry=list.ownerDocument.createElement('div')
    entry.className=row.side==='right'?'right':'left'
+   const stack=list.ownerDocument.createElement('div')
+   stack.className='qqHistoryStack'
+   entry.append(stack)
    if(row.text){
      const text=list.ownerDocument.createElement('p')
      text.textContent=row.text
-     entry.append(text)
+     stack.append(text)
    }
    if(row.side==='right'&&row.sticker){
      const img=list.ownerDocument.createElement('img')
      img.alt='表情'
-     entry.append(img)
+     stack.append(img)
      void loadImage(img,row.sticker,api)
    }
    list.append(entry)
@@ -248,6 +251,18 @@ export function qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate}){
    clearTimeout(timer)
    if(scrollFrame)cancelAnimationFrame(scrollFrame)
    scrollFrame=undefined
+ }
+ // Native smooth scrolling takes longer for taller bubbles. Finish with the send animation.
+ function scrollToEnd(node,duration){
+   const from=node.scrollTop,end=node.scrollHeight-node.clientHeight
+   if(end<=from||reduced()){node.scrollTop=end;return}
+   const start=performance.now()
+   const scroll=now=>{
+     const progress=Math.min(1,Math.max(0,(now-start)/duration))
+     node.scrollTop=from+(end-from)*(1-(1-progress)**3)
+     if(progress<1)scrollFrame=requestAnimationFrame(scroll)
+   }
+   scrollFrame=requestAnimationFrame(scroll)
  }
  function hide(){
    clearTimeout(expiry);cancel()
@@ -297,6 +312,11 @@ export function qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate}){
    const button=composer.querySelector('b'),bubble=row.querySelector('.qqBubble')
    const chat=el.querySelector('.chatBody')
    const bottom=()=>{chat.scrollTop=chat.scrollHeight}
+   const write=value=>{
+     input.textContent=value
+     input.scrollTop=input.scrollHeight
+     bottom()
+   }
    const status=()=>{phase.textContent=previous.done?'动作结束':previous.kind}
    if(rebuild||JSON.stringify(prior?.history)!==JSON.stringify(show.history))chatHistory(el,show.history,api)
    if(same){
@@ -317,8 +337,7 @@ export function qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate}){
    if(show.draft){
      phase.textContent='正在输入…'
      input.classList.toggle('typing',!reduced())
-     input.textContent=show.text??''
-     bottom()
+     write(show.text??'')
      return
    }
    const text=show.text||(file?'':show.kind)
@@ -339,7 +358,7 @@ export function qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate}){
      }
      row.hidden=false
      status()
-     bottom()
+     scrollToEnd(chat,150)
      animate(row,[{opacity:0,transform:'translateY(22px) scale(.94)'},{opacity:1,transform:'none'}],170)
    }
    function send(){
@@ -357,15 +376,8 @@ export function qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate}){
    }
    function swipe(){
      const grid=tray.querySelector('.qqGrid')
-     const end=grid.scrollHeight-grid.clientHeight
-     if(end>0){
-       const start=performance.now()
-       const scroll=now=>{
-         const progress=Math.min(1,Math.max(0,(now-start)/190))
-         grid.scrollTop=end*(1-(1-progress)**3)
-         if(progress<1)scrollFrame=requestAnimationFrame(scroll)
-       }
-       scrollFrame=requestAnimationFrame(scroll)
+     if(grid.scrollHeight>grid.clientHeight){
+       scrollToEnd(grid,190)
        animate(tray.querySelector('.finger'),[
          {opacity:0,transform:'translateY(28px)'},{opacity:1,offset:.2},
          {opacity:1,offset:.72},{opacity:0,transform:'translateY(-38px)'}],215)
@@ -386,22 +398,22 @@ export function qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate}){
    }
    if(reduced()||!file&&(!show.text||show.text==='内容已隐藏'))return post()
    if(fromDraft||!text){
-     input.textContent=text
+     write(text)
      timer=setTimeout(select,fromDraft?85:50)
      return
    }
    phase.textContent='正在输入'
    input.classList.add('typing')
    const chars=Array.from(text)
-   // Schedule from one clock so delayed browser timers don't add up across a sentence.
-   const steps=Math.min(18,chars.length),gap=Math.min(70,330/Math.max(1,steps-1))
-   const start=performance.now()+40
+   // Advance by elapsed time, leaving room for the sticker drawer and send animation.
+   const steps=Math.min(file?9:20,chars.length),gap=Math.min(70,(file?130:330)/Math.max(1,steps-1))
+   const start=performance.now()+20
    let step=0
    function type(){
-     step++
-     input.textContent=chars.slice(0,Math.ceil(chars.length*step/steps)).join('')
-     timer=step<steps?setTimeout(type,Math.max(0,start+step*gap-performance.now())):setTimeout(select,55)
+     step=Math.max(step+1,1+Math.floor((performance.now()-start)/gap))
+     write(chars.slice(0,Math.ceil(chars.length*step/steps)).join(''))
+     timer=step<steps?setTimeout(type,Math.max(0,start+step*gap-performance.now())):setTimeout(select,35)
    }
-   timer=setTimeout(type,40)
+   timer=setTimeout(type,20)
  }
 }
