@@ -9,7 +9,7 @@ export async function attachBody(id,base,opts,makeFigure,external) {
   const {host,kit}=opts
   const profile=profileFor(id)
   const prop=profile.kind==='frames'?null:mountProp(host.root,profile)
-  let lastStatus=null, lastMode='',stageState,body,held=false, priorStill=false
+  let lastStatus=null, lastMode='',stageState,body,held=false, priorStill=false,airborne=false
   const own=!external && createPhone(s=>{stageState=s;drawProp()})
   const current=()=>external?external():stageState??own.state()
   const signal=own && opts.asset && base.pathname?.endsWith('-pocket/') ? followSignal(opts.asset,own) : null
@@ -18,8 +18,8 @@ export async function attachBody(id,base,opts,makeFigure,external) {
     const figure=await makeFigure(base,{...opts,kit:poseKit(kit,pose)})
     const render=figure.draw
     figure.draw=(g,face,frame)=>{
-      const k=pose().amount
-      render(g,face,k ? {...frame,look:[2*k,4*k]}:frame)
+      const {amount:k,glance}=pose()
+      render(g,face,k ? {...frame,look:[2*k,(4-5*glance)*k]}:frame)
     }
     body=kit.createBody(host,{figure})
   }else{
@@ -53,7 +53,19 @@ export async function attachBody(id,base,opts,makeFigure,external) {
     if(held)set({still:priorStill})
     held=false
   }
+  function minorPlacement(key,[x,y,ground]){
+    const l=body.layout()
+    if(airborne||!l||l.pressing||mobile(l.mode??'idle'))return false
+    // place is absolute (its second argument is facing). Fixed floors omit layout.y.
+    const dx=key==='place'?x-l.x:x
+    const dy=key==='place'?(ground==null||l.y==null?0:ground-l.y):y??0
+    return Math.hypot(dx,dy)<=2
+  }
   body.set=s=>{
+    if('duoAirborne' in s){
+      airborne=!!s.duoAirborne
+      if(airborne)interrupt()
+    }
     if('still' in s)priorStill=!!s.still
     set(held?{...s,still:true}:s)
     if(own && 'status' in s && lastStatus!==s.status){
@@ -68,20 +80,25 @@ export async function attachBody(id,base,opts,makeFigure,external) {
     body[key]=(...args)=>{
       const first=args[0]
       if(own&&key==='do'&&first==='pocket'){if(!own.state().owned)own.open('home');return true}
-      if(own&&key==='do'&&first==='pocketoff'){own.close();return true}
+      if(own&&key==='do'&&first==='pocketoff'){signal?.dismiss();own.close();return true}
+      if((key==='place'||key==='shift')&&minorPlacement(key,args))return call(...args)
+      if(key==='pointer'&&first==='down'||key==='drop'||key==='do'&&first==='sleep')signal?.dismiss()
       if(key==='pointer'?first==='down':key!=='do'||['walk','run','sleep','jump','dance','hop'].includes(first))interrupt()
       return call(...args)
     }
   }
   if(own&&Array.isArray(body.words))body.words=[...body.words,'pocket','pocketoff']
   body.step=(dt,draw)=>{
-    if(draw===false&&held)interrupt()
+    // Duo Stage also sends non-drawing physics steps before a visible frame.
     if(draw!==false)signal?.step()
     step(dt,draw)
     if(own){
       const l=body.layout()
-      const mode=l?.pressing?'drag':l?.mode??'idle'
-      if(lastMode!==mode){lastMode=mode;own.pose(mode)}
+      const mode=l?.pressing?'drag':airborne?'air':l?.mode??'idle'
+      if(lastMode!==mode){
+        if(['drag','sleep','hidden'].includes(mode))signal?.dismiss()
+        lastMode=mode;own.pose(mode)
+      }
     }
     if(draw && (held||current().held))drawProp()
   }

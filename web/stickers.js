@@ -197,55 +197,105 @@ export function stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toa
 }
 
 export function qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate}){
- let clear,typing
- function hide(){clearTimeout(clear);clearTimeout(typing);$('#qqStage')?.remove()}
+ let expiry,timer,previous,leaving
+ function hide(){
+   clearTimeout(expiry);clearTimeout(timer)
+   previous=undefined
+   const el=$('#qqStage')
+   if(!el||leaving)return
+   leaving=animate(el,[{opacity:1,transform:'none'},{opacity:0,transform:'translateY(14px) scale(.97)'}],155)
+   if(leaving)leaving.onfinish=()=>{el.remove();leaving=undefined}
+   else el.remove()
+ }
  return show=>{
-   const stage=$('#qqStage')
    if(!show||show.until<=Date.now())return hide()
-   const heading=show.label||(show.target&&show.target!=='QQ'?'QQ '+show.target:'QQ 消息')
-   if(stage?.dataset.at===String(show.at)&&stage.dataset.text===(show.text??'')&&stage.dataset.sticker===(show.sticker??'')){
-     stage.querySelector('.conversation strong').textContent=heading
-     stage.querySelector('.qqPhase').textContent=show.done?'动作结束':show.kind
+   leaving?.cancel();leaving=undefined
+   clearTimeout(expiry)
+   expiry=setTimeout(hide,show.until-Date.now())
+   const clock=show.app==='clock'
+   const heading=clock?'QQ 提醒':show.label||(show.target&&show.target!=='QQ'?'QQ '+show.target:'QQ 消息')
+   let el=$('#qqStage')
+   const same=previous&&['at','kind','text','sticker'].every(k=>previous[k]===show[k])
+   previous=show
+   const status=()=>{el.querySelector('.qqPhase').textContent=previous.done?'动作结束':previous.kind}
+   if(el&&same){
+     el.querySelector('strong').textContent=heading
+     if(!el.querySelector('.utterance').hidden)status()
      return
    }
-   hide()
-   const el=screen.ownerDocument.createElement('section')
-   el.id='qqStage';el.dataset.at=show.at;el.dataset.text=show.text??'';el.dataset.sticker=show.sticker??''
-   el.innerHTML='<header><button class="bare" aria-label="收起消息演出">'+icon('chevron-left')+'</button><b>消息</b><small>QQ 演出</small></header>'+
-    '<div class="conversation"><div class="qqBadge">'+icon('message-circle')+'</div><div><strong></strong><small>仅在本机短暂显示</small></div><span class="qqPhase"></span></div>'+
-    '<div class="chatBody"><time></time><div class="utterance"><div class="chatStack"><p class="qqBubble"></p></div><b class="starFace">✦</b></div></div>'+
-    '<div class="composer">'+icon('smile')+'<span></span><b>'+icon('sparkles')+'</b></div>'
-   screen.append(el);drawIcons()
+   clearTimeout(timer)
+   $('.boot')?.remove()
+   if(!el){
+     el=screen.ownerDocument.createElement('section')
+     el.id='qqStage'
+     screen.append(el)
+     animate(el,[{opacity:.6,transform:'translateX(18px)'},{opacity:1,transform:'none'}])
+   }
+   const file=show.sticker,photo=file?.startsWith('image-')||show.kind==='选取图片'
+   const media=photo?'图片':'表情'
+   const interactive=!!file||!!show.text&&show.text!=='内容已隐藏'
+   el.innerHTML='<header><button class="bare" aria-label="收起消息演出">'+icon('chevron-left')+'</button><b>'+(clock?'闹钟':'消息')+'</b><small>QQ 演出</small></header>'+
+    '<div class="conversation"><div class="qqBadge">'+icon(clock?'alarm-clock':photo?'image':'message-circle')+'</div><div><strong></strong><small>仅在本机短暂显示</small></div><span class="qqPhase"></span></div>'+
+    '<div class="chatBody"><time></time><div class="utterance" hidden><div class="chatStack"><p class="qqBubble"></p></div><b class="starFace">✦</b></div></div>'+
+    '<div class="composer">'+icon(photo?'image':'smile')+'<span></span><b>'+icon('send')+'</b></div>'+
+    (file?'<div class="qqTray" hidden><div class="picked"><img alt="'+media+'"><b>'+icon('check')+'</b></div><div>选中一张'+media+'<small>准备发送</small></div></div>':'')
+   drawIcons()
    el.querySelector('button').onclick=()=>{hide();void api('qq-dismiss').catch(()=>{})}
-   el.querySelector('.conversation strong').textContent=heading
-   el.querySelector('.qqPhase').textContent=show.done?'动作结束':show.kind
+   el.querySelector('strong').textContent=heading
    el.querySelector('time').textContent=new Date(show.at).toTimeString().slice(0,5)
-   el.querySelector('.composer span').textContent=show.sticker?'选中一张表情':show.kind
-   const bubble=el.querySelector('.qqBubble')
-   const chars=Array.from(show.text||(show.sticker?'':show.kind))
-   if(!chars.length)bubble.remove()
-   const type=()=>{
-     if(!el.isConnected)return
-     bubble.textContent+=chars.shift()??''
-     if(chars.length)typing=setTimeout(type,58)
-     else bubble.classList.remove('typing')
-   }
-   if(reduced())bubble.textContent=chars.join('')
-   else{bubble.classList.add('typing');type()}
-   if(show.sticker){
-     const card=el.ownerDocument.createElement('div')
-     card.className='qqSticker'
-     card.innerHTML='<img alt="表情包">'
-     el.querySelector('.chatStack').append(card)
-     const img=card.querySelector('img')
-     img.onload=()=>{
-       if(!card.isConnected)return
-       highlight('选中表情包','.qqSticker')
-       animate(img,[{transform:'scale(.93,1.06)'},{transform:'scale(1.09,.92)'},{transform:'none'}],280)
+   const phase=el.querySelector('.qqPhase'),row=el.querySelector('.utterance')
+   const composer=el.querySelector('.composer'),input=composer.querySelector('span')
+   const button=composer.querySelector('b'),tray=el.querySelector('.qqTray')
+   const img=tray?.querySelector('img'),bubble=row.querySelector('.qqBubble')
+   const text=show.text||(file?'':show.kind)
+   composer.hidden=clock
+   if(img)void loadImage(img,file,api)
+   function post(){
+     button.classList.remove('sending')
+     input.classList.remove('typing')
+     input.textContent='发消息…'
+     if(text)bubble.textContent=text
+     else bubble.remove()
+     if(tray){
+       tray.hidden=true
+       const card=el.ownerDocument.createElement('div')
+       card.className='qqSticker'
+       card.append(img)
+       row.querySelector('.chatStack').append(card)
      }
-     void loadImage(img,show.sticker,api)
+     row.hidden=false
+     status()
+     const chat=el.querySelector('.chatBody')
+     chat.scrollTop=chat.scrollHeight
+     animate(row,[{opacity:0,transform:'translateY(28px) scale(.94)'},{opacity:1,transform:'none'}],265)
    }
-   animate(el,[{opacity:.6,transform:'translateX(18px)'},{opacity:1,transform:'none'}])
-   clear=setTimeout(hide,Math.max(0,show.until-Date.now()))
+   function send(){
+     phase.textContent=show.kind
+     button.classList.add('sending')
+     highlight('点按发送','.composer b')
+     timer=setTimeout(post,230)
+   }
+   function select(){
+     input.classList.remove('typing')
+     if(!tray)return send()
+     phase.textContent='挑选'+media
+     tray.hidden=false
+     animate(tray,[{opacity:0,transform:'translateY(16px)'},{opacity:1,transform:'none'}],210)
+     timer=setTimeout(()=>{
+       highlight('选中'+media,'.qqTray .picked')
+       animate(img,[{transform:'scale(.95,1.05)'},{transform:'scale(1.11,.89)'},{transform:'scale(.96,1.04)'},{transform:'none'}],275)
+       timer=setTimeout(send,830)
+     },320)
+   }
+   if(reduced()||!interactive)return post()
+   if(!text)return select()
+   phase.textContent='正在输入'
+   input.classList.add('typing')
+   const chars=Array.from(text)
+   function type(){
+     input.textContent+=chars.shift()
+     timer=chars.length?setTimeout(type,100):setTimeout(select,260)
+   }
+   timer=setTimeout(type,180)
  }
 }

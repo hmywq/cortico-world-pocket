@@ -36,7 +36,7 @@ export class PhoneApps {
   constructor(private notify:(id?:string,action?:string)=>void){this.reset()}
   reset(){
     this.extra.clear();this.hooks.clear()
-    for(const tool of ['alarm_set','alarm_cancel','alarm_list'])this.link(tool,'clock')
+    for(const tool of ['alarm_set','alarm_cancel','alarm_list','qq_reminder'])this.link(tool,'clock')
     for(const tool of ['write_file','edit_file','append_file','read_file','list_files','glob_files','grep_files','move_file','delete_file'])
       this.link(tool,'memory')
   }

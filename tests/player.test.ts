@@ -51,6 +51,12 @@ test('播放只接受 BV 和分 P，关闭时收回手机，信号文件不含�
    expect(w.phone.state()).toMatchObject({app:'video',owned:true})
    const signal=()=>JSON.parse(readFileSync(join(root,'gemini-pet-pocket','pocket-state.json'),'utf8'))
    expect(signal().app).toBe('video')
+   const id=signal().id
+   await vi.waitFor(()=>expect(w.phone.state().held).toBe(true))
+   w.onRunPhase({state:'tools',enteredAt:'now',running:['pet_move_to','pet_say']})
+   w.onRunPhase({state:'tools',enteredAt:'now',running:[]})
+   expect(signal()).toMatchObject({app:'video',id})
+   expect(player.close).not.toHaveBeenCalled()
    expect(Object.keys(signal()).sort()).toEqual(['app','id','until'])
    expect(readFileSync(join(root,'gemini-pet','pocket-state.json'),'utf8')).toBe('{}')
    await w.execute('act',{op:'close'})

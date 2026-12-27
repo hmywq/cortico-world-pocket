@@ -7,7 +7,7 @@ const profiles = new Map([
 export const profileFor = id => profiles.get(id) ?? { kind:'bubble' }
 export const delay = { settle:350, draw:260, put:200, use:90000 }
 export const phases = { rest:'已收起', waiting:'等待停稳', drawing:'掏出手机', using:'正在操作', putting:'收起手机' }
-export const apps = { home:'口袋手机', clock:'闹钟', notes:'便签', browser:'浏览器', video:'一起看', memory:'原生记忆', stickers:'表情', about:'关于本机' }
+export const apps = { home:'口袋手机', clock:'闹钟', notes:'便签', browser:'浏览器', video:'一起看', memory:'原生记忆', qq:'消息', stickers:'表情', about:'本机' }
 export const mobile = mode => !['idle','sit','look','stand'].includes(mode)
 export function createPhone(onChange) {
   let phase='rest', app='home', line='', mode='idle', pinned=false, timer, lease, queued, owned=false
@@ -94,7 +94,7 @@ export function mountProp(root, profile) {
         el.animate([{opacity:0,transform:'translate(-100%,-30%) scale('+size+') rotate(45deg)'},{opacity:1,transform}],{duration:delay.draw,easing:'cubic-bezier(.23,1,.32,1)'})
       }
       if (isRig) {
-        el.querySelector('b').textContent=({clock:'◷',notes:'✎',browser:'◎',memory:'▤'})[s.app]??'✦'
+        el.querySelector('b').textContent=({clock:'◷',notes:'✎',browser:'◎',memory:'▤',qq:'✉',stickers:'☻',about:'ⓘ'})[s.app]??'✦'
         el.querySelector('small').textContent=apps[s.app]??'手机'
         el.querySelector('i').style.scale=facing<0?'-1 1':'1'
       } else {
@@ -106,17 +106,27 @@ export function mountProp(root, profile) {
   }
 }
 
+// Follow the same hand and gaze rhythm in frame packs and rigs. t is elapsed seconds.
+export function phoneMotion(app,t){
+  const typing=app==='qq'||app==='notes', watching=app==='video'
+  const glance=((1+Math.cos(t*(typing?1.1:watching?0.72:0.91)))/2)**10
+  const sway=Math.sin(t*2.1)*.7+Math.sin(t*3.7)*.3
+  const beat=t*(typing?14:watching?1.8:5)+.6*Math.sin(t*2)
+  const tap=Math.max(0,Math.sin(beat))**3*(1-glance)
+  return {glance,sway,tap}
+}
+
 // Hook only the public renderer supplied to our own figure instance.
 export function poseKit(kit, pose) {
   return {...kit, createRig(...args) {
     const rig=kit.createRig(...args)
     return {...rig, render(st) {
-      const {amount:k,tap}=pose()
+      const {amount:k,tap,glance,sway}=pose()
       if(k>0) {
-        st.neck.a+=8*k; st.neck.ty+=3*k
-        st.armNear.a+=( -75+tap*12-st.armNear.a)*k
-        st.armFar.a+=( -28-st.armFar.a)*k
-        st.waist.a+=3*k
+        st.neck.a+=(8-9*glance+1.8*sway)*k; st.neck.ty+=(3-3*glance+tap)*k
+        st.armNear.a+=(-75+tap*9-st.armNear.a)*k
+        st.armFar.a+=(-28-2*tap-st.armFar.a)*k
+        st.waist.a+=(3+1.4*sway)*k
       }
       rig.render(st)
     }}
@@ -129,6 +139,6 @@ export function animatePose(model, now) {
     if (next!==target) { from=amount; start=t; target=next }
     const u=Math.min(1,(t-start)/(target?delay.draw:delay.put))
     amount=s.held ? from+(target-from)*(1-(1-u)**3) : 0
-    return {amount,tap:s.phase==='using' ? (1+Math.sin(t/95))/2:0}
+    return {amount,...phoneMotion(s.app,s.phase==='using'?(t-start)/1000:0)}
   }
 }

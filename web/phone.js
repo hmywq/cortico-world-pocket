@@ -451,7 +451,7 @@ function renderReading(data){
 if(desktop)editPin(data.phone.pinned)
 if(desktop){
  animate(screen,[{transform:'translateY(24px) scale(.94)',opacity:.55},{transform:'none',opacity:1}],275,elastic)
- welcome()
+ if(!data.qq)welcome()
 }
 const isEditing=()=>!!$('#edit, #memoryDetail, .curtain, .stickerHead.selecting, #rename input:focus')||!!$('#rename')&&$('#rename input').value!==deviceName
 async function follow(e){

@@ -49,11 +49,6 @@ async function image(path:string,full:boolean){
 function indexed(key:string,r:Row){
   return file.safeParse(r?.file).success&&key===r.hash&&/^[a-f0-9]{16,64}$/i.test(key)&&r.file.slice(8,24)===key.slice(0,16)
 }
-function find(source:Source,name:string){
-  const row=Object.entries(source.index).find(([key,r])=>r?.file===name&&indexed(key,r))
-  if(!row)throw unsafe()
-  return row[1]
-}
 
 export class Stickers {
   private readonly data:string
@@ -63,22 +58,23 @@ export class Stickers {
   constructor(data:string,private bot:string,private db:Notes){
     this.data=resolve(data);this.path=join(this.data,'sticker-index.json')
   }
-  private async directory(){
-    let dir='emoji'
+  private async directory(photo=false){
+    let dir=photo?'images':'emoji'
     try{
       const cfg=JSON.parse(await readFile(join(this.bot,'config.json'),'utf8')).worlds?.qqbot
-      dir=cfg?.sticker?.dir?.trim()||cfg?.emojiDir?.trim()||dir
+      dir=(photo?cfg?.imageDir?.trim():cfg?.sticker?.dir?.trim()||cfg?.emojiDir?.trim())||dir
     }catch(e){if(!missing(e))throw Error('请检查本地表情目录配置')}
     if(/^[\\/]{2}/.test(dir)||(!isAbsolute(dir)&&dir.split(/[\\/]/).includes('..')))throw unsafe()
     const path=resolve(this.data,dir)
     if(await realpath(path)!==path)throw unsafe()
     return path
   }
-  private async source():Promise<Source>{
+  private async source(photo=false):Promise<Source>{
     try{
-      await regular(this.path,8*1024*1024)
-      const dir=await this.directory()
-      const raw=await readFile(this.path,'utf8')
+      const path=photo?join(this.data,'image-index.json'):this.path
+      await regular(path,8*1024*1024)
+      const dir=await this.directory(photo)
+      const raw=await readFile(path,'utf8')
       const index=JSON.parse(raw.replace(/^\uFEFF/,''))
       if(!index||typeof index!=='object'||Array.isArray(index))throw Error()
       return {dir,index,rev:hash(dir+'\0'+raw)}
@@ -87,12 +83,17 @@ export class Stickers {
       throw Error('表情索引或目录不可用，请检查格式与权限')
     }
   }
-  async picture(arg:unknown){
-    const a=z.strictObject({file}).safeParse(arg)
+  async picture(arg:unknown,preview?:string){
+    const a=z.strictObject({file:z.union([file,z.string().regex(/^image-[a-f0-9]{16}\.(?:png|jpe?g|webp|gif)$/i)])}).safeParse(arg)
     if(!a.success)throw unsafe()
     try{
-      const src=await this.source()
-      return (await image(join(src.dir,find(src,a.data.file).file),true)).url
+      const name=a.data.file,photo=/^image-/i.test(name)
+      if(photo&&name!==preview)throw unsafe()
+      const src=await this.source(photo)
+      const valid=Object.entries(src.index).some(([key,r])=>r?.file===name&&(photo?
+        key===r.hash&&/^[a-f0-9]{64}$/i.test(key)&&name.slice(6,22)===key.slice(0,16):indexed(key,r)))
+      if(!valid)throw unsafe()
+      return (await image(join(src.dir,name),true)).url
     }catch{throw unsafe()}
   }
   private async read(){

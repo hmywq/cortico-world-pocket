@@ -3,6 +3,17 @@ import {JSDOM} from 'jsdom'
 import {readFileSync} from 'node:fs'
 import {edgeAction,decodeShot} from '../src/edge.ts'
 import {PublicClient} from '../src/surf/network.ts'
+it('手机沿用固定的普通浏览目录，贴边、关闭和重启不清库，公开预览独立隐私模式',()=>{
+  const desktop=readFileSync('src/desktop.ts','utf8')
+  const phone=readFileSync('integrations/windows/PocketPhone.cs','utf8')
+  const edge=readFileSync('integrations/windows/EdgeBrowser.cs','utf8')
+  expect(desktop).toContain("storage=join(this.root,'pocket','phone')")
+  expect(desktop).toContain('spawn(bin,[storage,')
+  expect(phone).toContain('new EdgeBrowser(this,web,storage,visual,')
+  expect(edge).toContain('Path.Combine(storage,Visual?"public-preview":"mobile")')
+  expect(edge).toContain('opts.IsInPrivateModeEnabled=Visual')
+  expect(desktop+phone+edge).not.toMatch(/ClearBrowsingData|DeleteAllCookies|Directory\.Delete|\brm(Sync)?\(/)
+})
 it('浏览器拒绝内网、非标准端口、带凭据的网址、任意脚本和额外参数',async()=>{
   for(const url of ['file:///a','http://127.0.0.1','http://[::1]','https://a.local','https://u:p@abc.com','https://example.org:8080','https://example.org/logout'])
     expect(()=>edgeAction({kind:'go',url})).toThrow()
