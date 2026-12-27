@@ -28,6 +28,7 @@ it('连续陪看只消费已播放的新帧，取消时撤回待交付内容并�
     pulse(4);await vi.advanceTimersByTimeAsync(1)
     const result=await queue.shift()!.render()
     expect(result).toMatchObject({text:expect.stringContaining('第一个知识点'),blobs:[{mime:'image/jpeg'}]})
+    expect(result).toMatchObject({text:expect.stringMatching(/并排.*反差.*硬字幕.*吐槽.*不执行/)})
     expect(frames[1].some(Boolean)).toBe(false)
     pulse(5,true,true);pulse(5,true,true)
     expect(queue).toHaveLength(1)

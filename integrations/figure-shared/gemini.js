@@ -1,9 +1,11 @@
+import { apps, phoneMotion } from './pocket-prop.js'
+
 // The original pack owns all ordinary drawing. Only replace its content while the hands are busy.
 // action-058 18–24 draws the phone, 25–33 looks down at it. Later frames contain the game reaction.
 export function geminiKit(kit,base,state) {
   return {...kit,createBody(host,options){
     const figure=options.figure, draw=figure.draw.bind(figure)
-    let normal,group,image,screen,icon,shine,dot,phase='',since=0,prev=-1
+    let normal,group,image,screen,icon,shine,dot,phase='',since=0,prev=-1,lastFace,reaction=0
     function init(parent){
       const node=()=>parent.ownerDocument.createElementNS('http://www.w3.org/2000/svg','g')
       normal=node();group=node()
@@ -23,14 +25,19 @@ export function geminiKit(kit,base,state) {
       if(!normal||normal.parentNode!==parent)init(parent)
       const s=state()
       if(phase!==s.phase){phase=s.phase;since=frame.t}
-      if(!s.held||!['idle','sit','stand','look'].includes(frame.mode)){
+      if(frame.face!==lastFace){
+        lastFace=frame.face
+        if(s.phase==='using'&&['shy','happy','wink','love','surprised'].includes(lastFace))reaction=frame.t+.7
+      }
+      if(!s.held||frame.t<reaction||!['idle','sit','stand','look'].includes(frame.mode)){
         normal.removeAttribute('display');group.setAttribute('display','none')
         return draw(normal,face,frame)
       }
       normal.setAttribute('display','none');group.removeAttribute('display')
-      const t=Math.max(0,frame.t-since),tick=Math.floor(t*12)
+      const t=Math.max(0,frame.t-since)
+      const {tap,glance,sway}=phoneMotion(s.app,t)
       const f=phase==='drawing'?18+Math.min(6,Math.floor(t*27)):
-        phase==='putting'?Math.max(16,25-Math.floor(t*46)):25+8-Math.abs(8-tick%16)
+        phase==='putting'?Math.max(16,25-Math.floor(t*46)):25+Math.round((1-glance)*(6+sway+tap))
       if(prev!==f){
         image.setAttribute('href',new URL('anim/action-058/f_'+String(f).padStart(4,'0')+'.webp',base).href)
         prev=f
@@ -42,11 +49,15 @@ export function geminiKit(kit,base,state) {
       icon.setAttribute('d',({
         clock:'M0 -6a6 6 0 1 0 .01 0M0 -4V0L3 2',
         notes:'M-5 -4H5M-5 0H5M-5 4H1',
+        qq:'M-6 6L-5 3Q-7 1 -7 -1Q-7 -6 0 -6T7 -1Q7 4 0 4H-2ZM-3 -1h.1M0 -1h.1M3 -1h.1',
+        stickers:'M6 1V-2Q6 -6 2 -6H-2Q-6 -6 -6 -2V2Q-6 6 -2 6H1L6 1H4Q1 1 1 4V6M-2.5 -2v.4M2 -2v.4M-3 1Q-2 3 0 2',
+        about:'M0 -6a6 6 0 1 0 .01 0M0 -3v.2M-1 0H0V3M-1.4 3H1.4',
         video:'M-3 -5L5 0 -3 5Z',browser:'M0 -6a6 6 0 1 0 .01 0M-5 0H5M0 -6Q6 0 0 6Q-6 0 0 -6'
       })[s.app]??'M0 -7Q1 -1 7 0Q1 1 0 7Q-1 1 -7 0Q-1 -1 0 -7Z')
-      const tap=(1+Math.cos(9*t))/2
       shine.setAttribute('opacity',String(.09+.09*tap))
-      dot.setAttribute('r',String(s.app==='video'?1:1+1.4*tap))
+      dot.setAttribute('cx',String(s.app==='qq'&&sway>0?12:-12))
+      dot.setAttribute('cy',String(s.app==='browser'?4-8*tap:5))
+      dot.setAttribute('r',String(1+tap*(s.app==='video'?0.45:1.4)))
     }
     return kit.createBody(host,options)
   }}
@@ -54,22 +65,32 @@ export function geminiKit(kit,base,state) {
 
 // A sandboxed installed figure may only read its own files. A lease never carries notes, URLs or text.
 export function followSignal(asset,phone){
-  let next=0,reading=false,seen='',until=0
+  let next=0,reading=false,seen='',dismissed='',until=0
   const life=new AbortController()
+  function dismiss(){dismissed=seen;until=0}
   return {
+    dismiss,
     step(){
       const now=Date.now()
-      if(until&&now>until){until=0;phone.close()}
+      if(until&&now>=until){until=0;phone.close()}
       if(reading||now<next)return
       reading=true;next=now+(until?350:850)
       fetch(asset('pocket-state.json'),{cache:'no-store',credentials:'omit',redirect:'error',signal:life.signal})
         .then(r=>r.ok?r.json():null).then(s=>{
           if(life.signal.aborted||!s||typeof s.id!=='string')return
-          if(seen===s.id){if(until)until=s.until;return}
-          seen=s.id;until=0
-          if(!['clock','home','notes','browser','memory','video'].includes(s.app)||!(s.until>Date.now()))return phone.close()
+          const same=seen===s.id
+          seen=s.id
+          if(!s.id||typeof s.app!=='string'||!Object.hasOwn(apps,s.app)||!Number.isFinite(s.until)||s.until<=Date.now()){
+            if(!same||until)phone.close()
+            until=0
+            return
+          }
+          if(dismissed===s.id)return
+          const {phase,mode}=phone.state()
+          if(['drag','hidden','sleep'].includes(mode))return dismiss()
           until=s.until
-          phone.open(s.app,'',true)
+          // Only a reset needs recovery. open() already waits for 350 ms of stillness.
+          if(!same||phase==='rest')phone.open(s.app,'',true)
         }).catch(()=>{}).finally(()=>{reading=false})
     },
     dispose(){life.abort()}

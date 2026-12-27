@@ -1,5 +1,5 @@
 import {mountPhone} from './phone.js'
-import {createIcons, House,AlarmClock,NotebookPen,Globe2,Library,Signal,Wifi,BatteryFull,Pin,Plus,Archive,FileText,Search,Smartphone,ChevronLeft,ChevronRight,ShieldAlert,Pencil,Trash2,Check,Orbit,BookOpen,UserRound,Fingerprint,Layers,CalendarDays,MessageCircle,Image,Gamepad2,Compass,Smile,Sparkles,RotateCcw} from 'lucide'
+import {createIcons, House,AlarmClock,NotebookPen,Globe2,Library,Signal,Wifi,BatteryFull,Pin,Plus,Archive,FileText,Search,Smartphone,ChevronLeft,ChevronRight,ShieldAlert,Pencil,Trash2,Check,Orbit,BookOpen,UserRound,Fingerprint,Layers,CalendarDays,MessageCircle,Image,Gamepad2,Compass,Smile,Send,RotateCcw} from 'lucide'
 import {layout,style} from 'pocket:skin'
 export default {panels:{phone:{mount}}}
 export async function mount(ctx){
@@ -7,7 +7,7 @@ export async function mount(ctx){
   ctx.root.replaceChildren(host)
   const root=host.attachShadow({mode:'open'})
   root.innerHTML='<style>'+style+'</style><div class="panel'+(ctx.desktop?' native':'')+'"><div class="row"><span id="phase"></span><button id="take" class="primary"><i data-lucide="smartphone"></i><span>掏出手机</span></button></div><p id="measure" class="muted"></p>'+layout+'<p id="source" class="muted"></p><details><summary>工具回执</summary><p id="cost"></p><pre id="json"></pre></details></div>'
-  const icons={House,AlarmClock,NotebookPen,Globe2,Library,Signal,Wifi,BatteryFull,Pin,Plus,Archive,FileText,Search,Smartphone,ChevronLeft,ChevronRight,ShieldAlert,Pencil,Trash2,Check,Orbit,BookOpen,UserRound,Fingerprint,Layers,CalendarDays,MessageCircle,Image,Gamepad2,Compass,Smile,Sparkles,RotateCcw}
+  const icons={House,AlarmClock,NotebookPen,Globe2,Library,Signal,Wifi,BatteryFull,Pin,Plus,Archive,FileText,Search,Smartphone,ChevronLeft,ChevronRight,ShieldAlert,Pencil,Trash2,Check,Orbit,BookOpen,UserRound,Fingerprint,Layers,CalendarDays,MessageCircle,Image,Gamepad2,Compass,Smile,Send,RotateCcw}
   await mountPhone(root,(method,arg={})=>ctx.invoke(method,[arg]),{
     desktop:!!ctx.desktop,
     icons:root=>createIcons({icons,root}),

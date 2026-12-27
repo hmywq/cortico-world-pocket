@@ -1,7 +1,153 @@
 // @vitest-environment jsdom
 import {test,vi,expect} from 'vitest'
 import {attachBody} from '../integrations/figure-shared/companion.js'
-import {createPhone,profileFor} from '../integrations/figure-shared/pocket-prop.js'
+import {animatePose,apps,createPhone,profileFor} from '../integrations/figure-shared/pocket-prop.js'
+
+async function stage(app:string){
+ const base=new URL('https://example.org/packs/gemini-pet-pocket/')
+ const root=document.createElement('div')
+ const g=document.createElementNS('http://www.w3.org/2000/svg','g')
+ root.append(g)
+ const lease={id:'one',app,until:Date.now()+15000}
+ const layout={x:160,y:260,mode:'idle',face:'neutral',pressing:false,facing:1}
+ const set=vi.fn()
+ const kit={createBody:(_host:unknown,o:any)=>({
+   step:(_dt:number,draw:boolean)=>{if(draw)o.figure.draw(g,{}, {t:Date.now()/1000,mode:layout.mode,face:layout.face})},
+   layout:()=>layout,do:()=>true,set,pointer:vi.fn(),shift:vi.fn(),
+   place:(x:number,facing:number,y=layout.y)=>Object.assign(layout,{x,y,facing})
+ })}
+ vi.stubGlobal('fetch',async()=>({ok:true,json:async()=>({...lease})}))
+ const body=await attachBody('gemini-pet',base,{kit,host:{root},asset:(name:string)=>new URL(name,base)},
+   (_base:unknown,o:any)=>o.kit.createBody(o.host,{figure:{draw:vi.fn()}}),undefined)
+ const frame=async(ms:number)=>{
+   vi.advanceTimersByTime(ms)
+   body.step(ms/1000,true)
+   await vi.advanceTimersByTimeAsync(0)
+   return g.querySelector('[data-pocket]:not([display])')
+ }
+ return {body,lease,layout,set,frame}
+}
+
+test('QQ、表情和本机信号选用独立图标，掏出后切换横握帧，拒绝未知应用',async()=>{
+ vi.useFakeTimers()
+ const {body,lease,frame}=await stage('qq')
+ try{
+   await frame(0)
+   expect((await frame(350))?.querySelector('image')?.getAttribute('href')).toContain('action-058/f_0018.webp')
+   const icons=new Set()
+   for(const [app,name] of [['qq','消息'],['stickers','表情'],['about','本机'],['home','口袋手机']] as const){
+     lease.id=lease.app=app
+     await frame(850)
+     const group=await frame(20)
+     expect(group?.querySelector('image')?.getAttribute('href')).toMatch(/f_00(2[5-9]|3[0-3])\.webp/)
+     const path=group?.querySelector('path[fill="none"]')?.getAttribute('d')
+     expect(path).toBeTruthy()
+     icons.add(path)
+     expect(apps[app]).toBe(name)
+   }
+   expect(icons.size).toBe(4)
+   lease.id=lease.app='constructor'
+   await frame(350)
+   expect(await frame(210)).toBeNull()
+ }finally{body.dispose();vi.useRealTimers();vi.unstubAllGlobals()}
+})
+
+test('双宠原位转向、微调和不绘制的物理子步不打断举手机',async()=>{
+ vi.useFakeTimers()
+ const {body,layout,set,frame}=await stage('notes')
+ try{
+   await frame(0)
+   expect(await frame(620)).not.toBeNull()
+   for(let i=0;i<20;i++){
+     body.place(160+i%2,i%2?-1:1,260+i%2)
+     body.shift(0,0)
+     body.step(.025,false)
+     expect(await frame(50)).not.toBeNull()
+   }
+   expect(layout).toMatchObject({x:161,y:261,facing:-1})
+   expect(set.mock.calls).toEqual([[{still:true}]])
+ }finally{body.dispose();vi.useRealTimers();vi.unstubAllGlobals()}
+})
+test('陪看时害羞、小跳后回到同一持机动作，长时续期仍在手里',async()=>{
+ vi.useFakeTimers()
+ const {body,lease,layout,frame}=await stage('video')
+ try{
+   await frame(0)
+   expect(await frame(620)).not.toBeNull()
+   body.do('shy');layout.face='shy'
+   expect(await frame(50)).toBeNull()
+   expect(await frame(850)).not.toBeNull()
+   body.do('hop');layout.mode='air'
+   expect(await frame(50)).toBeNull()
+   layout.mode='idle';await frame(420)
+   expect(await frame(650)).not.toBeNull()
+   const frames=new Set()
+   for(let i=0;i<100;i++){
+     if(i%6===0)lease.until=Date.now()+15000
+     const group=await frame(1000)
+     const href=group?.querySelector('image')?.getAttribute('href')
+     expect(href).toMatch(/f_00(2[5-9]|3[0-3])\.webp/)
+     frames.add(href)
+   }
+   expect(frames.size).toBeGreaterThan(3)
+ }finally{body.dispose();vi.useRealTimers();vi.unstubAllGlobals()}
+})
+test('骨骼持机有抬眼与回落，打字的点按比浏览、陪看更频繁',()=>{
+ const sample=(app:string)=>{
+   let t=0
+   const pose=animatePose(()=>({held:true,phase:'using',app}),()=>t)
+   pose()
+   const samples=Array.from({length:320},(_,i)=>{t=400+i*50;return pose()})
+   expect(samples.some(s=>s.glance>.85)).toBe(true)
+   expect(samples.some(s=>s.glance<.1)).toBe(true)
+   return samples.filter((s,i)=>s.tap>.5&&samples[i-1]?.tap<=.5).length
+ }
+ const read=sample('browser')
+ expect(sample('qq')).toBeGreaterThan(read)
+ expect(read).toBeGreaterThan(sample('video'))
+})
+test('大步移位和离地立即放手，停稳后同一租约只恢复一次，过期不再掏出',async()=>{
+ vi.useFakeTimers()
+ const {body,lease,set,frame}=await stage('qq')
+ try{
+   await frame(0)
+   expect(await frame(620)).not.toBeNull()
+   body.place(280,-1,260)
+   expect(await frame(20)).toBeNull()
+   expect(await frame(350)).toBeNull()
+   expect(await frame(349)).toBeNull()
+   expect(await frame(1)).not.toBeNull()
+   expect(await frame(350)).not.toBeNull()
+   expect(set.mock.calls).toEqual([[{still:true}],[{still:false}],[{still:true}]])
+   body.set({duoAirborne:true})
+   expect(await frame(50)).toBeNull()
+   expect(await frame(800)).toBeNull()
+   body.set({duoAirborne:false})
+   await frame(400)
+   expect(await frame(620)).not.toBeNull()
+   body.place(280,1,110)
+   lease.until=Date.now()+100
+   expect(await frame(450)).toBeNull()
+   expect(await frame(900)).toBeNull()
+ }finally{body.dispose();vi.useRealTimers();vi.unstubAllGlobals()}
+})
+test.each(['戳','拖','放手机'])('主动%s后续期不抢回，新动作仍能掏出',async action=>{
+ vi.useFakeTimers()
+ const {body,layout,lease,frame}=await stage('notes')
+ try{
+   await frame(0)
+   expect(await frame(620)).not.toBeNull()
+   if(action==='戳')body.pointer('down',{})
+   if(action==='拖'){layout.pressing=true;layout.mode='drag';await frame(40);layout.pressing=false;layout.mode='idle'}
+   if(action==='放手机')body.do('pocketoff')
+   lease.until+=6000
+   expect(await frame(900)).toBeNull()
+   expect(await frame(900)).toBeNull()
+   lease.id='two'
+   await frame(900)
+   expect(await frame(620)).not.toBeNull()
+ }finally{body.dispose();vi.useRealTimers();vi.unstubAllGlobals()}
+})
 
 test('第三方 API 2 最小只读对象能接入气泡，保留原方法并清理资源',async()=>{
  vi.useFakeTimers()

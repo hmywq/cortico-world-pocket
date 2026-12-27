@@ -28,7 +28,7 @@ const spec:ToolSpec[]=[{name:'pocket_use',tags:['act','write','read'],descriptio
   parameters:{type:'object',additionalProperties:false,required:['op'],properties:{
     op:{type:'string'},app:{type:'string'},args:{type:'object',additionalProperties:true}}}}]
 const request=z.strictObject({op:z.string().min(1),app:z.string().min(1).optional(),args:z.record(z.string(),z.unknown()).optional()})
-interface Config {enabled:boolean,consoleUrl:string}
+interface Config {enabled:boolean,consoleUrl:string,hidePrivate?:boolean}
 type Context={cfg:Config,dataDir:string,botDir:string}
 type Args=Record<string,unknown>
 type Payload=Record<string,unknown>
@@ -54,21 +54,21 @@ export class PocketWorld implements World {
   private watchJob?:AbortController
   private title=''
   private desktop?:Desktop
-  // A transient panel overlay never enters the figure state machine, the
-  // model's screen, the receipt stream or the persistent gesture channel.
-  private qq=new QqStage(show=>{
+  // QQ shares the figure lease, never the phone's app, receipts or model screen.
+  private qq=new QqStage((show,opening)=>{
     const {phase,mode,pinned}=this.phone.state()
     if(show&&(!this.life||pinned||this.player.state()||this.mobile||this.desktop?.webOpen||phase==='putting'||['drag','hidden','sleep'].includes(mode))){
       this.qq.clear()
       return
     }
-    if(show){
+    if(show&&opening){
       this.desktop?.open()
       this.desktop?.command('unfold')
     }
+    this.syncGesture()
     this.send({type:'qq',show})
     if(!show&&phase==='rest')void this.desktop?.close()
-  },signal=>this.native.qqRoster(signal))
+  },signal=>this.native.qqRoster(signal),()=>this.host)
   private host?:WorldHost
   private lastDisplay?:Payload
   private standalone=false
@@ -120,27 +120,35 @@ export class PocketWorld implements World {
     if(!this.mobile||!this.desktop)return this.player.frame(signal,auto)
     return decodeShot(await this.desktop.edge({kind:'frame',on:auto},signal))
   }
-  readonly phone=createPhone((state:{phase:string,app:string,owned:boolean})=>{
-    const active=state.phase!=='rest'&&state.phase!=='putting'
-    this.gesture.sync(state.app,active&&!this.standalone)
-    if(active&&!this.modeTimer&&this.ctx.cfg.consoleUrl){
+  private syncGesture(){
+    const {phase,app}=this.phone.state()
+    const visible=phase==='rest'?this.qq.state()?.app??'':phase==='putting'?'':app
+    const target=this.life&&!this.standalone?visible:''
+    this.gesture.sync(target,!!target)
+    if(!visible||!this.life){
+      clearInterval(this.modeTimer);this.modeTimer=undefined
+    }else if(!this.modeTimer&&this.ctx.cfg.consoleUrl){
       const refresh=()=>{if(this.life&&Date.now()>=this.nextCheck)void this.checkPet(this.life)}
       refresh()
       this.modeTimer=setInterval(refresh,15000).unref()
     }
+  }
+  readonly phone=createPhone((state:{phase:string,app:string,owned:boolean,mode:string})=>{
+    const active=state.phase!=='rest'&&state.phase!=='putting'
+    this.syncGesture()
     if(!active||state.app!=='browser'){
       this.browsing?.abort()
       this.desktop?.leave()
       if((!active||state.app!=='video')&&this.together.state().enabled)this.together.set(false)
     }
     if(!active){
-      this.qq.clear()
+      // A pose change at rest (e.g. pet_move_to) does not dismiss the overlay.
+      if(state.phase==='putting'||['drag','hidden','sleep'].includes(state.mode))this.qq.clear()
       if(this.player.state()&&this.life)void this.player.close().catch(()=>this.host?.log.warn('等待播放窗退出'))
       this.watchJob?.abort()
       this.reading?.abort();this.lastDisplay=undefined;this.article=undefined
       clearInterval(this.touchTimer);this.touchTimer=undefined
-      clearInterval(this.modeTimer);this.modeTimer=undefined
-      void this.desktop?.close()
+      if(!this.qq.state())void this.desktop?.close()
     }else if(state.phase==='drawing'||state.phase==='using'){
       this.desktop?.open()
       this.trackMovement()
@@ -191,13 +199,13 @@ export class PocketWorld implements World {
     const standalone=!await this.native.petActive(life.signal)
     if(life.signal.aborted||standalone===this.standalone)return
     this.standalone=standalone
+    this.syncGesture()
     if(standalone){
       clearInterval(this.touchTimer);this.touchTimer=undefined
-      this.gesture.sync('',false)
       this.phone.pose('idle')
     }else{
       const state=this.phone.state()
-      if(state.held&&state.phase!=='putting'){this.gesture.sync(state.app,true);this.trackMovement()}
+      if(state.held&&state.phase!=='putting')this.trackMovement()
     }
   }
   async stop(){
@@ -231,19 +239,28 @@ export class PocketWorld implements World {
       }catch{clearInterval(this.touchTimer);this.touchTimer=undefined}
     },450).unref()
   }
+  private stagesQq(name:string){
+    return qqTool(name)&&(name==='qq_reminder'||!this.apps.mapped(name))
+  }
   outputTap():OutputTap{
     return {externalizes:()=>false,onAbort:()=>this.qq.clear(),onEvent:e=>{
+      if(!this.life)return
       // Core ends the model round before dispatching non-eager tools.
       if(e.type==='response.created')this.qq.clearPending()
+      if(e.type==='response.output_item.added'&&e.item?.type==='function_call'&&this.stagesQq(e.item.name))
+        return this.qq.begin(e.item.name,e.item.id,e.item.arguments??'',this.ctx.cfg.hidePrivate)
+      if(e.type==='response.function_call_arguments.delta')return this.qq.delta(e.item_id,e.delta)
       if(e.type!=='response.output_item.done'||e.item?.type!=='function_call')return
-      if(this.life&&qqTool(e.item.name)&&e.item.status==='completed'&&!this.apps.mapped(e.item.name))
-        return this.qq.capture(e.item.name,e.item.arguments)
+      if(this.stagesQq(e.item.name)){
+        if(e.item.status!=='completed')return this.qq.clearPending()
+        return this.qq.capture(e.item.name,e.item.arguments,this.ctx.cfg.hidePrivate,e.item.id)
+      }
       if(!['pet_say','pet_act'].includes(e.item.name))return
       try{
         const a=JSON.parse(e.item.arguments)
         const actions=e.item.name==='pet_act'?[a.actions].flat():String(a.script??'').match(/[【<＜][^】>＞\n]{1,32}[】>＞]/g)?.flatMap(x=>x.slice(1,-1).split(/[,，\s]+/))
         for(const word of actions??[]){
-          if(['pocketoff','放手机'].includes(word))this.phone.close()
+          if(['pocketoff','放手机'].includes(word)){this.qq.clear();this.phone.close()}
           if(['pocket','掏手机'].includes(word)&&this.phone.state().phase==='rest')this.phone.open('home','打开手机')
         }
       }catch{}
@@ -263,9 +280,11 @@ export class PocketWorld implements World {
   private get store(){if(!this.db)throw Error('手机未启动');return this.db}
   onRunPhase(phase:RunPhase){
     if(!this.life)return
+    if(['idle','delivering','backoff','handoff'].includes(phase.state))this.qq.clearPending()
     const previous=this.running.slice()
     this.running=[...phase.running]
-    if(!this.standalone&&this.running.includes('pet_move_to'))this.phone.pose('walk')
+    // A figure can briefly move without ending an active app or stopping its player.
+    if(!this.standalone&&this.running.includes('pet_move_to')&&!this.phone.state().held)this.phone.pose('walk')
     else if(previous.includes('pet_move_to'))this.phone.pose('idle')
     for(const name of this.running){
       const i=previous.indexOf(name)
@@ -273,7 +292,7 @@ export class PocketWorld implements World {
       if(name==='pet_move_to')continue
       if(name.startsWith('alarm_'))this.seq++
       const app=this.apps.mapped(name)
-      if(!app&&qqTool(name)){this.qq.start(name);continue}
+      if(this.stagesQq(name)){this.qq.start(name,app==='clock'?'clock':'qq');continue}
       if(app==='memory'||app==='clock')this.present(app,name)
       else if(app)this.apps.present(app,name)
     }
@@ -572,12 +591,13 @@ export class PocketWorld implements World {
       case 'state':return {standalone:this.standalone,name:db.name,apps:this.apps.list(),rev:db.rev,phone:this.phone.state(),undo:db.canUndo,video:this.player.state(),progress:this.progress(),
         desktop:this.desktop?.state(),cowatch:this.together.state(),framesRequested:this.frameCount,display:this.lastDisplay,qq:this.qq.state()}
       case 'qq-dismiss':this.qq.clear();return true
+      case 'qq-tray':return this.stickers!.tray(this.qq.state()?.sticker)
       case 'bookmarks':{
         const page=this.currentPage
         return {items:[biliHome,...db.bookmarks.list()],current:page?.title,saved:page&&db.bookmarks.find(page.url)}
       }
       case 'stickers':return this.stickers!.list()
-      case 'sticker-picture':return this.stickers!.picture(arg)
+      case 'sticker-picture':return this.stickers!.picture(arg,this.qq.state()?.sticker)
       case 'sticker-edit':return this.stickers!.change(arg)
       case 'sticker-prepare':return this.stickers!.prepare(arg)
       case 'sticker-cancel':this.stickers!.cancel();return true
@@ -624,7 +644,8 @@ export class PocketWorld implements World {
     const override=join(this.ctx.botDir,'prompts','worlds','pocket','ENV_PROMPT.md')
     return {label:'口袋手机',panels:[{id:'phone',title:'手机详情',getMethods:['state']}],
       config:[{id:'world:pocket:host',owner:'world:pocket',schema:{type:'object',title:'原生联动',properties:{
-        'worlds.pocket.consoleUrl':{type:'string',title:'本机控制台地址',description:'auto 自动读取本机端口，留空关闭，重新启用后生效。'}
+        'worlds.pocket.consoleUrl':{type:'string',title:'本机控制台地址',description:'auto 自动读取本机端口，留空关闭，重新启用后生效。'},
+        'worlds.pocket.hidePrivate':{type:'boolean',title:'录屏时隐藏 QQ 私聊预览',default:false,description:'隐藏私聊正文、图片和备注，重新启用后生效。'}
       }}}],
       promptDocs:[{key:'worlds.pocket.envPrompt',title:'使用手机',description:'日常陪伴与查阅规则',path:existsSync(override)?override:prompt,deploymentPath:override,role:'envPrompt',vars:[]}],
       invoke:async(panel,method,args)=>{
@@ -639,7 +660,7 @@ export class PocketWorld implements World {
   }
 }
 const definition:WorldDefinition<Config>={
-  id:'pocket',label:'口袋手机',defaults:()=>({enabled:false,consoleUrl:'auto'}),
+  id:'pocket',label:'口袋手机',defaults:()=>({enabled:false,consoleUrl:'auto',hidePrivate:false}),
   create:ctx=>new PocketWorld(ctx),describe:{tools:spec,events:[{type:'pocket.cowatch',description:'一起看时的关键帧、附近字幕或结束提醒',trigger:'debounce'}]}
 }
 export default definition
