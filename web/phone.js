@@ -36,7 +36,8 @@ function touchPoint(x,y,pet=false){
  const {left,top}=screen.getBoundingClientRect()
  const point={x:x-left,y:y-top}
  const dot=view.ownerDocument.createElement('div')
- dot.className='touchDot'+(pet?' pet':'')
+ const quick=pet&&!!$('#qqStage')
+ dot.className='touchDot'+(pet?' pet':'')+(quick?' quick':'')
  dot.style.left=point.x+'px';dot.style.top=point.y+'px'
  screen.append(dot)
  const last=previousPoint
@@ -49,7 +50,7 @@ function touchPoint(x,y,pet=false){
    }
    previousPoint={...point,time:Date.now()}
  }
- const anim=dot.animate([{opacity:1},{opacity:1,offset:.43},{opacity:0}],{duration:pet?740:380})
+ const anim=dot.animate([{opacity:1},{opacity:1,offset:.43},{opacity:0}],{duration:quick?290:pet?740:380})
  anim.oncancel=anim.onfinish=()=>dot.remove()
 }
 screen.addEventListener('pointerdown',e=>{

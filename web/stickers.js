@@ -185,6 +185,12 @@ export function stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toa
      if(picks)highlight('正在挑表情包',rows.length?'.stickerTile':'#stickerQ')
    }
    strip.innerHTML=['全部',...groups].map(m=>'<button data-mood="'+esc(m)+'">'+esc(m)+'</button>').join('')
+   strip.addEventListener('wheel',e=>{
+     if(e.ctrlKey||e.shiftKey||e.deltaX||!e.deltaY)return
+     const before=strip.scrollLeft
+     strip.scrollLeft+=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?strip.clientWidth:1)
+     if(strip.scrollLeft!==before)e.preventDefault()
+   },{passive:false})
    for(const b of strip.children)b.onclick=()=>{
      mood=b.dataset.mood;picks=undefined;render()
      b.scrollIntoView?.({block:'nearest',inline:'nearest'})
@@ -267,35 +273,40 @@ export function qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate}){
      status()
      const chat=el.querySelector('.chatBody')
      chat.scrollTop=chat.scrollHeight
-     animate(row,[{opacity:0,transform:'translateY(28px) scale(.94)'},{opacity:1,transform:'none'}],265)
+     animate(row,[{opacity:0,transform:'translateY(22px) scale(.94)'},{opacity:1,transform:'none'}],180)
    }
    function send(){
      phase.textContent=show.kind
      button.classList.add('sending')
      highlight('点按发送','.composer b')
-     timer=setTimeout(post,230)
+     timer=setTimeout(post,120)
    }
    function select(){
      input.classList.remove('typing')
      if(!tray)return send()
      phase.textContent='挑选'+media
      tray.hidden=false
-     animate(tray,[{opacity:0,transform:'translateY(16px)'},{opacity:1,transform:'none'}],210)
+     animate(tray,[{opacity:0,transform:'translateY(16px)'},{opacity:1,transform:'none'}],140)
      timer=setTimeout(()=>{
        highlight('选中'+media,'.qqTray .picked')
-       animate(img,[{transform:'scale(.95,1.05)'},{transform:'scale(1.11,.89)'},{transform:'scale(.96,1.04)'},{transform:'none'}],275)
-       timer=setTimeout(send,830)
-     },320)
+       animate(img,[{transform:'scale(.95,1.05)'},{transform:'scale(1.11,.89)'},{transform:'scale(.96,1.04)'},{transform:'none'}],240)
+       timer=setTimeout(send,270)
+     },140)
    }
    if(reduced()||!interactive)return post()
    if(!text)return select()
    phase.textContent='正在输入'
    input.classList.add('typing')
    const chars=Array.from(text)
+   // Schedule from one clock so delayed browser timers don't add up across a sentence.
+   const steps=Math.min(18,chars.length),gap=Math.min(70,380/Math.max(1,steps-1))
+   const start=performance.now()+40
+   let step=0
    function type(){
-     input.textContent+=chars.shift()
-     timer=chars.length?setTimeout(type,100):setTimeout(select,260)
+     step++
+     input.textContent=chars.slice(0,Math.ceil(chars.length*step/steps)).join('')
+     timer=step<steps?setTimeout(type,Math.max(0,start+step*gap-performance.now())):setTimeout(select,90)
    }
-   timer=setTimeout(type,180)
+   timer=setTimeout(type,40)
  }
 }
