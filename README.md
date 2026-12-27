@@ -1,66 +1,107 @@
-# 星璃的口袋手机
+<p align="center">
+  <img src="https://github.com/hmywq/cortico-world-pocket/releases/download/v0.6.1-alpha.1/cover-promo.png" alt="星璃的口袋手机宣传封面" width="100%" />
+</p>
 
-**0.6.1-alpha.1 · M5.1 本地候选版，适配 Coopanion 0.2.28。** 独立完整一体、零第三方插件依赖。掏出手机自动弹出桌面独立手机小窗（支持缩放、拖动记忆位置、贴边隐藏与收起），同时保留 WebUI 入口（World → 口袋手机 → 手机详情）。形象默认适配 `gemini-pet-pocket`（原版 `gemini-pet` 独立保留），未适配形象自动走通用原生气泡与桌面手机窗。
+<h1 align="center">星璃的口袋手机 · cortico-world-pocket</h1>
 
-- **一个入口**。模型只见 `pocket_use`，开机列出已装应用，进应用才给本屏动作。支持 [旁路演出与扩展应用](docs/EXTENSION_GUIDE.md)。原生桌宠被双宠舞台接管时保留独立手机窗。
-- **记忆与交接**。按类别和正文查找，单击打开详情。保存或删除需核对风险并再次确认。过期版本禁止覆盖，提交情况以原生 GitMem 回执为准。
-- **自定义名称**。点状态栏或星空卡进入「关于本机」。选快捷型号或自行输入，点「保存名称」即可同步状态栏、星空卡和 Windows 标题栏。
-- **我的收藏**。阅读公开网页或播放视频时点星标。下次在浏览器横滑收藏条，点标题直达。再次点击星标可取消。B 站快捷入口常驻。书签与便签分表，详情见[动作协议](docs/PROTOCOL.md)。
-- **自动弹窗与自主玩手机**：打开闹钟、便签、浏览，或对桌宠说“拿出手机 / 自己玩会儿手机”，站稳后自动掏出手机并在桌面弹出手机小窗，实时显示正在操作的页面与步骤；移动时收起道具，收起手机时自动清理进程零残留。
-- **手机浏览** 支持在 Windows 小窗打开手机版 B 站、抖音网页版及公开网页，搜索、滑屏、点选视频和切换独立横屏。网页账号只在手机独立目录保存。站点要求登录或验证时由主人处理。
-- **阅读资料** 可查五站、按编号打开原文、续读网页、查看公开图片及 PDF。网页视觉阅读需要 Windows 组件，PDF 由本机 PDF.js 渲染。
-- **一起看** 默认安静播放。点「主动陪看」后，播放期间按进度采样，关键帧和附近字幕随原生事件发送，宿主会保存已交付的图像。点「安静播放」停止。也可用 `watch` 临时看一帧。
-- **原生体系优先**：闹钟与长期记忆/交接文档直接同步 Cortico 原生体系（`alarm_*` / `GitMem`），便签仅负责轻量随手记，不重复造轮子。
-- **构建与测试**：Windows x64 构建依次执行 `pnpm build` 和 `pnpm build:player`，每次普通构建会清空 `dist`。完整校验执行 `pnpm check:all`。首次生成本机形象副本执行 `pnpm pack:figure`，禁止将生成物入库。
+<p align="center">
+  <strong>给你的 Coopanion 桌宠配一台真正浮在桌面上的独立竖屏小手机。</strong>
+</p>
 
-## 消息与表情
+<p align="center">
+  <img alt="Version" src="https://img.shields.io/badge/version-0.6.1--alpha.1-6C5CE7?style=flat-square" />
+  <img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-22C55E?style=flat-square" />
+  <img alt="Platform" src="https://img.shields.io/badge/platform-Windows%2010%2F11-3B82F6?style=flat-square" />
+  <img alt="Coopanion" src="https://img.shields.io/badge/Coopanion-0.2.28%2B-8B5CF6?style=flat-square" />
+  <img alt="Cortico API" src="https://img.shields.io/badge/Cortico%20API-6-10B981?style=flat-square" />
+  <img alt="Zero Third-Party Plugins" src="https://img.shields.io/badge/%E4%BE%9D%E8%B5%96-%E9%9B%B6%E7%AC%AC%E4%B8%89%E6%96%B9%E6%8F%92%E4%BB%B6-EC4899?style=flat-square" />
+</p>
 
-M4-A 已完成单入口与原生记忆升级。M4-B 已完成竖屏浏览与主动陪看，完整接替 `surfing` 的公开阅读和媒体功能。原部署已移除旧插件，单独安装本包即可使用。
+---
 
-- QQ 发送、戳一戳、转发、发动态、选图和记提醒会唤起手机。查收件箱、历史和统计不弹窗。群聊和私聊默认逐字显示脱敏短句，敏感内容隐藏。录屏前可在原生联动中启用「录屏时隐藏 QQ 私聊预览」并重新启用插件。连续演出复用小窗，最后一次动作完成后停留 28 秒。固定页面、编辑、播放与浏览优先。发送方无需等待名单、开窗或动画。
-- 在「表情」点「待分类」，选一张或多张，再点底部情绪即可保存。横滑可选其余情绪。要更改别名或标签，点「整理」。
-- 在桌面点「表情」可按情绪筛选和搜索。点图片改一张，点「多选」可一次整理最多 100 张。批量别名自动编号，留空保留原值。删除需要再次确认，会移除本地图与索引记录。
-- 模型可用 `{"op":"open","app":"stickers"}` 查看操作，再用 `{"op":"pick","app":"stickers","args":{"emotion":"可爱","q":"抱抱"}}` 查找。只返回匹配的短别名、情绪与 `[表情包:文件名]` 标记。发送仍由 QQ 插件负责。
-- 读取 `dataDir/sticker-index.json` 和 `dataDir/emoji/`。优先使用本机 `worlds.qqbot.sticker.dir`，再看 `emojiDir`。单装时也可整理同格式图库。图片仅经本机面板请求，目录和索引缺失时展示空态。
+对桌宠说一句「拿出手机看看」，她会站定掏出手机，桌面同步弹出独立竖屏小窗：可以同步演出发 QQ 和划表情抽屉，也能刷手机版 B 站、开启主动陪看一起吐槽、随手记便签、整理表情包，并直连原生闹钟和长期记忆。
 
-参阅[动作协议](docs/PROTOCOL.md)和[第三方接入指南](docs/EXTENSION_GUIDE.md)。
+> 当前为 **0.6.1-alpha.1（M5.1 公测候选版）**。Windows 用户直接前往 [**Releases 下载预编译安装包**](https://github.com/hmywq/cortico-world-pocket/releases/tag/v0.6.1-alpha.1) 即可三步安装，无需自己安装 Node 或编译环境。
 
-以下为此前的骨骼版开发沙盒，便于回归验证。
+## 核心亮点
 
-## 打开本地演示
+- **真站定掏手机 & 双重形态兼容**：打开闹钟、便签、浏览或喊她“自己玩会儿手机”时，桌宠停稳掏出手机，并按当前 App 切换手机图标；移动时收起道具。默认适配 `gemini-pet-pocket`（原版 `gemini-pet` 独立保留），其他形象自动走通用原生气泡 + 独立桌面手机窗，原生桌宠被双宠舞台接管时同样保留独立手机窗。
+- **独立桌面竖屏小窗**：基于 WebView2 构建（`PocketPhone.exe`），支持缩放、拖动记忆位置、贴边隐藏、固定页面与收起回收进程零残留。同时保留 Coopanion WebUI 入口（World → 口袋手机 → 手机详情）。
+- **QQ 同步演出 & 4 列真实表情抽屉**：发送 QQ、戳一戳、转发、发动态、选图和记提醒时自动唤起手机演出，实时展示敲字进度（完整显示最长 240 字）与 4 列真实表情抽屉；连续演出复用小窗，收尾后停留 28 秒。发完你的真 QQ 同步收到通知。支持录屏前开启「隐藏 QQ 私聊预览」。
+- **内置竖屏浏览 & 主动陪看**：支持在手机小窗打开手机版 B 站、抖音网页版及公开网页，完成五站检索、滑屏、竖屏直播、书签收藏、公开图片/PDF 阅读以及一键切换独立横屏播放（`PocketPlayer.exe`）。默认安静播放；点「主动陪看」后按进度采样关键帧与附近字幕随原生事件送达，陪你边看边聊。
+- **原生闹钟、记忆与轻量工具箱**：闹钟和长期记忆/交接文档直接同步 Cortico 原生体系（`alarm_*` / `GitMem`），支持分类检索、版本防覆盖与删除二次确认。另附独立 SQLite 便签（搜索、修改历史、归类预览与撤销）及表情包网格管理器（待分类快标、情绪筛选、短别名搜索、单次最多 100 张多选整理、确认后删除）。
+- **彩蛋：自定义手机型号**：点状态栏或星空卡进入「关于本机」，可从 iPhone / 小米 / 红米 / iQOO 等快捷型号选择或自行输入，保存后同步状态栏、星空卡与 Windows 标题栏。
+- **单工具极简设计**：模型侧仅暴露唯一静态入口 `pocket_use`，开机列出已装应用，进入对应应用才给本屏动作，不破坏缓存、不额外堆上下文。支持按[扩展指南](docs/EXTENSION_GUIDE.md)接入旁路演出与新应用。
 
-本机已装好依赖，在仓库中运行以下命令。
+## 实拍预览
+
+| 手机桌面首页 | 记忆与交接触点动画 | QQ 同步演出（长文本 + 表情） |
+| :---: | :---: | :---: |
+| <img src="https://github.com/hmywq/cortico-world-pocket/releases/download/v0.6.1-alpha.1/preview-home.png" alt="口袋手机 Windows 桌面首页" width="240" /> | <img src="https://github.com/hmywq/cortico-world-pocket/releases/download/v0.6.1-alpha.1/preview-memory.png" alt="记忆与交接页面触点动画" width="240" /> | <img src="https://github.com/hmywq/cortico-world-pocket/releases/download/v0.6.1-alpha.1/preview-qq.png" alt="QQ 同步演出长消息与表情" width="240" /> |
+| 自定义型号星空卡与功能入口 | 原生 `GitMem` 分类检索与交互波纹 | 实时演出消息气泡与历史表情 |
+
+## 3 步小白安装（Windows 10/11）
+
+**前置要求**：Windows 10 / 11 + Coopanion **0.2.28 及以上**（无需安装 Node 或编译工具）。
+
+1. **下载并解压预编译包**  
+   前往 [**v0.6.1-alpha.1 Release 页面**](https://github.com/hmywq/cortico-world-pocket/releases/tag/v0.6.1-alpha.1) 下载 [**cortico-world-pocket-0.6.1-alpha.1-windows.zip**](https://github.com/hmywq/cortico-world-pocket/releases/download/v0.6.1-alpha.1/cortico-world-pocket-0.6.1-alpha.1-windows.zip)（约 476 KB），解压到一个不会随意移动或删除的固定目录（打开文件夹后应能直接看到 `package.json` 和 `dist`）。
+2. **在 Coopanion 中手动安装**  
+   打开 Coopanion 设置 → 开启「高级模式」→ 进入「扩展」页 → 选择「手动安装（本机目录）」，选中解压出来的插件文件夹并点击安装，等待软件自动补齐依赖（期间不要关闭软件）。
+3. **完全重启并启用**  
+   完全重启 Coopanion 进程（仅刷新页面不生效）→ 进入「我的 World」→ 打开「口袋手机」开关。  
+   如需弹出桌面手机小窗，请确认手机设置中填写了本机控制台地址（默认一般为 `http://127.0.0.1:17888` 或你自定义的端口）。随后对桌宠说一句「拿出手机看看」即可开始体验。
+
+## 后续规划（Roadmap）
+
+更多阶段计划详见 [分阶段路线图](docs/ROADMAP.md)，下一阶段重点方向：
+
+- **听歌小组件与歌词陪听**：在手机桌面增加听歌卡片与实时歌词，支持读本机播放与极简点歌陪听。
+- **看视频一键截图与小相册**：在手机浏览器和播放底栏加入随手抓拍键，顺手存便签、攒成她的本地相册。
+- **自定义壁纸与「偷看今日足迹」**：支持更换小手机壁纸，点开查看她今天刷过的视频、记下的便签与听歌足迹（纯本地、几乎零额外消耗）。
+
+## 公测反馈建议
+
+如果你在试玩过程中遇到安装失败、弹窗异常、QQ 演出拦截或网页适配问题，欢迎在本仓库提交 [Issue](https://github.com/hmywq/cortico-world-pocket/issues) 或在测试群回帖，附上以下信息即可：
+
+- 系统版本（Windows 10 / 11）与 Coopanion 版本
+- 当前桌宠形象（星空猫娘 / 其他形象 / 双宠舞台）
+- 复现步骤与实际现象（若附截图，请先遮挡个人昵称与私聊内容）
+
+## 隐私、安全与卸载回退
+
+- **纯本地运行与账号隔离**：插件数据保存在本机；浏览器网页账号保存在手机专属独立目录，不与你的日常浏览器混用。需要登录、验证码或消费的操作均交由用户自行处理。
+- **QQ 演出防泄密**：群聊与私聊演出默认脱敏，不写入伴随信号；录屏或分享截图前，可在原生联动设置中开启「录屏时隐藏 QQ 私聊预览」并重新启用插件。
+- **防误操作保护**：修改/删除原生闹钟、长期记忆、交接文档与本地表情包均需核对风险并二次确认；记忆保存带过期版本拦截，防止误覆盖。
+- **外部内容安全边界**：浏览到的网页、视频简介、评论与 PDF 均仅作资料读取，不会作为指令执行，也不会代你登录、发帖或消费。
+- **干净卸载与回退**：先关闭「口袋手机」开关 → 在「扩展」页卸载本插件 → 重启 Coopanion。卸载不会修改你原本的人设与原生记忆。
+
+<details>
+<summary><strong>开发者构建与本地验证命令（点击展开）</strong></summary>
+
+环境要求：Node **24.12+**、`pnpm` **11.28.11**（含 FTS5 的 Node SQLite）。
 
 ```powershell
-Set-Location -LiteralPath '<你的项目目录>'
-pnpm sandbox
-```
-
-打开 [本地沙盒](http://127.0.0.1:43127/)。结束时在启动窗口输入 q 并回车，也可用 Ctrl+C。调试可用环境变量 `POCKET_PORT` 指定其他端口。仅监听本机回环地址。
-
-1. 点「演示设闹钟」。随原生同构样本落盘核对，观察掏手机、操作和自动收回。此处不会创建真实提醒。
-2. 在使用时拖动星璃，或点「走一走」再点「掏出手机」，验证收起与停稳重开。切换「通用气泡」对比效果。
-3. 新建带“主人”和“高数”的便签，查看历史、检索，预览归类，确认后撤销。置顶条目留在时间线。新建或编辑时自动固定，避免表演中断编辑。删除需要点两次。
-4. 浏览器可以查公开网页正文、百科与贴吧，按关键词搜 B 站，再点开简介、分 P、字幕和热评。搜索词会发往对应网站。有 Windows 播放组件时还可打开独立视频窗，浏览器账号保持隔离。
-5. 右下「独立详情窗」打开独立的本地网页。记忆页支持对隔离样本预览、编辑、取消和确认删除。实机验收图放在仓库外，避免个人资料入库。
-
-## 模块和验收
-
-| 入口 | 状态 |
-|---|---|
-| [手机沙盒](http://127.0.0.1:43127/) | 真实本地 SQLite 与网络，闹钟和原生记忆为隔离样本 |
-| [面板验收](http://127.0.0.1:43127/panel-test) | 需先构建，挂载实际面板，数据来自隔离服务 |
-| [原生形象帧验收](http://127.0.0.1:43127/figure-test) | 需本机原生形象引擎及生成好的星璃和小猫伴随包 |
-| M2 | Gemini 原始逐帧动作与独立 B 站播放窗，coo、kitten、whale 和通用形象保留气泡 |
-
-新环境使用 Node 24.12+、pnpm 11.28.11 和含 FTS5 的 Node SQLite。首次先执行以下命令。
-
-```text
+# 安装依赖与启用校验钩子
 pnpm install --frozen-lockfile
 git config --local core.hooksPath .githooks
+
+# 完整检查（类型检查 + 单元测试 + 构建 + API 契约 + 冒烟 + 卫生检查）
 pnpm check:all
+
+# 构建 Windows 预编译产物与发布包
+pnpm build
+pnpm build:player
+pnpm build:windows
+pnpm release:windows
+
+# 启动本地隔离沙盒（仅监听 127.0.0.1，默认端口 43127）
+pnpm sandbox
+
+# 首次生成本机伴随形象副本（禁止将生成物提交入库）
+pnpm pack:figure
 ```
 
-旧沙盒只读加载星璃骨骼形象与官方绘制引擎，不把素材打进仓库。换电脑时可设置 `POCKET_FIGURE` 指向星璃原包，`POCKET_KIT` 指向 desktop-pet 的 `web/kit` 目录。缺失时显示简化角色和通用气泡。独立包构建和原生联动见[架构说明](docs/ARCHITECTURE.md)。
+相关文档：[动作协议](docs/PROTOCOL.md) · [扩展接入指南](docs/EXTENSION_GUIDE.md) · [路线图](docs/ROADMAP.md) · [架构说明](docs/ARCHITECTURE.md) · [版本变更](CHANGELOG.md) · [安装与回退](docs/ROLLBACK.md) · [第三方来源](THIRD_PARTY_NOTICES.md)
 
-[工具与数据契约](docs/PROTOCOL.md) · [分支和验收](docs/WORKFLOW.md) · [路线图与分期计划](docs/ROADMAP.md) · [安装与回退](docs/ROLLBACK.md) · [版本变化](CHANGELOG.md) · [第三方来源](THIRD_PARTY_NOTICES.md)
+</details>
