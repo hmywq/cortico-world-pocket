@@ -1,3 +1,4 @@
 #!/bin/sh
 set -eu
 node scripts/check-hygiene.mjs
+node scripts/check-guard.mjs

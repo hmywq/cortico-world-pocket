@@ -104,6 +104,6 @@ pnpm sandbox
 pnpm pack:figure
 ```
 
-相关文档：[动作协议](docs/PROTOCOL.md) · [扩展接入指南](docs/EXTENSION_GUIDE.md) · [路线图](docs/ROADMAP.md) · [架构说明](docs/ARCHITECTURE.md) · [版本变更](CHANGELOG.md) · [安装与回退](docs/ROLLBACK.md) · [第三方来源](THIRD_PARTY_NOTICES.md)
+相关文档：[项目北极星](VISION.md) · [动作协议](docs/PROTOCOL.md) · [扩展接入指南](docs/EXTENSION_GUIDE.md) · [路线图](docs/ROADMAP.md) · [架构说明](docs/ARCHITECTURE.md) · [版本变更](CHANGELOG.md) · [安装与回退](docs/ROLLBACK.md) · [第三方来源](THIRD_PARTY_NOTICES.md)
 
 </details>
