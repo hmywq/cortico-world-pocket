@@ -83,7 +83,8 @@ async function demoAlarm(a:Record<string,unknown>){
   return world.panel('read',{kind:'alarms'})
 }
 const fixed:Record<string,string>={
-  '/life.js':'web/life.js',
+  '/life.js':'web/life.js','/life.css':'web/life.css',
+  '/browser.js':'web/browser.js','/qq.js':'web/qq.js','/sticker-image.js':'web/sticker-image.js',
   '/stickers.js':'web/stickers.js',
   '/':'sandbox/index.html','/app.js':'sandbox/app.js','/lab.css':'sandbox/lab.css','/stage.js':'sandbox/stage.js',
   '/shape.js':'sandbox/shape.js','/pocket-prop.js':'integrations/figure-shared/pocket-prop.js',
@@ -180,6 +181,12 @@ if(smoke){
   try{
     const home=await fetch(origin)
     assert.equal(home.status,200)
+    for(const path of ['/phone.js','/browser.js','/life.js','/memory.js','/stickers.js','/qq.js','/sticker-image.js','/phone.css','/life.css']){
+      const asset=await fetch(origin+path)
+      assert.equal(asset.status,200,path)
+      assert.equal(asset.headers.get('content-type'),mime[extname(path)],path)
+      assert.ok((await asset.text()).length,path)
+    }
     const headers={cookie:home.headers.get('set-cookie')!.split(';')[0],origin,'content-type':'application/json'}
     const events=await fetch(origin+'/api/events',{headers})
     assert.equal(events.status,200)
