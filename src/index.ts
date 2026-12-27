@@ -68,7 +68,7 @@ export class PocketWorld implements World {
     this.syncGesture()
     this.send({type:'qq',show})
     if(!show&&phase==='rest')void this.desktop?.close()
-  },signal=>this.native.qqRoster(signal))
+  },signal=>this.native.qqRoster(signal),()=>this.host)
   private host?:WorldHost
   private lastDisplay?:Payload
   private standalone=false
@@ -244,11 +244,17 @@ export class PocketWorld implements World {
   }
   outputTap():OutputTap{
     return {externalizes:()=>false,onAbort:()=>this.qq.clear(),onEvent:e=>{
+      if(!this.life)return
       // Core ends the model round before dispatching non-eager tools.
       if(e.type==='response.created')this.qq.clearPending()
+      if(e.type==='response.output_item.added'&&e.item?.type==='function_call'&&this.stagesQq(e.item.name))
+        return this.qq.begin(e.item.name,e.item.id,e.item.arguments??'',this.ctx.cfg.hidePrivate)
+      if(e.type==='response.function_call_arguments.delta')return this.qq.delta(e.item_id,e.delta)
       if(e.type!=='response.output_item.done'||e.item?.type!=='function_call')return
-      if(this.life&&this.stagesQq(e.item.name)&&e.item.status==='completed')
-        return this.qq.capture(e.item.name,e.item.arguments,this.ctx.cfg.hidePrivate)
+      if(this.stagesQq(e.item.name)){
+        if(e.item.status!=='completed')return this.qq.clearPending()
+        return this.qq.capture(e.item.name,e.item.arguments,this.ctx.cfg.hidePrivate,e.item.id)
+      }
       if(!['pet_say','pet_act'].includes(e.item.name))return
       try{
         const a=JSON.parse(e.item.arguments)
@@ -274,6 +280,7 @@ export class PocketWorld implements World {
   private get store(){if(!this.db)throw Error('手机未启动');return this.db}
   onRunPhase(phase:RunPhase){
     if(!this.life)return
+    if(['idle','delivering','backoff','handoff'].includes(phase.state))this.qq.clearPending()
     const previous=this.running.slice()
     this.running=[...phase.running]
     // A figure can briefly move without ending an active app or stopping its player.
@@ -584,6 +591,7 @@ export class PocketWorld implements World {
       case 'state':return {standalone:this.standalone,name:db.name,apps:this.apps.list(),rev:db.rev,phone:this.phone.state(),undo:db.canUndo,video:this.player.state(),progress:this.progress(),
         desktop:this.desktop?.state(),cowatch:this.together.state(),framesRequested:this.frameCount,display:this.lastDisplay,qq:this.qq.state()}
       case 'qq-dismiss':this.qq.clear();return true
+      case 'qq-tray':return this.stickers!.tray(this.qq.state()?.sticker)
       case 'bookmarks':{
         const page=this.currentPage
         return {items:[biliHome,...db.bookmarks.list()],current:page?.title,saved:page&&db.bookmarks.find(page.url)}

@@ -103,6 +103,7 @@ async function mount(shadow){
        return {data:{kind:'page',items:[],links:[],text:'文章',title:'公开文章'},text:'',bytes:0,tokens:0}
      case 'stickers':return {rev:'v1',items:['开心','未知','未知'].map((emotion,i)=>({emotion,label:['草莓','西瓜','月饼'][i],file:'f'+i,tag:'水果'}))}
      case 'sticker-picture':return 'data:image/png;base64,AA=='
+     case 'qq-tray':return Array.from({length:11},(_,i)=>'sample-'+i)
      case 'sticker-edit':return {changed:arg.files.length,rev:'v2'}
      case 'sticker-prepare':return {count:arg.files.length,token:'once'}
      case 'sticker-cancel':case 'qq-dismiss':return true
@@ -183,6 +184,48 @@ it('QQ 气泡为临时纯文本，收起后回到原页面',async()=>{
  expect(get('#qqStage')).toBeNull()
  expect(get('.sky')).toBeTruthy()
 })
+it('草稿同步到输入框且不误发，历史左右分列，正式执行后滑动选图，不重播输入',async()=>{
+ const {get,emit,api}=await mount(true)
+ vi.useFakeTimers()
+ try{
+   const show={at:Date.now(),until:Date.now()+10000,kind:'发送消息',app:'qq',target:'私聊',draft:true}
+   const play=patch=>emit({type:'qq',show:{...show,...patch}})
+   play({})
+   expect(get('.qqPhase').textContent).toContain('正在输入')
+   const input=get('.composer span')
+   const history=[{side:'left',text:'你看月亮'},{side:'right',text:'真圆啊'}]
+   play({text:'好',history})
+   expect(get('.composer span')).toBe(input)
+   expect(input.textContent).toBe('好')
+   expect(get('.qqHistory .left').textContent).toContain('你看月亮')
+   expect(get('.qqHistory .right').textContent).toContain('真圆啊')
+   const ready={history,text:'好想拍下来',sticker:'sticker-123456789abcdef0.png'}
+   play(ready)
+   vi.advanceTimersByTime(2000)
+   expect(get('.utterance').hidden).toBe(true)
+   expect(get('.qqSticker')).toBeNull()
+   expect(get('.composer span').textContent).toBe('好想拍下来')
+   play({...ready,draft:false,done:true})
+   expect(get('.composer span').textContent).toBe('好想拍下来')
+   await vi.advanceTimersByTimeAsync(220)
+   expect(get('.qqTray').hidden).toBe(false)
+   expect(get('.qqGrid').children).toHaveLength(12)
+   expect(get('.qqGrid').children[9].querySelector('img').alt).toBe('表情')
+   expect(get('.qqGrid .picked')).toBeNull()
+   vi.advanceTimersByTime(400)
+   expect(get('.qqGrid .picked img').alt).toBe('表情')
+   expect(get('.utterance').hidden).toBe(true)
+   vi.advanceTimersByTime(575)
+   expect(get('.qqSticker img').alt).toBe('表情')
+   expect(get('.qqBubble').textContent).toBe(ready.text)
+   expect(get('.qqTray').hidden).toBe(true)
+   expect(api.mock.calls.filter(([method])=>method==='qq-tray')).toHaveLength(1)
+   play({at:show.at+5000,text:'撤回'})
+   emit({type:'qq',show:null})
+   vi.advanceTimersByTime(2000)
+   expect(get('#qqStage')).toBeNull()
+ }finally{vi.useRealTimers()}
+})
 it.each([5,26,30])('QQ %i 字带表情在 1.3 秒内依次输入、选图、发送、浮出，续期不重播',async length=>{
  const {get,emit,api}=await mount(true)
  vi.useFakeTimers()
@@ -203,10 +246,10 @@ it.each([5,26,30])('QQ %i 字带表情在 1.3 秒内依次输入、选图、发�
    vi.advanceTimersByTime(100)
    expect(get('.qqTray').hidden).toBe(false)
    expect(get('.utterance').hidden).toBe(true)
-   const img=get('.qqTray img')
+   const img=get('.qqTray img[alt="表情"]')
    expect(img.src).toMatch(/^data:image/)
-   expect(api.mock.calls.filter(([m])=>m==='sticker-picture')).toHaveLength(1)
-   while(Date.now()-show.at<1100&&!get('.composer b.sending'))vi.advanceTimersByTime(10)
+   expect(api.mock.calls.filter(([m,a])=>m==='sticker-picture'&&a.file===show.sticker)).toHaveLength(1)
+   while(Date.now()-show.at<1200&&!get('.composer b.sending'))vi.advanceTimersByTime(10)
    expect(get('.composer b').classList.contains('sending')).toBe(true)
    expect(get('.utterance').hidden).toBe(true)
    vi.advanceTimersByTime(1300-(Date.now()-show.at))
@@ -242,6 +285,8 @@ it('减少动态效果时直接呈现结果，提醒不展示为已发送消息'
    expect(get('.qqBubble').textContent).toBe('早安')
    expect(get('.qqSticker img')).toBeTruthy()
    expect(get('.qqTray').hidden).toBe(true)
+   emit({type:'qq',show:{...show,app:'qq',target:'私聊',text:'未发出',draft:true,kind:'发送消息'}})
+   expect(get('.utterance').hidden).toBe(true)
    expect(get('.composer .typing')).toBeNull()
    emit({type:'qq',show:null})
  }finally{vi.unstubAllGlobals()}

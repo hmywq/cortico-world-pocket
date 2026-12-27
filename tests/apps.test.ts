@@ -17,15 +17,24 @@ function lab(consoleUrl=''){
 }
 it('关机、桌面与当前应用逐层展开；改名持久化，工具和提示前缀恒定',async()=>{
  const {world:w,call,stop}=lab()
- const prefix=()=>JSON.stringify([w.tools(),w.envPromptVars()])
- const first=prefix()
+ const prefix=()=>{
+   const doc=w.webUi().promptDocs![0]
+   const env=readFileSync(doc.path,'utf8')
+   expect(doc.vars).toEqual([])
+   expect(w.envPromptVars()).toEqual({})
+   expect(Buffer.byteLength(env)).toBeLessThanOrEqual(950)
+   for(const term of ['browser','cowatch','watch','stickers','notes','memory','clock','about','rename','左下角','表情抽屉'])expect(env).toContain(term)
+   return Buffer.from(JSON.stringify([w.tools(),env,w.envPromptVars()]))
+ }
  try{
+   const first=prefix()
    await w.start({} as WorldHost)
    expect(await call('state')).toEqual({ok:true,phase:'rest'})
    const home=await call('open')
    expect(Object.keys(home)).toEqual(['ok','apps'])
    expect(home.apps).toContain('notes 便签')
    const notes=await call('open','notes')
+   expect(prefix()).toEqual(first)
    expect(notes.rev).toBe(0)
    expect(notes.actions.save).toContain('requestId')
    expect(notes.actions).not.toHaveProperty('play')
@@ -37,7 +46,7 @@ it('关机、桌面与当前应用逐层展开；改名持久化，工具和提�
    expect((await call('close')).phase).toBe('rest')
    await w.stop();await w.start({} as WorldHost)
    expect(await w.panel('state')).toMatchObject({name:'星云 · iQOO',rev:0})
-   expect(prefix()).toBe(first)
+   expect(prefix()).toEqual(first)
  }finally{await stop()}
 })
 it('扩展应用可挂载、演出、限定动作与卸载，旁路不调用处理器、不发送模型回执',async()=>{

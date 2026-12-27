@@ -1,3 +1,5 @@
+import type {EventEnvelope,WorldHost} from 'cortico/core/types.ts'
+
 // The host can announce an eager call before delivering its output item.
 // Match FIFO per tool and expose only a short-lived, sanitized preview.
 const stay=28000
@@ -26,37 +28,70 @@ function labels(data:unknown){
   return names
 }
 type Preview={target?:string,sticker?:string,text?:string}
-function preview(name:string,args:string,hidePrivate:boolean):Preview & {address?:string,kind?:string}{
+type Detail=Preview & {address?:string,kind?:string}
+function preview(name:string,args:string,hidePrivate:boolean,partial=false):Detail{
   try{
     if(args.length>8192)return {}
-    const {to,action,file,content,text}=JSON.parse(args)
+    let data
+    try{data=JSON.parse(args)}
+    catch{
+      if(!partial)return {}
+      // A complete "to" may arrive before "text". Never close an unfinished recipient.
+      try{data=JSON.parse(args.trimEnd().replace(/,$/,'')+'}')}
+      catch{
+        data=JSON.parse(args+'"}')
+        if(Object.keys(data).at(-1)!=='text')return {}
+      }
+    }
+    const {to,action,file,content,text}=data
     const kind=actions.get(name)?.get(action)
     if(actions.has(name)&&!kind)return {}
     if(name==='qq_reminder')return {kind}
     if(name==='qq_image')return {kind,sticker:typeof file==='string'&&/^image-[a-f0-9]{16}\.(?:webp|png|jpe?g|gif)$/i.test(file)?file:undefined}
-    const target=typeof to==='string'&&/^group:\d+$/.test(to)?'群聊':
-      typeof to==='string'&&/^private:\d+$/.test(to)?'私聊':'QQ'
+    const target=typeof to==='string'&&/^group:\d{1,20}$/.test(to)?'群聊':
+      typeof to==='string'&&/^private:\d{1,20}$/.test(to)?'私聊':'QQ'
+    if(partial&&target==='QQ')return {}
     if(target==='私聊'&&hidePrivate)return {target,text:'内容已隐藏'}
     const contact={kind,target,address:target==='QQ'?undefined:to}
     const raw=name==='qq_qzone'?content:name==='qq_send'?text:undefined
     if(typeof raw!=='string')return contact
     if(name==='qq_send'&&target==='QQ')return {target,text:'内容已隐藏'}
-    const normalized=raw.normalize('NFKC').replace(/\p{Cf}/gu,'')
-    const sticker=normalized.match(marker)?.[1]
-    const body=normalized.replace(/\[(?:图片|表情包):[^\]\n]*\]/g,'')
-    if(sensitive.test(body.replace(/\s/g,''))||/[\d零〇一二三四五六七八九幺]{7,}/.test(body.replace(/[\s.()+-]/g,'')))
-      return {...contact,text:'内容已隐藏'}
-    const clean=body.replace(/\[[^\]\n]{0,200}\]/g,'').replace(/(?:[a-z]{2,12}:\/\/|www\.|[\w.-]{1,128}\.[a-z]{2,}\b|[\w.+-]{0,64}@|#)\S*/gi,'…')
-      .replace(/[\p{N}零〇一二三四五六七八九]{2,}|[a-zA-Z0-9_./:@%+-]{16,}/gu,'…')
-      .replace(/[^\p{Script=Han}\p{Extended_Pictographic}a-zA-Z ,，。？！、～…!?]/gu,'').trim()
-    return {...contact,sticker,text:Array.from(clean).slice(0,30).join('')}
+    return {...contact,...sanitize(raw,partial)}
   }catch{return {}}
 }
-type Cue={name:string,at:number,detail?:ReturnType<typeof preview>,done:boolean,until:number,app:'qq'|'clock'}
+function sanitize(raw:string,partial=false){
+  let normalized=raw.normalize('NFKC').replace(/\p{Cf}/gu,'')
+  if(partial)normalized=normalized.replace(/\[[^\]]*$/u,'').replace(/[a-zA-Z0-9_./:@%+-]+$/u,'')
+  const sticker=normalized.match(marker)?.[1]
+  const body=normalized.replace(/\[(?:图片|表情包):[^\]\n]*\]/g,'')
+  if(sensitive.test(body.replace(/\s/g,''))||/[\d零〇一二三四五六七八九幺]{7,}/.test(body.replace(/[\s.()+-]/g,'')))
+    return {text:'内容已隐藏'}
+  const clean=body.replace(/\[[^\]\n]{0,200}\]/g,'').replace(/(?:[a-z]{2,12}:\/\/|www\.|[\w.-]{1,128}\.[a-z]{2,}\b|[\w.+-]{0,64}@|#)\S*/gi,'…')
+    .replace(/[\p{N}零〇一二三四五六七八九]{2,}|[a-zA-Z0-9_./:@%+-]{16,}/gu,'…')
+    .replace(/[^\p{Script=Han}\p{Extended_Pictographic}a-zA-Z ,，。？！、～…!?]/gu,'').trim()
+  return {sticker,text:Array.from(clean).slice(0,30).join('')}
+}
+type Bubble={side:'left'|'right',text:string,sticker?:string}
+type Timed={at:number,bubble:Bubble}
+function incoming(e:EventEnvelope,address:string):Timed[]{
+  if(e.source!=='qqbot'||e.type!=='qq.message'||e.origin==='internal'||e.meta?.self||e.meta?.role==='assistant'||
+    (e.meta?.conv??e.senderKey)!==address||typeof e.text!=='string'||e.text.length>8192)return []
+  const at=Date.parse(e.ts)
+  if(!Number.isFinite(at))return []
+  return e.text.split(/\n(?=【QQ)/).slice(-5).flatMap(line=>{
+    const body=line.replace(/^【QQ[^\n】]{1,256}】(?:[^\n]{0,100}?[（(]QQ[:：]\s*\d+[)）])?\s*[:：]?\s*/,'').replace(/^#-?\d+\s*/,'')
+    if(body.startsWith('【QQ'))return []
+    const safe=sanitize(body)
+    const text=safe.text||(safe.sticker?'[图片]':'')
+    return text?[{at,bubble:{side:'left' as const,text}}]:[]
+  })
+}
+type Cue={name:string,at:number,detail?:Detail,done:boolean,until:number,app:'qq'|'clock',
+  stream?:{id:string,raw?:string,hidePrivate:boolean},draft?:boolean,conversation?:string,history?:Bubble[]}
 const interactive=(cue:Cue)=>kinds.has(cue.name)||!!cue.detail?.kind
-type Show={kind:string,at:number,done:boolean,until:number,label?:string,app:'qq'|'clock'}&Preview
+type Show={kind:string,at:number,done:boolean,until:number,label?:string,app:'qq'|'clock',draft:boolean,history?:Bubble[]}&Preview
 export class QqStage {
-  private pending:Pick<Cue,'name'|'at'|'detail'>[]=[]
+  private pending:Cue[]=[]
   private running:Cue[]=[]
   private current?:Cue
   private task?:NodeJS.Immediate
@@ -65,25 +100,58 @@ export class QqStage {
   private names=new Map<string,string>()
   private refreshAt=0
   private loading?:AbortController
-  constructor(private emit:(show:Show|null,opening:boolean)=>void,private roster?:(signal:AbortSignal)=>Promise<unknown>){}
+  private recent:(Timed&{address:string,cue:Cue})[]=[]
+  constructor(private emit:(show:Show|null,opening:boolean)=>void,private roster?:(signal:AbortSignal)=>Promise<unknown>,
+    private host?:()=>WorldHost|undefined){}
   state(){return this.show&&this.show.until>Date.now()?this.show:undefined}
-  capture(name:string,args:string,hidePrivate=false){
+  begin(name:string,id:string,raw:string,hidePrivate=false){
+    if(!kinds.has(name)||!id||this.pending.length>=12)return
+    const at=Date.now()
+    const cue:Cue={name,app:'qq',at,done:false,until:at+10000,draft:true,stream:{id,raw:raw.length<=8192?raw:undefined,hidePrivate}}
+    this.pending.push(cue)
+    this.present(cue)
+  }
+  delta(id:string,part:string){
+    if(!id||!part)return
+    const cue=this.pending.find(c=>c.stream?.id===id)??this.running.find(c=>c.stream?.id===id)
+    if(cue?.stream?.raw===undefined||cue.name!=='qq_send')return
+    if(cue.stream.raw.length+part.length>8192){
+      cue.stream.raw=undefined
+      cue.detail=undefined
+      if(cue===this.current)this.schedule()
+      return
+    }
+    cue.stream.raw+=part
+    cue.until=Date.now()+10000
+    if(cue===this.current)this.schedule()
+  }
+  capture(name:string,args:string,hidePrivate=false,id=''){
     const at=Date.now(),detail=preview(name,args,hidePrivate)
+    const streamed=(c:Cue)=>c.name===name&&c.stream&&(!id||c.stream.id===id)
+    const cue=this.pending.find(streamed)??this.running.find(streamed)
+    if(cue){
+      cue.stream=undefined;cue.detail=detail
+      cue.draft=this.pending.includes(cue)
+      cue.until=at+(cue.draft?10000:stay)
+      if(this.current===cue)this.schedule()
+      return
+    }
     const eager=this.running.find(c=>c.name===name&&!c.detail&&at-c.at<2000)
     if(eager){
       eager.detail=detail
       if(eager===this.current||actions.has(name)&&eager.at>=(this.current?.at??0))this.present(eager)
     }else{
-      this.pending.push({name,at,detail})
+      this.pending.push({name,at,detail,done:false,app:'qq',until:at+10000})
       if(this.pending.length>12)this.pending.shift()
       this.expire()
     }
   }
   start(name:string,app:Cue['app']='qq'){
     const at=Date.now()
-    this.pending=this.pending.filter(c=>at-c.at<10000)
+    this.pending=this.pending.filter(c=>c.until>at)
     const i=this.pending.findIndex(c=>c.name===name)
-    const cue={name,app,at,detail:i<0?undefined:this.pending.splice(i,1)[0].detail,done:false,until:at+stay}
+    const cue:Cue=i<0?{name,app,at,done:false,until:at+stay}:this.pending.splice(i,1)[0]
+    cue.app=app;cue.draft=!!cue.stream;cue.until=at+stay
     this.running.push(cue)
     this.present(cue)
   }
@@ -98,12 +166,23 @@ export class QqStage {
     if(i<0)return
     const [cue]=this.running.splice(i,1)
     cue.done=true
+    const {address,text,sticker}=cue.detail??{}
+    if(name==='qq_send'&&!cue.draft&&address&&(text||sticker)){
+      const bubble:Bubble={side:'right',text:text||''}
+      if(sticker?.startsWith('sticker-'))bubble.sticker=sticker
+      else if(sticker)bubble.text+='[图片]'
+      this.recent.push({address,at:Date.now(),cue,bubble})
+      if(this.recent.length>30)this.recent.shift()
+    }
     if(this.current&&interactive(cue)&&(cue===this.current||this.current.done)){
       this.current.until=Date.now()+stay
       this.schedule()
     }
   }
-  clearPending(){this.pending=[]}
+  clearPending(){
+    this.pending=[]
+    if(this.current?.draft&&!this.running.includes(this.current))this.clear()
+  }
   private notify(show:Show|null,opening=false){
     // A deferred callback runs outside Cortico's synchronous hook guard.
     try{this.emit(show,opening)}catch{/* A failed display must never fail a QQ call. */}
@@ -114,15 +193,47 @@ export class QqStage {
       this.task=undefined
       const cue=this.current
       if(!cue)return
+      if(cue.stream?.raw){
+        const partial=preview(cue.name,cue.stream.raw,cue.stream.hidePrivate,true)
+        if(partial.target)cue.detail=partial
+      }
       const {name,app,at,done,detail,until}=cue
       const {address,kind,...safe}=detail??{}
       const label=address&&Date.now()<this.refreshAt?this.names.get(address):undefined
       const opening=this.show?.at!==at
-      this.show={kind:kind??kinds.get(name)!,app,at,done,...safe,...(label?{label}:{}),until}
+      const changed=address!==cue.conversation
+      if(changed){cue.conversation=address;cue.history=undefined}
+      this.show={kind:kind??kinds.get(name)!,app,at,done,draft:!!cue.draft,...safe,...(label?{label}:{}),until,
+        ...(cue.history?.length?{history:cue.history}:{})}
       this.expire()
       this.notify(this.show,opening)
-      if(address&&this.current===cue)void this.refresh()
+      if(address&&this.current===cue&&changed){
+        void this.refresh()
+        void this.context(cue,address)
+      }
     })
+  }
+  private async context(cue:Cue,address:string){
+    const rows=new Map<number,EventEnvelope>()
+    try{
+      const host=this.host?.()
+      const store=host?.storeAsync??host?.store
+      if(store){
+        // Prefer the indexed conversation. Some qqbot versions only set meta.conv.
+        for(const e of await store.range({source:'qqbot',senderKey:address,limit:12}))rows.set(e.cursor,e)
+        if([...rows.values()].filter(e=>incoming(e,address).length).length<5&&this.current===cue){
+          for(const e of await store.range({source:'qqbot',limit:24}))if(e.meta?.conv===address)rows.set(e.cursor,e)
+        }
+      }
+    }catch{/* No event store in an isolated panel. */}
+    if(this.current!==cue||cue.conversation!==address||!this.show)return
+    const right=this.recent.filter(r=>r.cue!==cue&&r.address===address&&Date.now()-r.at<30*60*1000)
+    cue.history=[...Array.from(rows.values()).flatMap(e=>incoming(e,address)),...right]
+      .sort((a,b)=>a.at-b.at).slice(-5).map(r=>r.bubble)
+    if(cue.history.length&&!this.task){
+      this.show={...this.show,history:cue.history}
+      this.notify(this.show)
+    }
   }
   private async refresh(){
     if(!this.roster||this.loading||Date.now()<this.refreshAt)return
@@ -144,7 +255,7 @@ export class QqStage {
   }
   stop(){
     this.loading?.abort();this.loading=undefined;this.refreshAt=0
-    this.names.clear();this.clear()
+    this.names.clear();this.recent=[];this.clear()
   }
   private expire(){
     clearTimeout(this.expiry)

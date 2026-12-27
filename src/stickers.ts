@@ -83,6 +83,16 @@ export class Stickers {
       throw Error('表情索引或目录不可用，请检查格式与权限')
     }
   }
+  async tray(target?:string){
+    if(!target)return []
+    const {index}=await this.source()
+    const files=new Set<string>()
+    for(const [key,row] of Object.entries(index)){
+      if(indexed(key,row)&&row.file!==target)files.add(row.file)
+      if(files.size===11)break
+    }
+    return [...files]
+  }
   async picture(arg:unknown,preview?:string){
     const a=z.strictObject({file:z.union([file,z.string().regex(/^image-[a-f0-9]{16}\.(?:png|jpe?g|webp|gif)$/i)])}).safeParse(arg)
     if(!a.success)throw unsafe()

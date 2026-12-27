@@ -236,8 +236,15 @@
 .conversation strong{display:block;font-size:15px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .conversation small{display:block;font-size:11px;color:#777394;margin-top:3px}
 .qqPhase{flex:none;margin-left:auto;font-size:11px;color:#5d54a5}
-.chatBody{flex:1;min-height:0;overflow-y:auto;padding:20px 0;scrollbar-width:thin}
-.chatBody time{display:block;text-align:center;font-size:11px;color:#817a9d;margin-bottom:18px}
+.chatBody{flex:1;min-height:0;overflow-y:auto;padding:12px 2px;scrollbar-width:none;overflow-anchor:none}
+.chatBody time{display:block;text-align:center;font-size:11px;color:#817a9d;margin-bottom:10px}
+.qqHistory>div{display:flex;align-items:flex-start;gap:8px;margin:0 0 10px}
+.qqHistory>div:before{content:'✦';display:grid;place-items:center;width:28px;height:28px;background:linear-gradient(130deg,#b6afff,#6148bd);color:white;border-radius:50%}
+.qqHistory .left:before{content:'☾';background:linear-gradient(135deg,#66d2dc,#4a88d8);font-size:18px}
+.qqHistory .right{flex-direction:row-reverse}
+.qqHistory p{max-width:76%;margin:0;padding:9px 13px;font-size:14px;line-height:1.5;overflow-wrap:anywhere;border-radius:5px 16px 16px;background:white;color:#302d51;box-shadow:0 2px 9px #493d8910}
+.qqHistory .right p{background:#6c58cd;color:white;border-radius:16px 5px 16px 16px}
+.qqHistory img{width:54px;height:54px;object-fit:contain;border-radius:13px;background:white}
 .utterance{display:flex;gap:9px;justify-content:flex-end;align-items:flex-start;transform-origin:right bottom}
 .chatStack{display:grid;justify-items:end;gap:12px;max-width:78%}
 .starFace,.composer b{width:36px;height:36px;font-size:20px;border-radius:50%;background:radial-gradient(circle at 75% 20%,#febec8,transparent 60%),linear-gradient(145deg,#988bf8,#5844bd);box-shadow:0 4px 10px #6b5cba35}
@@ -250,12 +257,19 @@
 .composer b{position:relative;border-radius:12px}
 .composer b svg.lucide{width:20px;height:20px}
 .composer b.sending:after{content:"";position:absolute;inset:-4px;border-radius:15px;border:2px solid #8164e1;animation:wave .27s cubic-bezier(.23,1,.32,1) both}
-.qqTray{display:flex;align-items:center;gap:18px;margin-top:9px;padding:12px 20px;border-radius:20px;background:#ffffffd9;color:#463784;font-size:14px;font-weight:600;transform-origin:left bottom}
-.qqTray small{display:block;margin-top:4px;color:#70639b;font-size:12px;font-weight:400}
-.qqTray .picked{position:relative;width:76px;aspect-ratio:1;background:#efebff;border:2px solid #7054d9;border-radius:16px;padding:4px;box-shadow:0 0 0 4px #a594fa38}
-.qqTray img{display:block;width:100%;height:100%;object-fit:contain;border-radius:11px}
-.qqTray b{position:absolute;right:-7px;bottom:-5px;display:grid;place-items:center;border:2px solid white;border-radius:50%;width:23px;height:23px;background:#6e52dc;color:white}
+.qqFace{display:grid;place-items:center;width:26px;height:30px;color:#6355a6}
+.qqFace svg.lucide{width:23px;height:23px}
+.qqTray{position:relative;margin-top:8px;padding:5px 6px;border-radius:19px;background:#ffffffd9;box-shadow:0 4px 18px #4637840d}
+.qqGrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;padding:5px;max-height:clamp(102px,24cqh,156px);overflow-y:auto;scrollbar-width:none}
+.qqGrid::-webkit-scrollbar,.chatBody::-webkit-scrollbar{display:none}
+.qqGrid>div{position:relative;height:clamp(56px,11cqh,70px);background:#f5f3ff;border:2px solid transparent;border-radius:14px;padding:3px}
+.qqGrid .picked{background:#ede8ff;border-color:#7054d9;box-shadow:0 0 0 3px #a594fa48}
+.qqTray img{display:block;width:100%;height:100%;object-fit:contain;border-radius:10px}
+.qqTray b{display:none}
+.qqTray .picked b{position:absolute;right:-4px;bottom:-4px;display:grid;place-items:center;border:2px solid white;border-radius:50%;width:21px;height:21px;background:#6e52dc;color:white}
 .qqTray b svg.lucide{width:14px;height:14px;stroke-width:3}
+.qqTray .finger{position:absolute;top:48%;left:58%;width:15px;height:15px;pointer-events:none;opacity:0;border-radius:50%;background:white;border:2px solid #8553fd;box-shadow:0 0 0 5px #b189ff77,0 0 14px 4px #b99aff}
+.qqTray .finger:after{content:"";position:absolute;top:13px;left:3px;width:5px;height:49px;background:linear-gradient(#996dff,transparent);border-radius:4px}
 @media(max-height:540px){
   #qqStage{inset:29px 0 0;padding-bottom:10px}
   #qqStage header{min-height:43px}
@@ -263,7 +277,6 @@
   .chatBody{padding:9px 0}
   .chatBody time{margin-bottom:9px}
   .qqSticker{width:104px}
-  .qqTray .picked{width:58px}
   .stickerSheet{padding:12px}
   .stickerSheet .miniPrints{margin:6px 0}
   .stickerSheet .miniPrints img{width:32px}

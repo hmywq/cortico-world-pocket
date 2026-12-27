@@ -41,6 +41,26 @@ it('独立空态，不创建索引或图库',async()=>{
  expect((await call('pick')).items).toEqual([])
  expect(existsSync(media)||existsSync(index)).toBe(false)
 })
+it('演出抽屉只取索引内最多十一张陪选图，忽略坏行与未登记图片，目标不重复',async()=>{
+ const {panel,media,index}=await setup()
+ const extras=Array.from({length:10},(_,i)=>{
+   const hash='c'+String(i).repeat(63)
+   return {hash,file:'sticker-'+hash.slice(0,16)+'.png'}
+ })
+ for(const item of extras)writeFileSync(join(media,item.file),png)
+ const contents=JSON.stringify({bad:{file:'../bad.png'},...original,...Object.fromEntries(extras.slice(0,-1).map(i=>[i.hash,i]))})
+ writeFileSync(index,contents)
+ expect(await panel('qq-tray')).toEqual([])
+ w.outputTap().onEvent({type:'response.output_item.done',item:{type:'function_call',status:'completed',name:'qq_send',
+   arguments:JSON.stringify({to:'group:1',text:'[表情包:'+files[0]+']'})}} as never)
+ w.onRunPhase({state:'tools',enteredAt:'now',running:['qq_send']})
+ await new Promise<void>(resolve=>setImmediate(resolve))
+ const names=await panel('qq-tray')
+ expect(names).toEqual([...files.slice(1),...extras.slice(0,6).map(i=>i.file)])
+ expect(readFileSync(index,'utf8')).toBe(contents)
+ await panel('qq-dismiss')
+ expect(await panel('qq-tray')).toEqual([])
+})
 it('只读展示 QQ 正在演出的索引图片，拒绝越界、串图、错配和结束后取图',async()=>{
  const {panel}=await setup()
  const dir=join(root,'images'),index=join(root,'image-index.json')

@@ -5,7 +5,7 @@ import type {WorldHost} from 'cortico/core/types.ts'
 import {PocketWorld} from '../src/index.ts'
 import {QqStage} from '../src/qq.ts'
 
-async function lab(consoleUrl='',hidePrivate=false){
+async function lab(consoleUrl='',hidePrivate=false,host={}){
  const dir=mkdtempSync('.sandbox-qq-')
  const pack=join(dir,'figures','gemini-pet-pocket')
  mkdirSync(pack,{recursive:true})
@@ -13,17 +13,136 @@ async function lab(consoleUrl='',hidePrivate=false){
  writeFileSync(marker,'{}')
  const w=new PocketWorld({dataDir:dir,botDir:dir,cfg:{enabled:true,consoleUrl,hidePrivate}})
  const pushEvent=vi.fn(),events:Record<string,unknown>[]=[]
- await w.start({pushEvent,pushDeferred:pushEvent} as unknown as WorldHost)
+ await w.start({pushEvent,pushDeferred:pushEvent,...host} as unknown as WorldHost)
  w.subscribe(e=>events.push(e))
  const tap=w.outputTap()
  const phase=(...running:string[])=>w.onRunPhase({state:'tools',enteredAt:'now',running})
  const capture=(name:string,args:object)=>tap.onEvent({type:'response.output_item.done',
    item:{type:'function_call',status:'completed',name,arguments:JSON.stringify(args)}} as never)
  const call=(name:string,text:string,to='group:12345678')=>capture(name,{text,to})
+ const begin=(name='qq_send',id='a')=>tap.onEvent({type:'response.output_item.added',output_index:0,
+   item:{type:'function_call',name,id,arguments:'',status:'in_progress'}} as never)
+ const delta=(delta:string,item_id='a')=>tap.onEvent({type:'response.function_call_arguments.delta',item_id,output_index:0,delta} as never)
+ const done=(text:string,to='group:1',id='a')=>tap.onEvent({type:'response.output_item.done',output_index:0,
+   item:{type:'function_call',name:'qq_send',id,status:'completed',arguments:JSON.stringify({text,to})}} as never)
  const stop=async()=>{await w.stop();rmSync(dir,{recursive:true})}
- return {dir,w,marker,events,pushEvent,tap,call,capture,phase,stop}
+ return {dir,w,marker,events,pushEvent,tap,call,capture,phase,begin,delta,done,stop}
 }
 const flush=()=>new Promise<void>(resolve=>setImmediate(resolve))
+it('只合并同会话最近五条，剥离号码与头部，已结束的演出靠右，草稿不进历史',async()=>{
+ const now=Date.now()
+ const row=(i:number,text:string,senderKey='private:9')=>({cursor:i,ts:new Date(now-1500+i).toISOString(),
+   type:'qq.message',source:'qqbot',senderKey,text,origin:'external'})
+ const rows=[
+   row(1,'更早的消息'),row(2,'旧消息'),
+   row(3,'【QQ私聊 12:00】星星(QQ:123456)：#678 今晚去看月亮吗'),
+   {...row(4,'【QQ私聊 12:00 星星(QQ:123456)】：#679 好呀'),senderKey:undefined,meta:{conv:'private:9'}},
+   row(5,'【QQ私聊 12:00】星星(QQ:123456): #680 密码是不要露出'),
+   row(6,'不该看到的外群','group:9'),{...row(7,'其他工具'),type:'qq.file'},
+   {...row(8,'过期提醒'),origin:'internal',meta:{self:true}},
+   {...row(9,'非QQ来源'),source:'pocket'}]
+ const range=vi.fn(({senderKey}:{senderKey?:string})=>rows.filter(e=>!senderKey||e.senderKey===senderKey))
+ const {w,begin,delta,done,phase,events,tap,stop}=await lab('',false,{store:{range}})
+ try{
+   begin();done('撤销的草稿','private:9');tap.onAbort?.('cancel')
+   begin();done('我带上相机','private:9')
+   expect(range).not.toHaveBeenCalled()
+   phase('qq_send');phase();await flush()
+   begin('qq_send','b');delta('{"to":"private:9","text":"好','b')
+   await flush();await flush()
+   const state=await w.panel('state') as any
+   expect(state.qq.history).toEqual([
+     {side:'left',text:'旧消息'},{side:'left',text:'今晚去看月亮吗'},{side:'left',text:'好呀'},
+     {side:'left',text:'内容已隐藏'},{side:'right',text:'我带上相机'}])
+   expect(range.mock.calls.every(([q])=>q.senderKey===undefined||q.senderKey==='private:9')).toBe(true)
+   expect(JSON.stringify(events)).not.toMatch(/123456|678|不要露出|外群|其他工具|过期提醒|非QQ来源|撤销|private:|星星/)
+ }finally{await stop()}
+})
+it('异步历史晚到不会串到下一会话，隐藏私聊不读取历史，停止后内存清空',async()=>{
+ let release!:(rows:unknown[])=>void
+ const delayed=new Promise<unknown[]>(r=>{release=r})
+ const range=vi.fn(()=>delayed)
+ const {begin,done,phase,w,events,stop}=await lab('',false,{storeAsync:{range}})
+ try{
+   begin();done('上一条','group:1');phase('qq_send');phase();await flush()
+   expect(range).toHaveBeenCalled()
+   begin('qq_send','b');done('下一条','group:2','b');await flush()
+   release([{cursor:1,type:'qq.message',source:'qqbot',senderKey:'group:1',text:'别串话',ts:new Date().toISOString()}])
+   await flush();await flush()
+   expect((await w.panel('state') as any).qq.text).toBe('下一条')
+   expect(JSON.stringify(events)).not.toContain('别串话')
+   await w.stop();await w.start({} as WorldHost)
+   begin();done('重新开始','group:1');await flush()
+   expect(JSON.stringify((await w.panel('state') as any).qq)).not.toContain('上一条')
+ }finally{await stop()}
+ const neverRead=vi.fn()
+ const hidden=await lab('',true,{store:{range:neverRead}})
+ try{
+   hidden.begin();hidden.done('勿展示','private:9');await flush()
+   expect(hidden.events.at(-1)?.show).not.toHaveProperty('history')
+   expect(neverRead).not.toHaveBeenCalled()
+   expect(JSON.stringify(hidden.events)).not.toContain('勿展示')
+ }finally{await hidden.stop()}
+})
+it('流式开窗先举机，增量只更新草稿，工具执行后才入聊天流，抢占收回草稿',async()=>{
+ const {w,begin,delta,done,events,marker,phase,tap,stop}=await lab()
+ const signal=()=>JSON.parse(readFileSync(marker,'utf8'))
+ try{
+   expect(begin()).toBeUndefined()
+   expect(events).toHaveLength(0)
+   await flush()
+   expect(events.at(-1)?.show).toMatchObject({draft:true,kind:'发送消息'})
+   const id=signal().id
+   expect(signal().app).toBe('qq')
+   delta('{"to":"group:1",')
+   await flush()
+   expect(events.at(-1)?.show).toMatchObject({draft:true,target:'群聊'})
+   delta('"text":"月亮')
+   delta('不许串入','b')
+   await flush()
+   expect(events.at(-1)?.show).toMatchObject({draft:true,text:'月亮'})
+   delta('\\u5f88');delta('圆[表情包:sticker-1234')
+   await flush()
+   expect(events.at(-1)?.show).toMatchObject({draft:true,text:'月亮很圆'})
+   delta('56789abcdef0.png]"')
+   await flush()
+   expect(events.at(-1)?.show).toMatchObject({draft:true,sticker:'sticker-123456789abcdef0.png'})
+   done('月亮很圆[表情包:sticker-123456789abcdef0.png]');tap.onRoundEnd?.();await flush()
+   expect(events.at(-1)?.show).toMatchObject({draft:true,text:'月亮很圆'})
+   phase('qq_send');await flush()
+   expect(events.at(-1)?.show).toMatchObject({draft:false,sticker:'sticker-123456789abcdef0.png'})
+   expect(signal().id).toBe(id)
+   expect(JSON.stringify(events)).not.toMatch(/group:|不许串入/)
+   phase();await flush()
+   begin();delta('{"to":"group:1","text":"撤回');await flush()
+   tap.onAbort?.('preempt');await flush()
+   expect(signal().until).toBe(0)
+   begin();done('新草稿');await flush()
+   tap.onEvent({type:'response.created'} as never);await flush()
+   expect(await w.panel('state')).toHaveProperty('qq',undefined)
+   expect(events.at(-1)).toMatchObject({type:'qq',show:null})
+ }finally{await stop()}
+})
+it('分片不漏未定收件人的正文、半截链接、隐藏私聊、标记或验证码，提前执行不重复',async()=>{
+ const {begin,delta,done,events,phase,tap,stop}=await lab('',true)
+ try{
+   begin('qq_inbox');await flush()
+   expect(events).toHaveLength(0)
+   begin();delta('{"text":"私人正文","to":"private:');await flush()
+   delta('4567"}');await flush()
+   done('私人正文','private:4567');await flush()
+   expect(events.at(-1)?.show).toMatchObject({draft:true,text:'内容已隐藏'})
+   tap.onAbort?.('cancel')
+   begin();delta('{"to":"group:1","text":"听说 https://examp');await flush()
+   delta('le.org/秘密 验证');await flush()
+   delta('码 123456');await flush()
+   expect(events.at(-1)?.show).toMatchObject({draft:true,text:'内容已隐藏'})
+   phase('qq_send');done('验证码 123456');await flush()
+   expect(events.at(-1)?.show).toMatchObject({draft:false,text:'内容已隐藏'})
+   expect(JSON.stringify(events)).not.toMatch(/正文|4567|examp|秘密|123456|private:|group:/)
+   expect(events.filter(e=>e.show&&(e.show as any).draft===false)).toHaveLength(1)
+ }finally{await stop()}
+})
 it('正在浏览时不盖住网页，退出后恢复 QQ 演出',async()=>{
  const {w,events,call,phase,stop}=await lab()
  // Simulate the Windows surface on all platforms. Keep the real world state machine.

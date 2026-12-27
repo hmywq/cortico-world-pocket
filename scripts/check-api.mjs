@@ -14,7 +14,8 @@ assert.equal(parsed.ok,true,JSON.stringify(parsed))
 assert.deepEqual(def.describe.tools.map(t=>t.name),['pocket_use'])
 assert.deepEqual(Object.keys(def.describe.tools[0].parameters.properties),['op','app','args'])
 const env=readFileSync('ENV_PROMPT.md','utf8')
-assert.ok(Array.from(env).length<=180&&!/pocket_(read|act)|\{\{/.test(env),'提示需保持精简静态')
+assert.equal(Buffer.byteLength(JSON.stringify(def.describe.tools)),361)
+assert.ok(Buffer.byteLength(env)<=950&&Array.from(env).length<=340&&!/pocket_(read|act)|\{\{|\$\{/.test(env),'提示需保持精简静态')
 const scratchDir=mkdtempSync(join(process.cwd(),'.sandbox-check-'))
 const opts={packageDir:process.cwd(),scratchDir,hasWebUiClient:true}
 try {
