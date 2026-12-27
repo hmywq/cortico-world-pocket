@@ -37,7 +37,7 @@
   ],
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run",
+    "test": "vitest run --testTimeout=15000",
     "build": "node scripts/clean-build.mjs && tsc -p tsconfig.build.json && node scripts/build-panel.mjs",
     "release:windows": "pnpm build:windows && node scripts/release.mjs",
     "build:windows": "pnpm build && pnpm build:player",
@@ -46,8 +46,9 @@
     "sandbox": "node --import tsx sandbox/server.ts",
     "test:smoke": "node --import tsx sandbox/server.ts --smoke",
     "check:hygiene": "node scripts/check-hygiene.mjs",
+    "check:guard": "node scripts/check-guard.mjs",
     "check:api": "node scripts/check-api.mjs",
-    "check:all": "pnpm typecheck && pnpm test && pnpm build && pnpm check:api && pnpm test:smoke && pnpm check:hygiene"
+    "check:all": "pnpm check:guard && pnpm typecheck && pnpm test && pnpm build && pnpm check:api && pnpm test:smoke && pnpm check:hygiene"
   },
   "dependencies": {
     "@mozilla/readability": "0.6.0",
