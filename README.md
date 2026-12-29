@@ -12,8 +12,8 @@ Windows 10 / 11 x64 · Coopanion 0.2.31 · Cortico World API 6 · MIT
 
 ## 从 Coo 商城安装
 
-1. 在 Coopanion 打开「扩展」的市场，进入 World 扩展，搜索 `cortico-world-pocket`。
-2. 选「口袋手机」，核对作者 hmywq、版本和权限，点击安装。若提示重启，请按提示操作。
+1. 在 Coopanion 的「World 扩展 → 扩展市场」里搜索 `cortico-world-pocket`。
+2. 选「口袋手机」，核对作者 hmywq、版本和权限，点「添加到我的 World」。若显示「待生效」，点「重启进程」。
 3. 在「我的 World」启用口袋手机。点「手机详情」里的「掏出手机」，或者告诉桌宠「把手机拿出来看看」。
 
 商城索引尚未更新时，可走下面的手动安装。两种方式选择一种即可。
@@ -21,7 +21,7 @@ Windows 10 / 11 x64 · Coopanion 0.2.31 · Cortico World API 6 · MIT
 ## 从 GitHub Release 手动安装
 
 1. 打开 [下载页](https://github.com/hmywq/cortico-world-pocket/releases)，在 v0.7.0 下选择 **cortico-world-pocket-0.7.0-windows.zip**。请避开自动生成的 Source code 源码包。
-2. 完整解压到固定的短路径，保留 node_modules 文件夹。打开 Coopanion 的高级模式，在扩展页选择「手动安装／本机目录」，选中能直接看到 `package.json` 和 `dist` 的那层文件夹。手动版已附带运行依赖。
+2. 完整解压到磁盘根目录下的 `CooPocket` 文件夹，保留 `node_modules`。Coopanion 0.2.31 手动安装要求完整路径不含中文，请使用英文字母和数字。进入「World 扩展 → 扩展市场 → 手动安装 → 从本机目录安装」，选择能直接看到 `package.json` 和 `dist` 的那层文件夹。手动版已附带运行依赖。
 3. 按界面提示启用或重启。打开「手机详情」查看。升级前先停用旧版，保留原目录和数据，确认新版可用后再处理旧文件。
 
 普通玩家无需编译。需要 Microsoft Edge WebView2 运行时，缺失时可从[微软官网下载常青版](https://developer.microsoft.com/microsoft-edge/webview2/)。
