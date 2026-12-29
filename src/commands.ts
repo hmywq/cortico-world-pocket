@@ -200,7 +200,7 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
       const request=session.reading=new AbortController()
       const combined=AbortSignal.any([signal,request.signal])
       session.phone.open('browser','正在查阅',true)
-      const params={kind:args.kind,q:args.q,bvid:args.bvid,url:args.url}
+      const params={kind:args.kind,q:args.q,bvid:args.bvid,url:args.url,mode:args.mode}
       session.display('browser',{action:'loading',params})
       try{
         const {projection,attachment,...page}=await session.reader.read(args,combined,session.desktop?async(url,page,signal)=>{

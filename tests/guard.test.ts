@@ -24,6 +24,15 @@ describe('代码安检门（行数上限与历史热点棘轮）',()=>{
     expect(inspectLines('tests/sample.test.ts',makeLines(TEST_LINE_LIMIT+1))).not.toBeNull()
   })
 
+  it('拆出的模块使用 Windows 路径和 CRLF 时也在第 401 行拦截',()=>{
+    const ok=makeLines(400).replaceAll('\n','\r\n')
+    for(const path of ['src/surf/bili-subtitles.ts','web/browser.js','web/qq.js','web/sticker-image.js','web/life.css']){
+      const win=path.replaceAll('/','\\')
+      expect(inspectLines(win,ok)).toBeNull()
+      expect(inspectLines(win,ok+'x')).toMatchObject({path,lines:401,limit:400})
+    }
+  })
+
   it('历史名单为空，原热点文件统一执行 400 行硬上限',()=>{
     expect(LEGACY_LIMITS).toEqual({})
     expect(Object.isFrozen(LEGACY_LIMITS)).toBe(true)

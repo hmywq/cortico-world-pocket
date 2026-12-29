@@ -7,7 +7,7 @@ const URL_KEYS = [
   ['Bn"q~|albg@]Go~ACgyDvKnd+)_D}^&J?', "Cu~L!xs~f^&r@'vh=q]q{eeng*sEg^kp#J"],
 ];
 
-interface Field { number: number; value: bigint | Uint8Array }
+interface Field { number: number; value?: bigint | Uint8Array }
 export interface SubtitleTrack { language: string; label: string; url: string }
 
 function fields(bytes: Uint8Array): Field[] {
@@ -18,6 +18,7 @@ function fields(bytes: Uint8Array): Field[] {
     for (let shift = 0n; shift < 70n; shift += 7n) {
       if (offset >= bytes.length) throw new ReadError('protocol_error', '字幕二进制响应不完整。');
       const byte = bytes[offset++];
+      if (shift === 63n && byte > 1) break;
       value |= BigInt(byte & 127) << shift;
       if (!(byte & 128)) return value;
     }
@@ -32,7 +33,8 @@ function fields(bytes: Uint8Array): Field[] {
       const length = wire === 2 ? Number(integer()) : wire === 1 ? 8 : 4;
       if (!Number.isSafeInteger(length) || length < 0 || length > bytes.length - offset)
         throw new ReadError('protocol_error', '字幕二进制字段不完整。');
-      result.push({ number, value: bytes.subarray(offset, offset + length) });
+      // Only length-delimited fields can carry a nested message or UTF-8 text.
+      result.push({ number, value: wire === 2 ? bytes.subarray(offset, offset + length) : undefined });
       offset += length;
     } else throw new ReadError('protocol_error', '字幕二进制格式发生变化。');
   }

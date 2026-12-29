@@ -58,9 +58,10 @@ async function browserPage(){
  if(lastRead)renderReading(lastRead)
  else $('#results').innerHTML=''
 }
-function restoreSource(form,{kind}){
+function restoreSource(form,{kind,mode}){
  const select=form.elements.kind
- select.value=Array.from(select.options).some(o=>o.value===kind)?kind:'bili'
+ const source=kind==='page'&&mode==='visual'?'visual':kind
+ select.value=Array.from(select.options).some(o=>o.value===source)?source:'bili'
 }
 function parseVideo(value){
  if(/^BV[0-9A-Za-z]{10}$/.test(value))return {bvid:value,page:1}
