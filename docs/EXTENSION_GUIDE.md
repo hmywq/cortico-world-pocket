@@ -82,3 +82,12 @@ const uninstall = world.apps.register({
 2. 应用名、标题、按钮和输入提示均为 1～16 字符。最多六个动作。声明 input 时只接受 1～180 字符的 q，否则只接受空参数。显式传 app，避免动作重名。
 3. render 只读，返回最多 500 字符的纯文本。模型也能读到，勿放私人数据。短回执按估算 200 Token 限制，重要信息放在最前。run 自行鉴权，处理取消。两者都可异步。
 4. 测试安装、调用、取消、卸载和再次启动。禁止向宿主添加额外模型工具。执行 `pnpm check:all`，再执行 `pnpm build:player`。
+
+## v0.8 手机应用商店注册协议
+
+已有的 `world.apps.register(app)` 保持即装即用。新扩展建议改用 `const dispose = world.apps.offer(app)`，参数沿用上面完整的 PhoneApp 例子。首次上架只显示在商店，用户安装后桌面和唯一的 `pocket_use` 才会显示该项。按 id 记录选择，扩展重启重新上架时沿用。扩展退出调用 `dispose()` 注销提供方，扩展持有的数据自行保留。禁用时停止旁路映射和模型分发。宿主内的可信代码才能注册回调，网页应用只能提交名称、公开入口和图标。
+
+- 安装变化通过 `apps` 消息刷新。旁路演出仍用 `link`、`present`，安装前不绑定。扩展图标可在手机设置中更换。UI 在 `.screen` 接收 `pocket:badge`，detail 为 `{app:'qq',count:3}`，0 清除。QQ 专用扩展可接管内置 qq 槽位，撤销后退回原生临时演出。
+- 小电视 `CinemaState` 预留可选 `cinemaSession` 和 `coWatchSync`。同步接口只需会话标识、播放序号、时间和暂停状态，不共享绝对路径、代理地址或账户。当前版本没有远程联机依赖。
+
+`world.onActivity(({app,action,sequence})=>{})` 只提供应用 id、动作和序号。返回值为取消订阅的函数。接收端可按序号去重。保留 `slots.study`、`slots.studio` 和 `slots.experience` 供书房、壁纸和经历插件上架。仅定义名称，不预装应用，不收集前台画面，不向其他扩展转发经历。

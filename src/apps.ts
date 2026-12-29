@@ -1,3 +1,4 @@
+import type {Shelf,WebApp} from './shelf.ts'
 import {z} from 'zod'
 
 // All app identifiers live here, never in the model's tool schema.
@@ -7,7 +8,7 @@ const installed=[
   {id:'browser',name:'浏览器',icon:'globe-2',actions:{
     go:'url=bili/douyin/网址',snapshot:'可见编号',type:'id q submit?',tap:'id',swipe:'direction? up/down',wide:'on',back:'',leave:'',
     bili:'q page?',search:'q sources?',page:'url 或 pageRef + linkId/cursor/page，mode? auto/text/visual',
-    info:'bvid',comments:'bvid rpid? sort?',subtitles:'bvid cid?/p?',play:'bvid page?',watch:'看当前帧',cowatch:'on',
+    info:'bvid',comments:'bvid rpid? sort?',subtitles:'bvid cid?/p?',play:'bvid page?',watch:'看当前帧',cowatch:'只允许关闭 on=false',
     bookmark:'do:save 当前页 title? / remove id? / list offset? / open id'
   }},
   {id:'memory',name:'记忆',icon:'library',actions:{}},
@@ -15,7 +16,10 @@ const installed=[
   {id:'album',name:'相册',icon:'images',actions:{capture:'抓拍当前视频帧'}},
   {id:'music',name:'听歌',icon:'music-2',actions:{song:'do:search q / play bvid / pause / resume / next / list / stop'}},
   {id:'footprint',name:'足迹',icon:'footprints',actions:{}},
-  {id:'about',name:'关于本机',icon:'smartphone',actions:{rename:'name'}}
+  {id:'cinema',name:'小电视',icon:'tv-minimal-play',actions:{cinema:'do: list offset? / search q / play id 或 bvid / shape mode=portrait|landscape|theater / note text / frame'}},
+  {id:'qq',name:'QQ',icon:'message-circle',actions:{}},
+  {id:'store',name:'应用商店',icon:'shopping-bag',actions:{apps:'offset? 只列已安装应用'}},
+  {id:'about',name:'设置',icon:'smartphone',actions:{rename:'name',set_wallpaper:'wall=xingli/mist/aurora/sunset/dust'}}
 ] as const
 const key=z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/)
 const label=z.string().trim().min(1).max(16)
@@ -28,25 +32,61 @@ export type PhoneApp=z.input<typeof app>&{
   render:(signal:AbortSignal)=>Promise<z.input<typeof screen>>|z.input<typeof screen>
   run:(op:string,args:{q?:string},signal:AbortSignal)=>void|Promise<void>
 }
-export const slots={browser:'edge',watch:'co-watch',messages:'qq',stickers:'stickers',gallery:'gallery',duo:'duo-game'} as const
+export const slots={browser:'edge',watch:'co-watch',messages:'qq',stickers:'stickers',gallery:'gallery',duo:'duo-game',study:'study',studio:'wall-studio',experience:'experience'} as const
 const reserved=new Set(['home','video','state','open','close','__proto__','constructor','prototype'])
 const blocked=(id:string)=>reserved.has(id)||Object.hasOwn(Object.prototype,id)
 const base=new Map<string,typeof installed[number]>(installed.map(a=>[a.id,a]))
 const owners=new Map(installed.flatMap(a=>Object.keys(a.actions).map(op=>[op,a.id] as const)))
 export class PhoneApps {
+  private shelf?:Shelf
+  private disabled=new Set<string>()
+  private links:WebApp[]=[]
   private readonly extra=new Map<string,PhoneApp>()
   private readonly hooks=new Map<string,string>()
   constructor(private notify:(id?:string,action?:string)=>void){this.reset()}
   reset(){
-    this.extra.clear();this.hooks.clear()
+    this.extra.clear();this.hooks.clear();this.disabled.clear()
+    this.shelf=undefined;this.links=[]
     for(const tool of ['alarm_set','alarm_cancel','alarm_list','qq_reminder'])this.link(tool,'clock')
     for(const tool of ['write_file','edit_file','append_file','read_file','list_files','glob_files','grep_files','move_file','delete_file'])
       this.link(tool,'memory')
   }
-  list(){return [...installed,...this.extra.values()].map(({id,name,icon})=>({id,name,icon}))}
-  has(id:string){return id==='home'||base.has(id)||this.extra.has(id)}
+  attach(shelf:Shelf,upgrade:boolean){
+    this.shelf=shelf
+    this.links=shelf.custom()
+    this.disabled=new Set(shelf.read<string[]>('disabled',upgrade?[]:['music','footprint','memory']))
+    shelf.save('disabled',[...this.disabled])
+  }
+  private known(id:string){return base.has(id)||this.extra.has(id)||this.links.some(a=>a.id===id)}
+  web(id:string){return this.has(id)?this.links.find(a=>a.id===id):undefined}
+  catalog(){
+    const all=[...installed.filter(a=>!this.extra.has(a.id)),...this.extra.values(),...this.links]
+    return all.map(({id,name,icon})=>({id,name,icon,installed:this.has(id),system:id==='store'||id==='about',
+      web:this.links.some(a=>a.id===id),plugin:this.extra.has(id)}))
+  }
+  list(){
+    return this.catalog().filter(a=>a.installed).map(({id,name,icon,web,plugin})=>({
+      id,name,icon,...web?{web}:{},...plugin?{plugin}:{}
+    }))
+  }
+  has(id:string):boolean{return id==='home'||this.known(id)&&!this.disabled.has(id)}
+  install(id:string,on:boolean){
+    if(!this.shelf||!this.known(id)||['store','about'].includes(id))throw Error('无法更改系统项或未知应用')
+    if(on)this.disabled.delete(id);else this.disabled.add(id)
+    this.shelf.save('disabled',[...this.disabled])
+    this.notify()
+  }
+  add(input:unknown){
+    if(!this.shelf)throw Error('手机未启动')
+    const entry=this.shelf.add(input)
+    this.links.push(entry)
+    this.notify()
+    return entry.id
+  }
+  // Store protocol. New listings need an explicit install, legacy register() remains compatible.
+  offer(input:PhoneApp){return this.register(input,true)}
   owner(op:string){return owners.get(op)}
-  mapped(tool:string){return this.hooks.get(tool)}
+  mapped(tool:string){const id=this.hooks.get(tool);return id&&this.has(id)?id:undefined}
   link(tool:string,id:string){
     if(!/^[\w.:-]{1,100}$/.test(tool)||tool==='pocket_use'||!this.has(id)||this.hooks.has(tool))throw Error('请检查工具名和应用')
     this.hooks.set(tool,id)
@@ -57,12 +97,21 @@ export class PhoneApps {
     queueMicrotask(()=>{if(this.has(id))this.notify(id,action)})
     return true
   }
-  register(input:PhoneApp){
+  register(input:PhoneApp,listing=false){
     const {run,render,...meta}=input
     const desc=app.parse(meta)
     const {id,actions}=desc
-    if(blocked(id)||this.has(id)||typeof run!=='function'||typeof render!=='function'||
+    if(blocked(id)||id.startsWith('web_')||this.extra.has(id)||this.known(id)&&id!=='qq'||typeof run!=='function'||typeof render!=='function'||
       actions.some(a=>blocked(a.op))||new Set(actions.map(a=>a.op)).size!==actions.length)throw Error('重复或非法应用声明')
+    if(listing){
+      if(!this.shelf)throw Error('手机未启动')
+      const seen=this.shelf.read<string[]>('offers',[])
+      if(id!=='qq'&&!seen.includes(id)){
+        this.disabled.add(id)
+        this.shelf.save('disabled',[...this.disabled])
+        this.shelf.save('offers',[...seen,id])
+      }
+    }
     const entry={...desc,run,render}
     this.extra.set(id,entry)
     this.notify()
@@ -73,10 +122,10 @@ export class PhoneApps {
       this.notify()
     }
   }
-  builtin(id:string){return base.get(id)}
+  builtin(id:string){return this.has(id)&&!this.extra.has(id)?base.get(id):undefined}
   async page(id:string,signal:AbortSignal,op?:string,args:unknown={}){
     const extension=this.extra.get(id)
-    if(!extension)throw Error('应用未安装')
+    if(!this.has(id)||!extension)throw Error('应用未安装')
     signal.throwIfAborted()
     if(op){
       const action=extension.actions.find(a=>a.op===op)
@@ -88,7 +137,7 @@ export class PhoneApps {
     signal.throwIfAborted()
     const page=screen.parse(await extension.render(signal))
     signal.throwIfAborted()
-    if(this.extra.get(id)!==extension)throw Error('应用已卸载')
+    if(!this.has(id)||this.extra.get(id)!==extension)throw Error('应用已卸载')
     return {...page,actions:extension.actions}
   }
 }

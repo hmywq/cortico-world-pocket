@@ -72,15 +72,16 @@ function parseVideo(value){
  }catch{}
 }
 async function watch(bvid,page=1){
+ if(!desktop)return openTab('cinema',true,{bvid,page})
  await tool('act',{op:'play',bvid,page})
- watching=true;renderPlayer();toast('已打开独立播放窗')
+ watching=true;renderPlayer();toast('已在手机内播放')
 }
 function renderPlayer(){
  const box=$('#playing')
  if(!box)return
  box.hidden=!watching
  if(!watching){box.replaceChildren();return}
- box.innerHTML='<span class="tag">一起看</span><button id="autoWatch" aria-pressed="'+together+'">'+(together?'安静播放':'主动陪看')+'</button><button id="takePhoto">抓拍</button><button id="sizeVideo">小窗 / 展开</button><button id="closeVideo">关闭播放</button><button id="peek">看一眼当前画面</button><small>单次发图给当前模型</small><div class="reading" id="seen"></div>'
+ box.innerHTML='<span class="tag">一起看</span><button id="autoWatch" aria-pressed="'+together+'">'+(together?'安静播放':'主动陪看')+'</button><button id="takePhoto">抓拍</button><button id="sizeVideo">切换屏幕</button><button id="closeVideo">关闭播放</button><button id="peek">看一眼当前画面</button><small>单次发图给当前模型</small><div class="reading" id="seen"></div>'
  bind('#takePhoto',()=>api('capture'))
  bind('#peek',async()=>{
    const data=await tool('read',{kind:'watch'})

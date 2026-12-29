@@ -1,0 +1,190 @@
+import {controls,time,webFrame} from './controls.js'
+
+export function cinemaView(ui,shape){
+ const {$,api,view,esc,icon,bind,drawIcons,toast,scene,current,screen,desktop,apps}=ui
+ const call=(op,params={})=>api('cinema',{op,...params})
+ let player,section='home',pending=false,mode='clean',group='',request=0
+ const inside=()=>screen.dataset.app==='cinema'
+ const sections={home:'放映室',local:'本地片库',books:'书签',notes:'手记'}
+ function release(tell=true){
+   if(!player)return
+   const {key}=player
+   player.close();player=undefined
+   if(tell)void call('stop',{key}).catch(()=>{})
+ }
+ function show(state,entry){
+   if(!inside()||player?.key===state.key)return
+   release(false)
+   mode=state.mode
+   if(!desktop&&state.film.bvid&&mode==='clean'&&shape.shape()==='portrait')shape.change('landscape')
+   if(!desktop&&state.film.url&&new URL(state.film.url).hostname==='www.douyin.com')shape.change('portrait')
+   player=controls(ui,shape,state,()=>{release();return render()},()=>play({id:state.film.id,mode:mode==='clean'?'site':'clean'}),entry,desktop)
+ }
+ async function play(params){
+   pending=true
+   try{
+     const state=await call('play',{mode,...params})
+     if(inside()){
+       const {native,history}=await call('list')
+       if(native&&!desktop)return render()
+       show(state,history.find(e=>e.film.id===state.film.id))
+     }
+   }finally{pending=false}
+ }
+ async function importFiles(files){
+   if(!files.length)return
+   let id
+   for(const file of files){
+     toast('正在导入 '+file.name,60000)
+     const {url}=await call('import',{name:file.name,size:file.size})
+     const r=await fetch(url,{method:'POST',body:file,credentials:'omit',referrerPolicy:'no-referrer'})
+     if(!r.ok)throw Error('导入失败，请检查文件大小和格式')
+     id=(await r.json()).id
+   }
+   toast('影片已加入本地片库',1100)
+   if(!inside())return
+   if(files.length===1)return play({id})
+   section='local'
+   return render()
+ }
+ for(const event of ['dragover','drop'])screen.addEventListener(event,e=>{
+   if(!inside())return
+   e.preventDefault()
+   if(event==='drop')void importFiles([...e.dataTransfer.files]).catch(err=>toast(err.message))
+ })
+ function card(film,i,entry,attr='film'){
+   const data=entry?.duration>0?Math.round(entry.seconds/entry.duration*100):0
+   const detail=({local:'本地影片',direct:'公开直链',site:'网页',bili:'哔哩哔哩'})[film.type]
+   return '<button class="poster" data-'+attr+'="'+i+'"><span class="cover art'+i%4+'">'+icon('play')+
+     '<em>'+esc(entry?.seconds?time(entry.seconds):detail)+'</em>'+(data?'<progress max="100" value="'+data+'"></progress>':'')+'</span><strong>'+esc(film.title)+'</strong></button>'
+ }
+ async function render(refresh=false){
+   const n=++request
+   const {films,books,history,folders,now,native}=await call('list',{refresh})
+   if(!inside()||n!==request)return
+   if(native&&!desktop&&now){scene('小电视','<div class="cinema"><strong>正在 Windows 手机里放映</strong></div>');return}
+   if(now)return show(now,history.find(e=>e.film.id===now.film.id))
+   const last=history[0],local=section==='local'
+   const data=local?films:history.slice(0,6).map(e=>e.film)
+   const nav='<div class="theatreTabs">'+Object.entries(sections).map(([id,name])=>'<button data-room="'+id+'" aria-pressed="'+(id===section)+'">'+name+'</button>').join('')+'</div>'
+   const files='<input id="movieFile" type="file" accept=".mp4,.m4v,.webm,.mkv,.ogg,.ogv,.mov" hidden multiple>'+
+     '<input id="movieFolder" type="file" hidden webkitdirectory multiple>'
+   const tools='<div class="importBar"><button id="importFilm">'+icon('upload')+' 导入影片</button><button id="mountFilm">'+icon('folder-open')+(desktop?' 挂载目录':' 导入文件夹')+'</button></div>'
+   const feature='<div class="marquee"><div class="beam"></div><small>'+icon('clapperboard')+' POCKET CINEMA</small>'+
+     '<h3>'+esc(last?.film.title||'今晚看点什么？')+'</h3><button id="resume">'+icon(last?'play':'plus')+(last?last.seconds?'继续 · '+time(last.seconds):'再次播放':'选一部影片')+'</button></div>'
+   const sources='<form id="movieSearch"><input maxlength="2048" required aria-label="片名、BV 号或公开直链" placeholder="搜 B 站 · BV 号 · MP4 / HLS"><button aria-label="搜索或播放">'+icon('search')+'</button></form>'+
+    '<div class="pairs"><button data-mode="clean">纯净播放</button><button data-mode="site">原站播放</button><button id="douyin">抖音</button></div><div id="movieResults"></div>'
+   const list='<div class="row"><b>'+(local?'影片 · '+films.length:'最近观看')+'</b>'+(local?'<button id="reloadFilms">重新扫描</button>':'<button id="allFilms">片库 · '+films.length+' ›</button>')+'</div>'+
+    '<div class="posters">'+data.map((f,i)=>card(f,i,history.find(e=>e.film.id===f.id))).join('')+'</div>'+
+    (!data.length?'<div class="dropFilm">'+icon('film')+' 把视频拖到这里，随时接着看</div>':'')
+   const shelf=folders.map((f,i)=>'<div class="row"><span>'+esc(f.name)+'</span><button data-unmount="'+i+'">移除挂载</button></div>').join('')
+   const notes=history.map((h,i)=>'<article class="memo"><small>'+time(h.seconds)+' · '+new Date(h.updated).toLocaleDateString()+'</small><b>'+esc(h.film.title)+'</b><p>'+esc(h.note||'还没有手记')+'</p><button data-replay="'+i+'">继续观看</button><button data-write="'+i+'">写手记</button></article>').join('')||'<p>放映时写下的手记会出现在这里。</p>'
+   const content=section==='home'?'<div class="hall">'+feature+'<div>'+sources+tools+'</div></div>'+list:
+     local?tools+shelf+list:section==='notes'?notes:'<div id="bookLibrary"></div>'
+   scene('小电视','<section class="cinema">'+nav+files+content+'</section>')
+   for(const b of view.querySelectorAll('[data-room]'))bind(b,()=>{section=b.dataset.room;return render()})
+   bind('#allFilms',()=>{section='local';return render()})
+   bind('#reloadFilms',()=>render(true))
+   bind('#importFilm',()=>$('#movieFile').click())
+   bind('#mountFilm',()=>{
+     if(desktop)return window.chrome.webview.postMessage({type:'pick-movies'})
+     $('#movieFolder').click()
+   })
+   for(const input of view.querySelectorAll('[type=file]'))input.onchange=async()=>{
+     const items=[...input.files].filter(f=>/\.(mp4|webm|mkv|og[gv]|m4v|mov)$/i.test(f.name))
+     input.value=''
+     if(!items.length)return toast('请选取受支持的视频文件')
+     try{await importFiles(items)}catch(e){toast(e.message)}
+   }
+   folders.forEach((f,i)=>bind('[data-unmount="'+i+'"]',async()=>{await call('unmount',{id:f.id});await render()}))
+   data.forEach((f,i)=>bind('[data-film="'+i+'"]',()=>play({id:f.id})))
+   history.forEach((h,i)=>{
+     bind('[data-replay="'+i+'"]',()=>play({id:h.film.id}))
+     bind('[data-write="'+i+'"]',()=>{
+       const row=$('[data-write="'+i+'"]').parentElement
+       const input=document.createElement('input');input.value=h.note||'';input.maxLength=180
+       input.setAttribute('aria-label','一句话手记')
+       const save=document.createElement('button');save.textContent='保存手记'
+       row.replaceChildren(input,save);input.focus()
+       bind(save,async()=>{await call('note',{id:h.film.id,text:input.value});await render()})
+     })
+   })
+   bind('#resume',()=>last?play({id:last.film.id}):$('#movieFile').click())
+   bind('#douyin',()=>play({url:'https://www.douyin.com/',title:'抖音',mode:'site'}))
+   function mark(){for(const b of view.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode))}
+   for(const b of view.querySelectorAll('[data-mode]'))bind(b,()=>{mode=b.dataset.mode;mark()})
+   mark()
+   if($('#movieSearch'))$('#movieSearch').onsubmit=async e=>{
+     e.preventDefault()
+     const q=e.target.querySelector('input').value.trim(),box=$('#movieResults')
+     try{
+       if(/^BV[a-zA-Z0-9]{10}$/.test(q))return await play({bvid:q})
+       if(/^https?:\/\//i.test(q))return await play({url:q})
+       box.textContent='正在搜索 B 站…'
+       const hits=await call('search',{q})
+       if(!box.isConnected)return
+       box.innerHTML=hits.map((a,i)=>'<button data-hit="'+i+'">'+icon('play')+esc(a.title)+'</button>').join('')||'未找到公开视频'
+       hits.forEach((a,i)=>bind('[data-hit="'+i+'"]',()=>play(a)));drawIcons()
+     }catch{box.textContent='未能取得公开片源，请核对权限、关键词或直链。'}
+   }
+   if(section==='books')library(books)
+ }
+ function library(books,edit){
+   const groups=['',...new Set(books.map(b=>b.group))]
+   if(!groups.includes(group))group=''
+   $('#bookLibrary').innerHTML='<div class="row"><b>影音书签</b><button id="packFilm">导入 JSON 片单</button><input type="file" accept=".json,application/json" id="packFile" hidden></div><form id="movieBook"><div class="row"><input required maxlength="60" placeholder="书签名" name="title"><input required maxlength="18" name="group" placeholder="分类"></div>'+
+     '<input required maxlength="2048" type="url" name="url" placeholder="公开网页或影片直链"><button>'+(edit?'保存修改':'添加书签')+'</button></form>'+
+     '<div class="tools">'+groups.map((g,i)=>'<button data-group="'+i+'" aria-pressed="'+(group===g)+'">'+esc(g||'全部')+'</button>').join('')+'</div>'+
+     books.map((b,i)=>group&&group!==b.group?'':'<article class="memo"><small>'+esc(b.group)+'</small><b>'+esc(b.title)+'</b><button data-show="'+i+'">观看</button><button data-change="'+i+'">编辑</button><button data-drop="'+i+'">删除</button></article>').join('')
+   bind('#packFilm',()=>$('#packFile').click())
+   $('#packFile').onchange=async e=>{
+     const f=e.target.files[0]
+     if(!f)return
+     try{
+       if(f.size>128000)throw Error()
+       const {added}=await call('pack',{json:await f.text()})
+       group='';await render();toast('已导入 '+added+' 部，重复网址已跳过')
+     }catch{toast('请选含 1 至 20 条公开网址的 JSON 片单')}
+   }
+   const form=$('#movieBook')
+   for(const k of ['title','group','url'])form.elements[k].value=edit?.[k]||''
+   form.onsubmit=async e=>{
+     e.preventDefault()
+     try{await call('bookmark',{item:{...Object.fromEntries(new FormData(form)),id:edit?.id}});group='';await render()}
+     catch{toast('请核对书签名称、分类与公开网址')}
+   }
+   groups.forEach((g,i)=>bind('[data-group="'+i+'"]',()=>{group=g;library(books)}))
+   books.forEach((b,i)=>{
+     bind('[data-show="'+i+'"]',()=>play({url:b.url,title:b.title}))
+     bind('[data-change="'+i+'"]',()=>{library(books,b);view.scrollTop=0})
+     bind('[data-drop="'+i+'"]',async()=>{await call('remove',{id:b.id});await render()})
+   })
+ }
+ return {
+   release,playing:key=>pending||player?.key===key,
+   async open(k,params){if(params?.bvid)return play(params);await render()},
+   async webApp(id){
+     const name=apps().find(a=>a.id===id)?.name
+     try{
+       const data=await api('catalog',{op:'launch',id})
+       if(screen.dataset.app!==id)return
+       scene(name,'')
+       if(data.native)scene(name,'<button id="reopen">重新打开</button>')
+       else view.append(webFrame(data.url,name))
+       bind('#reopen',()=>ui.openTab(id))
+     }catch{scene(name,'<p>当前网页未能加载，请检查地址和站点的嵌入权限。</p>')}
+   },
+   event(e){
+     if(e.type==='movies'&&inside()){
+       if(e.error)return toast('文件夹未挂载，请核对目录权限')
+       section='local';void render().catch(err=>toast(err.message))
+     }
+     if(e.type==='cinema-frame'&&(!e.native||desktop))player?.frame(e)
+     if(e.type==='cinema-stop'&&player?.key===e.key){
+       release(false)
+       if(inside()&&!pending)void render().catch(err=>toast(err.message))
+     }
+     if(e.type==='cowatch')$('#togetherFilm')?.setAttribute('aria-pressed',String(e.enabled))
+   }
+ }
+}

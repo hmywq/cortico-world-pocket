@@ -72,7 +72,8 @@ it('扩展应用可挂载、演出、限定动作与卸载，旁路不调用处�
    expect(run).toHaveBeenCalledOnce()
    expect(JSON.stringify(w.tools())).toBe(before)
    remove()
-   expect((await call('open','qq')).ok).toBe(false)
+   expect(await call('open','qq')).toMatchObject({ok:true,app:'qq',actions:{}})
+   expect((await call('find','qq',{q:'星星'})).ok).toBe(false)
    expect(w.apps.mapped('qq_send')).toBeUndefined()
  }finally{await stop()}
 })
@@ -96,4 +97,25 @@ it.each(['inactive','missing','offline','duo'])('原生桌宠 %s 时不访问姿
    expect(latestCursor).not.toHaveBeenCalled()
    expect(fetcher).toHaveBeenCalledTimes(1)
  }finally{vi.unstubAllGlobals();await stop()}
+})
+
+it('装满自定义应用仍能按预算翻完桌面目录，已卸载项不占位置',async()=>{
+ const {world:w,call,stop}=lab()
+ try{
+   await w.start({} as WorldHost)
+   for(let i=0;i<40;i++)w.apps.add({name:'自定义应用'+i,url:'https://example.org/apps/'+i})
+   const hidden=w.apps.list().find(a=>a.name==='自定义应用12')!
+   w.apps.install(hidden.id,false)
+   let page=await call('open')
+   const labels:string[]=[]
+   for(let n=0;n<50;n++){
+     expect(page.apps?.length).toBeGreaterThan(0)
+     labels.push(...page.apps)
+     if(!page.next)break
+     expect(page.next.args.offset).toBe(labels.length)
+     page=await call(page.next.op,'store',page.next.args)
+   }
+   expect(labels).toEqual(w.apps.list().map(a=>a.id+' '+a.name))
+   expect(labels.join(' ')).not.toContain(hidden.id)
+ }finally{await stop()}
 })

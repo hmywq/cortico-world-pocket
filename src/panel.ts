@@ -10,6 +10,34 @@ type Dispatch=(api:Api,args:Args)=>ReturnType<typeof execute>
 export async function invokePanel(session:PocketSession,method:string,arg:Args,dispatch:Dispatch):Promise<unknown>{
   const db=session.store
   switch(method){
+    case 'layout':{
+      if(!arg.value)return db.shelf.layout()
+      const profile=db.shelf.layout(arg.value)
+      session.send({type:'layout'})
+      return profile
+    }
+    case 'catalog':{
+      if(arg.op==='install'){
+        const {id,on}=z.strictObject({op:z.literal('install'),id:z.string(),on:z.boolean()}).parse(arg)
+        session.apps.install(id,on)
+        if(!on){
+          if(id==='qq')session.qq.clear()
+          if(id==='music')await session.music?.close()
+          if(id==='browser'&&session.phone.state().app==='video')session.endVideo()
+          if(id==='cinema')session.cinema.end()
+        }
+      }else if(arg.op==='add')session.apps.add(arg.app)
+      else if(arg.op==='launch'){
+        const entry=session.apps.web(String(arg.id))
+        if(!entry)throw Error('该应用未安装')
+        return session.cinema.site(entry.url,entry.id)
+      }
+      return session.apps.catalog()
+    }
+    case 'cinema':{
+      if(!session.apps.has('cinema'))throw Error('请先安装小电视')
+      return session.cinema.panel(arg)
+    }
     case 'state':return {standalone:session.standalone,name:db.name,apps:session.apps.list(),rev:db.rev,phone:session.phone.state(),undo:db.canUndo,video:session.player.state(),progress:session.progress(),
       desktop:session.desktop?.state(),windowNotice:session.desktop?.notice||undefined,cowatch:session.together.state(),framesRequested:session.frameCount,display:session.lastDisplay,qq:session.qq.state(),badge:session.badge}
     case 'badge-dismiss':session.clearBadge();return true
@@ -21,7 +49,7 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
       return value
     }
     case 'album':return session.album.list(arg)
-    case 'photo':return session.album.photo(arg.id)
+    case 'photo':return {...await session.album.photo(arg.id),film:session.cinema.photo(String(arg.id))}
     case 'photo-import':{
       const {bytes,format}=readImage(z.strictObject({image:z.string()}).parse(arg).image)
       const item=await session.album.add(bytes,format,false)
@@ -52,7 +80,7 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
     case 'sticker-delete':return session.stickers!.change(arg,true)
     case 'touch':session.phone.touch();return true
     case 'alarms':return session.native.alarms(session.life!.signal)
-    case 'window':session.desktop?.command(z.enum(['fold','unfold','scale']).parse(arg.command));session.phone.touch();return true
+    case 'window':session.desktop?.command(z.enum(['fold','unfold','scale','rotate','portrait','landscape','theater']).parse(arg.command));session.phone.touch();return true
     case 'music':{
       if(['play','resume','next','prev'].includes(String(arg.op))&&session.phone.state().phase==='rest')session.present('music')
       return session.music!.run(arg,session.life!.signal)

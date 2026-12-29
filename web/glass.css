@@ -1,0 +1,71 @@
+/* Shared optical layers. Interactivity and text stay opaque at every slider value. */
+.screen{
+ --portrait:url("/xingli.webp");
+ --frost:blur(16px) saturate(180%);
+ --edge-lit:inset 0 1px 1px #fff9,inset 0 -1px 2px #a9b4ef40,0 8px 20px -10px #12134e42;
+ --glass:color-mix(in srgb,var(--surface) var(--panel-alpha),transparent);
+ --backing:color-mix(in srgb,var(--base) calc(50% + var(--panel-alpha)*.4),transparent)
+}
+.screen[data-mode=dark]{--glass:color-mix(in srgb,var(--surface) var(--panel-alpha),transparent);--edge-lit:inset 0 1px 1px #ffffff48,inset 0 -1px 2px #b9c4ef29,0 8px 22px -7px #06082360}
+.screen[data-wall=xingli] .wall:before{content:"";position:absolute;inset:0;background:var(--portrait) center 22%/cover no-repeat;filter:blur(var(--fog))}
+.screen[data-wall=xingli] .wall:after{background:linear-gradient(#0f0d3324,transparent 36%,transparent 64%,#19103959),radial-gradient(ellipse,transparent 43%,rgb(3 9 41 / var(--shade)))}
+.screen[data-wall=xingli] .wallArt,.screen:is([data-wall=dust],[data-wall=aurora],[data-wall=sunset]) .wallArt{display:none}
+.screen[data-wall=aurora] .wall:before,.swatches [data-wall=aurora] i{
+ background:radial-gradient(ellipse 105% 46% at 112% 24%,#0f1848 31%,#667dea 50%,#7df8ff88 57%,transparent 72%),radial-gradient(ellipse 85% 68% at -2% 36%,#101845 22%,#3570a2 44%,#62f5cf 60%,#4498ca 66%,transparent 72%),linear-gradient(155deg,#061538,#5a58be 48%,#262058 82%,#10102d)}
+.screen[data-wall=sunset] .wall:before,.swatches [data-wall=sunset] i{
+ background:radial-gradient(ellipse 80% 45% at 92% 42%,#fff6ca,#ffc88a99 45%,transparent 72%),radial-gradient(ellipse 92% 60% at -3% 17%,#6c609a,#cf87b0 74%,transparent 90%),linear-gradient(166deg,#ffc9ca,#ffa791 62%,#af6990 75%,#613b65)}
+.screen[data-wall=dust] .wall:before,.swatches [data-wall=dust] i{
+ background:radial-gradient(ellipse at 85% 45%,#f686b1aa,transparent 31%),radial-gradient(ellipse at 63% 61%,#8851d4,transparent 47%),radial-gradient(ellipse at 27% 24%,#433eaf,transparent 44%),linear-gradient(138deg,#0a1238,#190c41 50%,#110f33)}
+.screen:is([data-wall=dust],[data-wall=aurora],[data-wall=sunset]) .wall:before{content:"";position:absolute;inset:-2%;filter:blur(var(--fog))}
+.screen[data-wall=dust] .wall:after{background-image:radial-gradient(#fff9 0 .6px,transparent 1px),radial-gradient(#fdeaff 0 .9px,transparent 1.6px),radial-gradient(ellipse,transparent 20%,rgb(6 5 28/var(--shade)));background-size:31px 67px,93px 101px,100% 100%;transform:rotate(15deg) scale(1.4)}
+.swatches{grid-template-columns:repeat(5,minmax(0,1fr))}
+.swatches [data-wall=xingli] i{background:var(--portrait) center 40%/cover}
+.screen #view .swatches button{grid-template-columns:100%;justify-items:stretch;overflow:hidden;text-overflow:ellipsis}
+.screen .swatches i{width:100%;display:block}
+.screen[data-wall=xingli][data-mode=dark]>.wall{filter:brightness(.78) saturate(1.06)}
+.screen:not([data-app=home])>.wall{filter:blur(20px) saturate(1.4);transform:scale(1.15)}
+.screen:not([data-app=home]):after{position:absolute;content:"";inset:0;background:var(--backing);z-index:-1;pointer-events:none}
+.screen[data-app=cinema]:after{background:linear-gradient(160deg,#171638c7,#12112bd9),color-mix(in srgb,#242353 calc(var(--panel-alpha)*.5),transparent)}
+.screen .status .modelName{background:#0a0e21b5;color:white;backdrop-filter:var(--frost);box-shadow:inset 0 1px 1px #ffffff44,0 3px 11px -4px #14122c88}
+.screen .status button{font-variant-numeric:tabular-nums}
+.screen .status{padding-block:14px 6px}
+.screen .status #rotate{font-weight:500;background:#ffffff12;backdrop-filter:var(--frost)}
+.screen .dock,.screen nav,.screen #view .glass,.screen #view .shopHero,.screen #view .shopItem,.screen #view .theatreTabs,.screen #view .memo,.screen #view .playbar,.screen #view .card,.screen #view .entry:not(.recent .entry),.screen #view .deviceCard,.screen #view .journal{
+ backdrop-filter:var(--frost);box-shadow:var(--edge-lit);border:1px solid var(--edge)
+}
+.screen .dock{padding:12px 7px 10px;border-radius:30px;box-shadow:inset 0 1px 1px #ffffff98,inset 0 -1px 2px #ffffff48,0 10px 35px -5px #06092663;background:color-mix(in srgb,#242345 var(--panel-alpha),transparent);border-color:#ffffff5e}
+.screen[data-mode=dark] .dock{background:color-mix(in srgb,#13152f var(--panel-alpha),transparent)}
+.screen #view [data-launch] strong{font-size:13px;font-weight:600;text-shadow:0 1px 3px #05051bc4,0 2px 7px #05051bbd}
+.screen #view .dock strong{font-size:12px}
+.screen .tile svg.lucide{width:53%;height:53%;stroke-width:1.85;filter:drop-shadow(0 2px 3px #18133347)}
+.screen .tile img{position:relative;z-index:1}
+.screen .tile:has(img):before{background:#fff2}
+.screen .unread{z-index:2}
+.screen .widgetsPage .glass,.screen #view .shopItem,.screen #view .card,.screen #view .entry:not(.recent .entry),.screen #view .deviceCard,.screen #view .journal,.screen nav{background:var(--glass)}
+.screen .store{gap:9px}
+.screen .shopItem{padding:10px 12px;border-radius:19px}
+.screen #view .shopHero{background:radial-gradient(ellipse at top right,#b4ffeb94,transparent 58%),linear-gradient(130deg,#4a30b4df,#5875f6be)}
+.screen #view .cinema :is(.theatreTabs,.memo,.playbar){background:color-mix(in srgb,#1f2141 var(--panel-alpha),transparent);border-color:#ffffff21;box-shadow:inset 0 1px 1px #ffffff36,0 8px 22px -10px #06082360}
+.screen #view .playbar{border-radius:18px}
+.screen:not([data-app=home]) :is(.status,.appbar){color:var(--ink)}
+.screen[data-app=home] :is(.status,.gesture){color:#fff}
+.screen #view .customize .wallSample{height:116px}
+.screen #view .customize .dock{padding:10px 7px}
+.panel:not(.native):has([data-shape=portrait]){max-width:450px}
+.panel:not(.native) .phone[data-shape=portrait] .screen{height:auto;aspect-ratio:412/720}
+.native.panel .screen{height:100dvh}
+@container (min-aspect-ratio:6/5){
+ .screen .status{padding-block:5px 2px}
+ .screen .dock{padding:7px}
+ .screen[data-wall=xingli] .wall:before{background-position:center 53%}
+}
+
+.screen .swatches [data-wall=xingli] i{background-position:center 53%}
+.screen .wallSample .wall:before{background-position:center 55%}
+.screen[data-app=home] .widgetsPage .recent{min-height:50px}
+.screen[data-app=home] .widgetsPage .widgets:has(> :only-child){grid-template-columns:1fr}
+.screen .curtain{backdrop-filter:var(--frost)}
+.screen #view .cinema .theatreTabs{backdrop-filter:var(--frost)}
+
+.screen #view .swatches button{grid-template-columns:minmax(0,1fr)}
+.screen #view .shopItem button.primary{background:linear-gradient(135deg,#7468ee,#5b49b3)}

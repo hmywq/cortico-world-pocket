@@ -1,4 +1,5 @@
 import type {WorldHost} from 'cortico/core/types.ts'
+import type {Cinema} from './cinema.ts'
 import {Cowatch,type Progress} from './cowatch.ts'
 import {decodeShot,type Media} from './edge.ts'
 import {deployment,type Desktop} from './desktop.ts'
@@ -17,7 +18,7 @@ import {Native} from './native.ts'
 import type {Reader} from './reader.ts'
 import {createPhone} from '../integrations/figure-shared/pocket-prop.js'
 
-export interface Config {enabled:boolean,consoleUrl:string,hidePrivate?:boolean,showPrivatePreview?:boolean,galleryDir?:string}
+export interface Config {enabled:boolean,consoleUrl:string,localConsole?:boolean,hidePrivate?:boolean,showPrivatePreview?:boolean,galleryDir?:string}
 export type Context={cfg:Config,dataDir:string,botDir:string}
 export type Args=Record<string,unknown>
 export type Payload=Record<string,unknown>
@@ -28,6 +29,7 @@ export class PocketSession {
   life?:AbortController
   db?:Notes
   album!:Album
+  cinema!:Cinema
   music?:Music
   stickers?:Stickers
   readonly native:Native
@@ -56,7 +58,7 @@ export class PocketSession {
   constructor(readonly ctx:Context,readonly reader:Reader,createPlayer:(root:string,closed:()=>void)=>Player,
     inspect:Inspect|undefined,private getDesktop:()=>Desktop|undefined,readonly send:(event:Payload)=>void){
     this.inspect=inspect
-    const configured=ctx.cfg.consoleUrl??'auto'
+    const configured=ctx.cfg.localConsole===false?'':ctx.cfg.consoleUrl??'auto'
     const port=deployment(ctx.botDir).port
     this.native=new Native(configured==='auto'?(port?'http://127.0.0.1:'+port:''):configured,ctx.botDir)
     this.gesture=new Gesture(ctx.dataDir)
@@ -68,6 +70,14 @@ export class PocketSession {
       this.send({type:'video',open:false})
     })
     this.player.listen?.(this.sample,this.toggle,()=>this.capture(this.life!.signal))
+  }
+  endVideo(){
+    this.cinema?.end()
+    if(this.player.state()&&this.phone.state().app==='video'){
+      void this.player.close()
+      this.send({type:'video',open:false})
+      this.present(this.apps.has('browser')?'browser':'home')
+    }
   }
   get desktop(){return this.getDesktop()}
   get maskPrivate(){return this.ctx.cfg.hidePrivate===true||this.ctx.cfg.showPrivatePreview!==true}
@@ -175,7 +185,7 @@ export class PocketSession {
     }
     if(!media&&this.mobile)this.seenVideo=''
     this.mobile=media
-    if(media)this.sample()
+    if(media){this.cinema?.sample(media);this.sample()}
   }
   progress():Progress|null{
     if(this.mobile){
@@ -189,6 +199,7 @@ export class PocketSession {
     return {bvid,page,title:this.title||m?.title||bvid,currentTime:m?.seconds,duration:m?.duration,paused:m?.paused,ended:m?.ended,frames:m?.frames}
   }
   private async frame(signal:AbortSignal,auto=false){
+    if(this.cinema?.inline)return this.cinema.frame(signal,auto)
     if(!this.mobile||!this.desktop)return this.player.frame(signal,auto)
     return decodeShot(await this.desktop.edge({kind:'frame',on:auto},signal))
   }
@@ -204,6 +215,7 @@ export class PocketSession {
       try{
         signal.throwIfAborted()
         const photo=await this.album.add(frame.jpeg,'jpeg',!page)
+        this.cinema?.associate(photo.id,frame.seconds)
         this.record(page?'collect':'album')
         this.send({type:'captured'})
         return {ok:true,album:true,at:photo.at}
@@ -218,7 +230,7 @@ export class PocketSession {
     const job=this.watchJob=new AbortController()
     const signal=AbortSignal.any([job.signal,parent,AbortSignal.timeout(34000)])
     try{
-      this.display('browser',{action:'watch',label:'正在看这一帧'})
+      if(this.phone.state().app!=='cinema')this.display('browser',{action:'watch',label:'正在看这一帧'})
       const shot=await this.frame(signal)
       this.frameCount++
       try{
@@ -236,7 +248,12 @@ export class PocketSession {
   readonly phone=createPhone((state:{phase:string,app:string,owned:boolean,mode:string})=>{
     const active=state.phase!=='rest'&&state.phase!=='putting'
     this.syncGesture()
-    if(!active||state.app!=='browser'){
+    if(!active||state.app!=='cinema')this.cinema?.end()
+    if(active&&state.app!=='video'&&this.player.state()&&this.desktop?.webOpen){
+      void this.player.close()
+      this.send({type:'video',open:false})
+    }
+    if(!active||!['browser','video','cinema'].includes(state.app)&&!this.apps.web(state.app)){
       this.browsing?.abort()
       this.desktop?.leave()
       if((!active||state.app!=='video')&&this.together.state().enabled)this.together.set(false)

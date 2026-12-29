@@ -1,3 +1,7 @@
+import {shell} from './shell.js'
+import {homeScreen} from './home.js'
+import {customization} from './customize.js'
+import {cinemaView} from './cinema.js'
 import {browserView} from './browser.js'
 import {lifeView} from './life.js'
 import {memoryView} from './memory.js'
@@ -18,7 +22,7 @@ function tick(){
 }
 tick()
 const reduced=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
-const title=id=>id==='home'?'我的桌面':installed.find(app=>app.id===id)?.name??'应用'
+const title=id=>id==='home'?'主屏幕':installed.find(app=>app.id===id)?.name??'应用'
 const elastic='cubic-bezier(.22,1.35,.32,1)'
 const smooth='cubic-bezier(.23,1,.32,1)'
 const icon=name=>'<i data-lucide="'+name+'"></i>'
@@ -144,10 +148,11 @@ function phoneUpdate(state){
 function scene(label,content,direction=1){
  $('#title').textContent=label
  view.innerHTML=content;view.scrollTop=0;drawIcons()
- if(direction)animate(view,[{transform:'translateX('+direction*27+'px)',opacity:.25},{transform:'none',opacity:1}],220)
+ if(direction)animate(view,[{transform:'scale('+(direction===1?.945:1.035)+')',opacity:.25},{transform:'none',opacity:1}],220)
 }
 function openTab(tab,manual=true,picks){
  if($('.curtain')||!['home',...installed.map(i=>i.id)].includes(tab))return
+ if(active==='cinema'&&tab!=='cinema')cinema.release()
  stickers.disconnect()
  const key=++screenKey
  active=tab
@@ -156,36 +161,26 @@ function openTab(tab,manual=true,picks){
  $('#up').hidden=tab==='home'
  bind('#up',()=>openTab('home'))
  for(const item of root.querySelectorAll('nav button'))item.setAttribute('aria-current',String(item.dataset.tab===tab))
- if(manual&&!detached)void api('preview-app',{app:tab}).catch(e=>toast(e.message))
- $('#source').textContent=({home:lab?'隔离沙盒':'本机手机',clock:'原生闹钟',notes:'临时便签 · 不写入记忆',browser:'独立播放',memory:'原生记忆与交接',about:'设备名称'})[tab]??title(tab)
+ if(manual&&!detached&&!picks?.bvid)void api('preview-app',{app:tab}).catch(e=>toast(e.message))
+ $('#source').textContent=({home:lab?'隔离沙盒':'本机手机',clock:'原生闹钟',notes:'临时便签 · 不写入记忆',browser:'手机浏览',memory:'原生记忆与交接',about:'设备名称'})[tab]??title(tab)
  scene(title(tab),'<div class="skeleton" aria-label="加载中"></div>',0)
- return (({home:homePage,clock:clockPage,notes:notePage,browser:browser.open,memory:memoryPage,stickers:stickers.open,album:life.album,music:life.music,footprint:life.footprint,about:aboutPage})[tab]??extensionPage)(key,picks).catch(e=>{
+ const app=installed.find(i=>i.id===tab)
+ if(app?.web)return cinema.webApp(tab)
+ if(app?.plugin)return extensionPage(key)
+ return (({home:home.render,store:custom.store,cinema:cinema.open,qq:qqPage,clock:clockPage,notes:notePage,browser:browser.open,memory:memoryPage,stickers:stickers.open,album:life.album,music:life.music,footprint:life.footprint,about:aboutPage})[tab]??extensionPage)(key,picks).catch(e=>{
    if(key===screenKey)scene(title(tab),'<p class="card">'+esc(e.message)+'</p>')
  })
 }
-async function homePage(key){
- const data=await api('notes')
- if(key!==screenKey)return
- version=data.rev
- const icons=installed.filter(a=>a.id!=='about')
- icons.splice(8,0,{id:'wallpaper',name:'壁纸',icon:'palette'},{id:'about',name:'本机',icon:'settings-2'})
- const note=data.items[0]
- scene('我的桌面',life.home()+
-   '<div class="appgrid">'+icons.map(({id,icon:ic,name},i)=>'<button data-open="'+id+'"><span class="tile tone'+i%10+'">'+icon(ic)+'</span><strong>'+esc(name)+'</strong></button>').join('')+'</div>'+
-   '<section class="recent glass"><button class="entry" id="jot">'+icon('notebook-pen')+'<strong>'+esc(note?.text.slice(0,48)||'随手记一点…')+'</strong></button><button class="bare" id="first" aria-label="新建便签">'+icon('plus')+'</button></section>',-1)
- setDevice(deviceName)
- for(const b of view.querySelectorAll('.sky,.appgrid button,#trail'))bind(b,()=>openTab(b.dataset.open==='wallpaper'?'about':b.dataset.open))
- bind('#jot',async()=>{await openTab('notes');await editor(note)})
- bind('#first',async()=>{await openTab('notes');await editor()})
- life.bindHome()
+async function qqPage(){
+ scene('QQ','<div class="glass deviceCard">'+icon('message-circle')+'<b>QQ 消息</b><small>桌宠收发消息时，会在这里短暂显示。</small></div><p class="boundary">沿用原有隐私设置，不在手机保存聊天记录。</p>')
 }
 async function aboutPage(){
  const models=['iPhone 17 Pro','小米 15 Ultra','红米 K90','iQOO 15','星海 Pro']
- scene('关于本机','<section class="glass" id="walls"></section><div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 · Windows</small></div>'+
+ scene('桌面与本机','<section class="glass" id="walls"></section><section id="personal" class="customize"></section><div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 · Windows</small></div>'+
   '<form id="rename"><label>名称或型号<input name="name" maxlength="32" required value="'+esc(deviceName)+'"></label>'+
   '<div class="models" role="group" aria-label="快捷型号">'+models.map(name=>'<button type="button" data-model="'+name+'">'+name+'</button>').join('')+'</div>'+
   '<button class="primary" type="submit">'+icon('check')+' 保存名称</button></form>')
- life.wallpaper()
+ life.wallpaper();custom.style()
  const form=$('#rename')
  const input=form.elements.name,presets=form.querySelectorAll('[data-model]')
  const mark=()=>{for(const b of presets)b.setAttribute('aria-pressed',String(input.value===b.dataset.model))}
@@ -307,12 +302,20 @@ const qq=qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate})
  const browser=browserView({$,api,view,desktop,tool,esc,icon,scene,bind,toast,highlight,openTab,active:()=>active==='browser',latest:()=>latest},data)
  installed=data.apps;setDevice(data.name)
  await life.init(data)
- const nav=[['home','house','首页'],...installed.filter(a=>['clock','notes','browser','memory'].includes(a.id)).map(a=>[a.id,a.icon,a.id==='browser'?'浏览':a.name])]
- $('nav').innerHTML=nav.map(([id,ic,name])=>'<button data-tab="'+id+'">'+icon(ic)+name+'</button>').join('')
- for(const [id] of nav)bind('[data-tab="'+id+'"]',()=>openTab(id))
+ const ui={$,root,api,view,desktop,life,screen,tool,esc,icon,drawIcons,scene,bind,toast,openTab,animate,
+   current:k=>k===screenKey,apps:()=>installed,editor,revision:n=>version=n,rename:()=>setDevice(deviceName)}
+ const shellUI=shell(ui,data),home=homeScreen(ui),custom=customization(ui,home)
+ const cinema=cinemaView(ui,shellUI)
+ await home.load()
+ function navigation(){
+   const nav=[['home','house','首页'],...installed.filter(a=>['clock','notes','browser','memory'].includes(a.id)).map(a=>[a.id,a.icon,a.id==='browser'?'浏览':a.name])]
+   $('nav').innerHTML=nav.map(([id,ic,name])=>'<button data-tab="'+id+'">'+icon(ic)+esc(name)+'</button>').join('')
+   for(const [id] of nav)bind('[data-tab="'+id+'"]',()=>openTab(id))
+   drawIcons()
+ }
+ navigation()
  bind('#device',()=>openTab('about'))
  bind('#help',()=>$('#guide').showModal())
- bind('#float',()=>window.open('/?detail=1&app='+active,'_blank','popup,noopener,width=410,height=760'))
  bind('#pin',async()=>{editPin(!pinned);await api('pin',{pin:pinned})})
  bind('#take',async()=>{
    if(browser.watching)await tool('act',{op:'close'})
@@ -328,7 +331,7 @@ if(desktop){
  animate(screen,[{transform:'translateY(24px) scale(.94)',opacity:.55},{transform:'none',opacity:1}],275,elastic)
  if(!data.qq&&!data.badge?.star)welcome()
 }
-const isEditing=()=>!!$('#edit, #memoryDetail, .curtain, .stickerHead.selecting, #rename input:focus')||!!$('#rename')&&$('#rename input').value!==deviceName
+const isEditing=()=>!!$('#edit, #memoryDetail, .curtain, .stickerHead.selecting, #rename input:focus,.store input:focus,.customize input:focus,.cinema input:focus')||!!$('#rename')&&$('#rename input').value!==deviceName
 async function follow(e){
  if(!e||e.sequence<=latest||isEditing()||detached||pinned&&active!==e.app&&latest>0)return
  latest=e.sequence
@@ -337,6 +340,7 @@ async function follow(e){
  if(active==='home'&&e.app!=='home')highlight(title(e.app),'[data-open="'+e.app+'"]')
  if(e.app==='stickers'&&action==='pick')return openTab('stickers',false,e.files)
  if(e.app==='browser')return browser.follow(e)
+ if(e.app==='cinema'&&action==='screening'&&cinema.playing(e.key))return
  if(e.app==='notes'&&e.query!=null){query=e.query;offset=0}
  if(!view.childElementCount||active!==e.app||!['tab','open'].includes(action))await openTab(e.app,false)
  if(e.sequence!==latest||active!==e.app)return
@@ -349,12 +353,21 @@ async function follow(e){
 listen(e=>{
   if(e.type==='window-error')toast(e.message,7500)
   life.event(e)
+  if(e.type==='shape')shellUI.apply(e.shape,e.scale)
+  if(e.type==='layout')void home.load()
+  if(e.type==='qq'&&e.show)home.badge('qq')
+  if(e.type==='music'||e.type==='cowatch'){
+    const label=e.enabled?'正在陪看':e.data?.track?.title
+    $('#device').title=label||deviceName
+    $('#device').textContent=label?'♫ '+label:deviceName
+  }
+  cinema.event(e)
   if(e.type==='qq'&&(!e.show||!isEditing()&&!pinned&&!detached))qq(e.show)
   if(e.type==='put')animate(screen,[{transform:'none'},{transform:'translateY(19px) scale(.95)',opacity:.55}],165)
   if(e.type==='name')setDevice(e.name)
   browser.event(e)
   if(e.type==='apps'){
-    installed=e.apps
+    installed=e.apps;navigation()
     if(active==='home'||!installed.some(a=>a.id===active))void openTab('home',false)
   }
   if(e.type==='phone')phoneUpdate(e.state)

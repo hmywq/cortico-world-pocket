@@ -252,7 +252,7 @@ it('QQ 开始时只入队，先开始后参数仍然配对，形象仅收动作�
  const {dir,w,marker,events,pushEvent,call,phase,stop}=await lab()
  try{
    const before=JSON.stringify(w.tools()),files=readdirSync(dir,{recursive:true})
-   expect((await w.panel('state') as {apps:{id:string}[]}).apps.some(a=>a.id==='qq')).toBe(false)
+   expect((await w.panel('state') as {apps:{id:string}[]}).apps.some(a=>a.id==='qq')).toBe(true)
    expect(phase('qq_send')).toBeUndefined()
    call('qq_send','一起喝茶吗？ @小天 [表情包:sticker-123456789abcdef0.webp]')
    expect(events).toHaveLength(0)

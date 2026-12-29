@@ -25,11 +25,11 @@ export function deployment(bot:string){
   }catch(error){return {pet:.8,port:(error as NodeJS.ErrnoException).code==='ENOENT'?17788:null}}
 }
 const bounds=z.object({x:z.number().int(),y:z.number().int(),w:z.number().int(),h:z.number().int(),
-  folded:z.boolean(),scale:z.number().int(),browser:z.number().int()})
+  folded:z.boolean(),scale:z.number().int(),browser:z.number().int(),shape:z.enum(['portrait','landscape','theater']).optional()})
 export type Bounds=z.infer<typeof bounds>
 type Args=Record<string,unknown>
 const rpc=z.object({id:z.number().int(),method:z.enum(['state','notes','history','preview','organize','export','memory','memory-excerpts','memory-prepare','memory-cancel','memory-confirm','app-page','app-action','read','act','pin','preview-app','alarms','video','touch','picture',
-  'music','capture','badge-dismiss','footprint','theme','album','photo','photo-import','photo-prepare','photo-cancel','photo-delete','photo-note',
+  'cinema','catalog','layout','window','music','capture','badge-dismiss','footprint','theme','album','photo','photo-import','photo-prepare','photo-cancel','photo-delete','photo-note',
   'bookmarks','qq-dismiss','qq-tray','stickers','sticker-picture','sticker-edit','sticker-prepare','sticker-cancel','sticker-delete']),arg:z.record(z.string(),z.unknown())})
 
 export class Desktop {
@@ -98,7 +98,7 @@ export class Desktop {
   }
   constructor(private bot:string,private root:string,private invoke:(method:string,arg:Args)=>Promise<unknown>,
               private dismiss:()=>void,private place:(pos:Bounds)=>void,private activity:()=>void,private media:(m?:Media)=>void,private toggle:(enabled:boolean)=>void,
-              private bookmarksChanged:()=>void,private visited?:(title:string)=>void,private notify?:(message:string)=>void){}
+              private bookmarksChanged:()=>void,private visited?:(title:string)=>void,private notify?:(message:string)=>void,private mediaPort=0,private mount?:(folder:string)=>Promise<void>,private edgeClosed?:()=>void,private swap?:()=>Promise<void>){}
   private unavailable(message:string){
     this.wanted=false
     if(this.notice!==message)this.notify?.(message)
@@ -108,7 +108,7 @@ export class Desktop {
   send(event:Args){
     if(this.ready&&this.child?.stdin.writable&&!this.exiting)this.child.stdin.write(JSON.stringify(event)+'\n')
   }
-  command(op:'scale'|'fold'|'unfold'|'night'|'day'){
+  command(op:'scale'|'fold'|'unfold'|'night'|'day'|'portrait'|'landscape'|'theater'|'rotate'){
     if(this.child?.stdin.writable&&!this.exiting)this.child.stdin.write(op+'\n')
   }
   open(){
@@ -118,12 +118,12 @@ export class Desktop {
     if(process.platform!=='win32'||!existsSync(bin))return this.unavailable('找不到独立手机组件，请安装完整 Windows 版，或使用手机面板。')
     const storage=join(this.root,'pocket','phone')
     try{mkdirSync(storage,{recursive:true})}catch{return this.unavailable('手机存储不可用，请检查数据目录写入权限。')}
-    const child=this.child=spawn(bin,[storage,String(deployment(this.bot).pet)],{env:childEnv(),shell:false,stdio:'pipe'})
+    const child=this.child=spawn(bin,[storage,String(deployment(this.bot).pet),String(this.mediaPort)],{env:childEnv(),shell:false,stdio:'pipe'})
     child.stdin.on('error',()=>{})
     child.stderr.resume()
     child.once('error',()=>this.unavailable(webviewHelp))
     createInterface({input:child.stdout}).on('line',line=>{
-      if(child!==this.child||this.exiting||line.length>7000000)return
+      if(child!==this.child||this.exiting||line.length>8500000)return
       let event
       try{event=JSON.parse(line)}catch{return}
       if(event?.type==='error')this.unavailable(webviewHelp)
@@ -131,8 +131,11 @@ export class Desktop {
         const b=bounds.safeParse(event)
         if(b.success){
           this.position=b.data;this.place(b.data)
+          this.send({type:'shape',shape:b.data.shape,scale:b.data.scale})
           if(b.data.folded){if(!b.data.browser)this.ready=false;this.leave()}
         }
+      }else if(event?.type==='picked-movies'&&typeof event.folder==='string'){
+        void this.mount?.(event.folder).then(()=>this.send({type:'movies'}),()=>this.send({type:'movies',error:true}))
       }else if(event?.type==='edge-result'){
         if(typeof event.ticket==='string')this.waiting.get(event.ticket)?.(event.data)
       }else if(event?.type==='edge-media'){
@@ -142,6 +145,8 @@ export class Desktop {
         this.page=bookmarkPage(event.data?.url,event.data?.title)
         this.bookmarksChanged()
         if(this.page)this.visited?.(this.page.title)
+      }else if(event?.type==='edge-swap'){
+        void this.swap?.().catch(()=>this.send({type:'window-error',message:'未能切换片源，请回片库重试'}))
       }else if(event?.type==='edge-snap'){
         this.activity()
         void this.invoke('capture',{}).then(()=>this.send({type:'edge-saved'}),()=>this.send({type:'edge-saved',error:true}))
@@ -151,7 +156,7 @@ export class Desktop {
         void this.invoke('read',{kind:'bookmark',do:event.saved?'remove':'save'}).then(reply=>{
           if((reply as Args).failed)this.send({type:'edge-star',error:true})
         },()=>this.send({type:'edge-star',error:true}))
-      }else if(event?.type==='edge-close')this.release()
+      }else if(event?.type==='edge-close'){this.release();this.edgeClosed?.()}
       else if(event?.type==='cowatch')this.toggle(event.enabled===true)
       else if(event?.type==='dismiss'){this.wanted=false;this.dismiss()}
       else if(event?.type==='touch')this.activity()
@@ -161,7 +166,7 @@ export class Desktop {
         if(!request.success)return
         const {id,method,arg}=request.data
         this.markReady()
-        if(!['state','sticker-picture','qq-tray','photo','footprint','theme'].includes(method))this.activity()
+        if(!['state','sticker-picture','qq-tray','photo','footprint','theme','layout'].includes(method))this.activity()
         this.invoke(method,arg).then(value=>{
           if(child===this.child)this.send({id,value})
         },()=>{if(child===this.child)this.send({id,error:method==='memory-confirm'?'未核实写入结果，请重读文件后核对':'操作未完成，请检查内容与状态'})})

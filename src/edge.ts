@@ -21,6 +21,18 @@ export function destination(input:string){
     throw Error('只支持公开阅读和播放')
   return url.href
 }
+// Saved custom links never contain credentials, private origins, or signed API parameters.
+export function publicLink(input:string){
+  const raw=input.trim()
+  if(!/^https:\/\//i.test(raw)||/[\\\s\p{Cc}]/u.test(raw))throw Error('请输入公开 HTTPS 网址')
+  const url=new URL(destination(raw))
+  for(const [key,value] of url.searchParams){
+    if(/(?:key$|token|session|auth|password|passcode|secret|signature|cookie|credential|bearer|jwt|^sign$|^sid$|^pwd$)/i.test(key)
+       ||/^(?:bearer\s|sk-|ghp_|github_pat_)/i.test(value))throw Error('请移除链接中的凭据')
+  }
+  if(/(?:^|\/)(?:sk-|ghp_|github_pat_)[\w-]+/i.test(decodeURIComponent(url.pathname))||/[?=&]/.test(url.hash))throw Error('请移除链接中的私有参数')
+  return url.href
+}
 export function edgeAction(input:unknown){
   const parsed=actions.safeParse(input)
   if(!parsed.success)throw Error('请检查网页动作、编号或搜词')

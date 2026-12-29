@@ -1,13 +1,13 @@
-# 口袋手机协议 5 · M6
+# 口袋手机协议 6 · 第一波
 
 World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 的前缀约定。声明固定为 `{op, app?, args?}`。切页、装卸应用和手机名称只改变回执或界面。根目录 ENV_PROMPT.md 为静态提示，环境变量表始终为空。部署有覆盖提示时应同步核对旧工具名。缓存命中率由上游计量。
 
 ## 使用顺序
 
 1. `{"op":"state"}` 在收起时仅返回 `{"ok":true,"phase":"rest"}`。
-2. `{"op":"open"}` 展开桌面，只列已安装的应用。内置 clock、notes、browser、memory、stickers、album、music、footprint 和 about。
+2. `{"op":"open"}` 展开桌面，只列已安装的应用。商店按安装状态过滤动作，隐藏图标仍保留应用。
 3. `{"op":"open","app":"notes"}` 只给便签版本和本屏动作。调用动作的参数放在 args 下。内置动作允许省略 app，显式指定时必须匹配。扩展动作须指定 app。
-4. `{"op":"close"}` 一并关闭手机和播放窗。失败文本仍为 JSON，工具标记 failed。
+4. `{"op":"close"}` 一并收起手机并释放播放视图。失败文本仍为 JSON，工具标记 failed。
 
 | 应用 | op | args 与效果 |
 |---|---|---|
@@ -20,7 +20,10 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 | browser | page | url 初读，mode 选 auto、text 或 visual。pageRef 搭配 linkId 打开 L 编号，搭配 cursor 续读，搭配 page 翻 PDF 或视觉页 |
 | browser | search / bili | q 搜索。search 可选 sources 数组，含 bili、tieba、moegirl、baike、nbnhhsh。bili 可带页码 page |
 | browser | info / comments / subtitles | bvid、aid 或视频链接 url。字幕可指定 cid 或 p。评论 sort 选 hot、time，指定 rpid 或 root 看楼中楼。续读保留原参数，附 cursor，去掉 page |
-| browser | wide / play / watch / cowatch | wide 用 on 布尔值切换横竖屏。play 带 bvid 和可选 page 打开独立播放器。watch 单看当前帧。cowatch 用 on 开关主动陪看 |
+| browser | wide / play / watch / cowatch | wide 用 on 布尔值切换横竖屏。play 带 bvid 和可选 page 在壳内打开官方播放器。watch 单看当前帧。模型只能用 on=false 关闭陪看，开启由用户点按 |
+| store | apps | 只读已安装目录。应用多时按桌面回执里的 `next` 原样传入 `op` 和 `args` 继续翻页，每页上限 200 个估算 token |
+| cinema | cinema | args.do 选 list（可带 offset）、search（带 q）、play（选片库 id 或 bvid，分 P 用 page）、shape（mode 选 portrait / landscape / theater）、note（带 text）、frame（当前帧） |
+| about | set_wallpaper | wall 选 xingli、mist、aurora、sunset、dust，替换内置壁纸 |
 | memory | open | 提醒沿用原生记忆工具。模型拿不到面板正文和确认凭证 |
 | stickers | pick | 可选 emotion、q，返回至多 6 个候选，别名与真实 QQ 标记分开。无编辑和删除权限 |
 | album | capture | 不带参数。抓取可用视频帧，返回保存时间，不回传图片。可用 app=browser 或省略 app |
@@ -42,7 +45,7 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 - `album` 按 offset 每页 12 张。通过 `photo` 传 id 获取图片，`photo-import` 接收 image。PNG、JPEG、静态 WebP 单张不超过 4 MiB、最长边不超过 8192 像素、总计不超过 2400 万像素。不会传入本机文件路径。
 - 可在配置中填写 `worlds.pocket.galleryDir`，例如 `imggen/images`。相对 World 数据目录，最多四层，使用正斜线，留空关闭。只列该层普通图片。外部图只读，未安装或目录缺失时照常使用本地相册。
 - `photo-note` 传 id、caption 和 UUID requestId，写入便签并关联原图。原图被删或外部文件变化后，配文保留，旧关联无法预览。删除只接受本机相册图片，`photo-prepare` 返回 90 秒单次 token，`photo-cancel` 取消，`photo-delete` 传 token 和 confirm=true。删除前复核文件状态。
-- 手机网页底栏可以手动抓拍公开页面或视频。开启录屏隐私保护时停用普通网页抓拍。独立播放窗和模型仅抓视频，抓拍不调用识图。使用时请留意页面上本来就可见的信息。
+- 手机网页底栏可以手动抓拍公开页面或视频。开启录屏隐私保护时停用普通网页抓拍。模型只抓当前视频，抓拍不调用识图。使用时请留意页面上本来就可见的信息。
 - `footprint` 的 offset 为 0 到 29，0 是今天，按本地自然日倒序展示至多 500 条。列表本地保存 30 个自然日，跨日写入或启动时清理。便签、记忆、闹钟、消息仅记活动类别。网页和影音过滤敏感标题。录屏隐私保护开启后，不显示已有浏览和听歌标题、不记新标题、不显示或新增 QQ 及星邮私聊足迹。
 - 星邮按 family、action 与 argsJson 中的会话类型区分群聊、私聊、漂流瓶、动态、广场和狼人杀。只显示类别，不转发收件人或正文。生活插件只做用餐、作息和日常状态提示。旁路反映工具活动，无法凭开始信号判断原生操作是否成功。
 

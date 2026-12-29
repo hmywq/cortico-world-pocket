@@ -72,18 +72,22 @@ it('收藏栏提供 B 站，直达文章后可收藏、取消，标题纯文本'
  await get('#saveBook').onclick({preventDefault(){}})
  expect(api).toHaveBeenCalledWith('read',{kind:'bookmark',do:'remove',id:2})
 })
-it('首页保留原有首行和最近便签，双组件、壁纸和三个新入口同屏',async()=>{
+it('首页四列、悬浮 Dock、最近便签和小组件分屏',async()=>{
  const {get}=await mount(false)
  const grid=get('.appgrid')
- expect([...grid.children].slice(0,5).map(b=>b.textContent)).toEqual(['闹钟','便签','浏览器','记忆','表情'])
+ expect([...grid.children].slice(0,5).map(b=>b.textContent)).toEqual(['闹钟','便签','记忆','表情','相册'])
  expect(get('#view .entry').textContent).toContain('星光')
  expect(template).toMatch(/href="\/phone\.css".*href="\/life\.css"/s)
  const css=readFileSync('web/phone.css','utf8')+readFileSync('web/life.css','utf8')
- expect(css).toMatch(/\.appgrid\{[^}]*grid-template-columns:repeat\(5,/)
- expect([...grid.children].slice(5,10).map(b=>b.textContent)).toEqual(['相册','听歌','足迹','壁纸','本机'])
+ expect(css).toMatch(/\.appgrid\{[^}]*grid-template-columns:repeat\(4,/)
+ expect([...grid.children].map(b=>b.textContent)).toContain('壁纸')
+ expect([...get('.dock').children].map(b=>b.textContent)).toEqual(['QQ','小电视','浏览器','设置'])
+ expect(get('.widgetsPage').hidden).toBe(true)
+ get('[data-page="1"]').click()
+ expect(grid.hidden).toBe(true)
  expect(get('#mini').textContent).toContain('听歌')
  expect(get('#trail').textContent).toContain('今日足迹')
- expect(css).toContain('grid-template-rows:')
+ expect(get('.widgetsPage').hidden).toBe(false)
 })
 it('另一端改名时同步闲置输入框并恢复演出，保留未提交的型号草稿',async()=>{
  const {get,emit,phone}=await mount(true)
@@ -387,15 +391,33 @@ it('听歌切页保留封面，停止清除迷你条，壁纸和足迹可从桌�
  get('#light').click()
  expect(api).toHaveBeenCalledWith('theme',{mode:'dark'})
  get('[data-open="wallpaper"]').click()
- expect(get('#walls .swatches').children).toHaveLength(4)
+ expect(get('#walls .swatches').children).toHaveLength(5)
  await phone.openTab('footprint')
  expect(get('#timeline .dayBars').children).toHaveLength(24)
 })
 it('卡片和网格入口可分别点击，不因共用应用名漏绑',async()=>{
  const {phone,get}=await mount(true)
- for(const [trigger,selector] of [['.appgrid [data-open="music"]','#musicSearch'],['.appgrid [data-open="footprint"]','#timeline'],['.appgrid [data-open="about"]','#walls'],['#trail','#timeline'],['#mini .songLink','#musicSearch']]){
+ for(const [trigger,selector] of [['.appgrid [data-open="music"]','#musicSearch'],['.appgrid [data-open="footprint"]','#timeline'],['.dock [data-open="about"]','#walls'],['#trail','#timeline'],['#mini .songLink','#musicSearch']]){
    get(trigger).click()
    await vi.waitFor(()=>expect(get(selector)).toBeTruthy(),{timeout:350})
    await phone.openTab('home')
  }
+})
+
+it('一台壳切三档、时钟缩放、输入事件触发 QQ 角标、返回清除',async()=>{
+ const {get,phone}=await mount(false)
+ const frame=get('.phone')
+ for(const shape of ['landscape','theater','portrait']){
+   await get('#rotate').onclick({preventDefault(){}})
+   expect(frame.dataset.shape).toBe(shape)
+ }
+ for(const size of ['2','0','1']){
+   await get('#scale').onclick({preventDefault(){}})
+   expect(frame.dataset.size).toBe(size)
+ }
+ get('.screen').dispatchEvent(new CustomEvent('pocket:badge',{detail:{app:'qq',count:3}}))
+ expect(get('[data-launch="qq"] .unread').textContent).toBe('3')
+ get('[data-launch="qq"]').click()
+ await phone.openTab('home')
+ expect(get('[data-launch="qq"] .unread')).toBeNull()
 })

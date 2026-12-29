@@ -12,21 +12,31 @@ const simple=z.strictObject({kind:z.enum(['state','notes','alarms']),id:z.number
   q:z.string().max(120).optional(),archived:z.boolean().optional(),offset:z.number().int().nonnegative().optional()})
 const uiOnly=z.union([z.strictObject({op:z.literal('close')}),z.strictObject({op:z.literal('open'),app:z.string().optional()})])
 
+function appPage(session:PocketSession,offset=0):Payload{
+  const list=session.apps.list()
+  const apps:string[]=[]
+  for(let i=offset;i<list.length;i++){
+    const label=list[i].id+' '+list[i].name
+    const next={op:'apps',args:{offset:i+1}}
+    if(estimateTokens(JSON.stringify({ok:true,apps:[...apps,label],next}))>200)
+      return {ok:true,apps,next:{op:'apps',args:{offset:i}}}
+    apps.push(label)
+  }
+  return {ok:true,apps}
+}
+
 async function screen(session:PocketSession,signal:AbortSignal):Promise<Payload>{
   const {phase,app}=session.phone.state()
   if(phase==='rest'||phase==='putting')return {ok:true,phase:'rest'}
-  if(app==='home'){
-    const list=session.apps.list()
-    const labels=list.map(a=>a.id+' '+a.name)
-    return {ok:true,apps:estimateTokens(JSON.stringify(labels))<185?labels:list.map(a=>a.id)}
-  }
+  if(app==='home')return appPage(session)
   const id=app==='video'?'browser':app
   const builtin=session.apps.builtin(id)
+  if(session.apps.web(id))return {ok:true,app:id,mode:'手机内网页'}
   if(!builtin)return {ok:true,app:id,...await session.apps.page(id,signal)}
   if(id==='memory')return {ok:true,app:id,mode:'主人面板查改，桌宠沿用原生记忆工具'}
   const video=id==='browser'?session.progress():null
   if(video)return {ok:true,app:id,video:{...video,title:video.title.slice(0,30)},cowatch:session.together.state().enabled,
-    actions:{capture:'保存到相册',watch:'当前帧',cowatch:'on',bookmark:'do:save/remove/list',...(session.mobile?{wide:'on',snapshot:'编号',tap:'id',leave:'退出网页'}:{close:'关闭播放'})}}
+    actions:{...session.apps.has('album')?{capture:'保存到相册'}:{},watch:'当前帧',cowatch:'on=false',bookmark:'do:save/remove/list',...(session.mobile?{wide:'on',snapshot:'编号',tap:'id',leave:'退出网页'}:{close:'关闭播放'})}}
   return {ok:true,app:id,actions:builtin.actions,...(id==='notes'?{rev:session.store.rev}:{}),
     ...(id==='about'?{name:session.store.name}:{})}
 }
@@ -124,6 +134,18 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
         }
         session.bookmarksChanged()
       }
+    }else if(args.kind==='apps'){
+      const a=z.strictObject({kind:z.literal('apps'),offset:z.int().nonnegative().default(0)}).parse(args)
+      result=appPage(session,a.offset)
+    }else if(args.kind==='cinema'){
+      if(!session.apps.has('cinema'))throw Error('应用未安装')
+      result=await session.cinema.action(args,signal)
+      cap=650
+    }else if(args.kind==='set_wallpaper'){
+      const a=z.strictObject({kind:z.literal('set_wallpaper'),wall:z.enum(['xingli','mist','aurora','sunset','dust'])}).parse(args)
+      db.theme({wall:a.wall})
+      session.send({type:'theme'})
+      result={ok:true,wall:a.wall}
     }else if(args.kind==='pick'){
       const {items,files}=await session.stickers!.pick(args)
       signal.throwIfAborted()
@@ -141,12 +163,13 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
       if(['drag','hidden','sleep'].includes(session.phone.state().mode))throw Error('请在桌宠停稳后打开')
       if(action.kind==='leave'){
         session.browsing?.abort();session.desktop.leave()
+        session.endVideo()
         result={ok:true}
       }else{
-        if(session.player.state())throw Error('独立播放中，请先 close 再打开网页')
+        if(session.player.state()&&action.kind==='go')await session.player.close()
         session.reading?.abort()
         session.article=undefined
-        session.phone.open('browser','手机浏览')
+        if(!session.player.state())session.phone.open('browser','手机浏览')
         session.display('browser',{action:'web'})
         session.browsing?.abort()
         const operation=session.browsing=new AbortController()
@@ -176,7 +199,7 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
       if(Object.keys(args).length!==1)throw Error('抓拍只接受当前视频')
       result=await session.capture(signal)
     }else if(args.kind==='watch'){
-      if(Object.keys(args).length!==1)throw Error('watch 仅查看本机当前播放窗')
+      if(Object.keys(args).length!==1)throw Error('watch 仅查看手机内当前视频')
       cap=800
       result=await session.watch(signal)
     }else if(['state','notes','alarms'].includes(String(args.kind))){
@@ -231,7 +254,7 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
     }
   }catch(error){
     failed=true
-    if(args.op==='play'&&!session.player.state()&&session.phone.state().app==='video')session.phone.open('browser','未能打开播放窗')
+    if(args.op==='play'&&!session.player.state()&&session.phone.state().app==='video')session.phone.open('browser','未能启动播放')
     const message=api==='app'?'应用暂未完成操作，请核对动作和参数':error instanceof Error?error.message:'操作未完成'
     result={ok:false,error:(/ENOENT|EACCES|fetch failed|ECONNREFUSED|SQLITE|[A-Z]:\\/i.test(message)?'资料暂不可用，请核对连接和权限':message).slice(0,120)}
   }

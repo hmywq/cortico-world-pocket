@@ -12,7 +12,6 @@
  color-scheme:dark;--base:#10152c;--surface:#232b47;--ink:#faf9ff;--muted:#b6bfdf;--glass:#202946cc;--edge:#dae5ff21;--line:#414865;
  --accent:#cabdff;--soft:#39365d;--purple:#7356d4;--shadow:0 8px 21px #0002
 }
-.screen[data-wall=custom][data-app=home]:before{position:absolute;content:"";inset:0;background:linear-gradient(color-mix(in srgb,var(--base) 83%,transparent),color-mix(in srgb,var(--base) 68%,transparent)),var(--custom) center/cover;z-index:-1}
 .screen :is(#up,#pin,#light){color:var(--ink)}
 .screen #light{padding:8px;border-radius:50%;background:var(--glass);border:1px solid var(--edge)}
 .screen #light svg{width:15px;height:15px}
@@ -23,7 +22,6 @@
 .screen nav{background:var(--glass);border-color:var(--edge);backdrop-filter:blur(16px)}
 .screen nav [aria-current=true],.screen #pin[aria-pressed=true]{background:var(--soft);color:var(--accent)}
 .screen .glass{background:var(--glass);border:1px solid var(--edge);box-shadow:var(--shadow);backdrop-filter:blur(14px);border-radius:20px}
-.screen[data-app=home] #view:has(.sky){display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:minmax(84px,1.22fr) minmax(77px,1fr) minmax(117px,1.47fr) minmax(40px,.52fr);gap:clamp(6px,1.65cqh,13px);padding-bottom:clamp(6px,1.8cqh,13px)}
 #view button.sky{position:relative;display:flex;flex-direction:column;align-items:flex-start;justify-content:center;text-align:left;gap:4px;isolation:isolate;overflow:hidden;width:100%;min-width:0;padding:0 5%;border:0;border-radius:22px;color:white;box-shadow:0 9px 20px -10px var(--sea);background:var(--deep)}
 .sky .panorama,.sky:before{position:absolute;inset:0;width:100%;height:100%;z-index:-2}
 .sky:before{content:"";background:linear-gradient(100deg,#121645b3,#1b234962 46%,transparent 72%);z-index:-1}
@@ -47,8 +45,6 @@
 .dayBars .used.day{background:linear-gradient(#ffc28d,#eb816a)}
  #trail .dayBars{position:absolute;right:9%;width:42%;top:35%;height:31%;gap:1px}
 #view .appgrid{margin:0;align-items:center;gap:3px 4px;grid-auto-rows:minmax(50px,1fr)}
-.screen[data-app=home] #view:has(.appgrid button:nth-child(11)){grid-template-rows:105px 95px auto 48px}
-#view .appgrid:has(button:nth-child(11)){grid-auto-rows:74px}
 #view .appgrid button{gap:clamp(3px,.95cqh,7px);padding:0;font-size:12px;color:var(--ink)}
 .tone6{--tone:#c83b68;--hi:#ff9e99}
 .tone7{--tone:#228d90;--hi:#61d4c1}
@@ -166,10 +162,7 @@
  #view #trail b{font-size:15px}
  #view .deck svg{width:14px;height:14px}
  .screen #view #mini .deck button{padding:3px}
- .screen[data-app=home] #view:has(.appgrid button:nth-child(11)){grid-template-rows:75px 73px auto 35px}
- #view .appgrid:has(button:nth-child(11)){grid-auto-rows:55px}
  .screen .gesture{display:none}
- .screen[data-app=home] #view:has(.sky){grid-template-rows:minmax(63px,1fr) 69px 106px 32px;gap:5px;padding-bottom:5px}
  .screen .appbar{padding-block:0 4px}
  .screen nav{padding-block:2px}
  .screen #light,.screen #pin{padding:4px}

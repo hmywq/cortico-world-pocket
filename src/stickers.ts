@@ -20,7 +20,7 @@ type Row=Record<string,unknown>&{file:string,hash:string}
 type Entry={hash:string,file:string,label:string,emotion:string,tag:string,summary:string,usage:string,stamp:string}
 type Source={dir:string,index:Record<string,Row>,rev:string}
 const hash=(data:string)=>createHash('sha256').update(data).digest('hex')
-const bytesLimit=5*1024*1024-1024
+const bytesLimit=4*1024*1024
 async function regular(path:string,limit=bytesLimit){
   const s=await lstat(path)
   if(!s.isFile()||s.nlink!==1||s.size<=0||s.size>limit||await realpath(path)!==path)throw unsafe()
