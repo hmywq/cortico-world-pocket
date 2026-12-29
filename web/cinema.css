@@ -1,3 +1,6 @@
+.screen #view .cinema :is(#quickReel,#featured){background:linear-gradient(110deg,#7052c8,#284887);padding:14px;font-size:15px;width:100%;grid-column:1/-1}
+.screen #view .cinema #togetherFilm{padding:6px;max-width:114px;color:#a2f6e0;background:#232244e8}
+.reelBox aside #togetherFilm{position:absolute;right:0;top:100%}
 .screen[data-app=cinema]{color-scheme:dark;color:#fafaff;--ink:#fafaff;--muted:#c6c8ec;--surface:#27274b;--line:#ffffff21;--soft:#464881;--accent:#aec2fa;--purple:#6679e5;background:radial-gradient(ellipse at top left,#463a85,transparent 68%),linear-gradient(155deg,#171e3e,#11122c 80%)}
 .screen[data-app=cinema] :is(#light,nav,#strip,.activity){display:none}
 .screen[data-app=cinema] #pin{color:#dddfff}

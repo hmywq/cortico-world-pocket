@@ -3,6 +3,7 @@ import {companionView} from './buddy.js'
 import {arcadeView} from './arcade.js'
 import {shell} from './shell.js'
 import {inboxView} from './inbox.js'
+import {interestsView} from './interests.js'
 import {rhythmView} from './rhythm.js'
 import {duel} from './sticker-tools.js'
 import {homeScreen} from './home.js'
@@ -185,11 +186,12 @@ async function studyPage(key){
 }
 async function aboutPage(){
  const models=['iPhone 17 Pro','小米 15 Ultra','红米 K90','iQOO 15','星海 Pro']
- scene('桌面与本机','<button id="visits">'+icon('moon')+' 主动逛手机与勿扰 '+icon('chevron-right')+'</button><section id="companionPrefs" class="glass"></section><section class="glass" id="walls"></section><section id="personal" class="customize"></section><div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 v1.0.0 · Windows</small></div>'+
+ scene('桌面与本机','<button id="visits">'+icon('moon')+' 主动逛手机与勿扰 '+icon('chevron-right')+'</button><button id="interests">'+icon('heart')+' 她的兴趣 '+icon('chevron-right')+'</button><section id="companionPrefs" class="glass"></section><section class="glass" id="walls"></section><section id="personal" class="customize"></section><div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 v1.1.0 · Windows</small></div>'+
   '<form id="rename"><label>名称或型号<input name="name" maxlength="32" required value="'+esc(deviceName)+'"></label>'+
   '<div class="models" role="group" aria-label="快捷型号">'+models.map(name=>'<button type="button" data-model="'+name+'">'+name+'</button>').join('')+'</div>'+
   '<button class="primary" type="submit">'+icon('check')+' 保存名称</button></form>')
  life.wallpaper();custom.style();void companion.refresh()
+ bind('#interests',()=>interestsView(ui,aboutPage))
  bind('#visits',()=>rhythmView(ui,aboutPage))
  const form=$('#rename')
  const input=form.elements.name,presets=form.querySelectorAll('[data-model]')
@@ -248,6 +250,20 @@ const qq=qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate})
  if(data.windowNotice&&!desktop)toast(data.windowNotice,7500)
  const browser=browserView({$,api,view,desktop,tool,esc,icon,scene,bind,toast,highlight,openTab,active:()=>active==='browser',latest:()=>latest},data)
  installed=data.apps;setDevice(data.name)
+ function live(label){
+   const island=$('#device')
+   island.dataset.live=String(!!label)
+   island.title=island.textContent=label||deviceName
+   let bubble=$('#liveBubble')
+   if(!bubble){
+     bubble=view.ownerDocument.createElement('div')
+     bubble.id='liveBubble';bubble.setAttribute('role','status')
+     $('.appbar').after(bubble)
+   }
+   bubble.hidden=!label
+   bubble.textContent=label||''
+ }
+ live(data.activity)
  await life.init(data)
  const ui={$,root,api,view,desktop,life,screen,tool,esc,icon,drawIcons,scene,bind,toast,openTab,animate,
    current:k=>k===screenKey,apps:()=>installed,rev:()=>version,revision:n=>version=n,rename:()=>setDevice(deviceName)}
@@ -283,9 +299,11 @@ if(desktop){
  animate(screen,[{transform:'translateY(24px) scale(.94)',opacity:.55},{transform:'none',opacity:1}],275,elastic)
  if(!data.qq&&!data.badge?.star)welcome()
 }
-const isEditing=()=>!!$('.match,.pairing:focus-within,#minutes:focus,#edit, #memoryDetail, .curtain, .stickerHead.selecting, #rename input:focus,.store input:focus,.customize input:focus,.cinema input:focus,.visits,.inbox:focus-within')||!!$('#qqText')?.value||!!$('#rename')&&$('#rename input').value!==deviceName
+const isEditing=()=>!!$('.match,.pairing:focus-within,#minutes:focus,#edit, #memoryDetail, .curtain, .stickerHead.selecting, #rename input:focus,.store input:focus,.customize input:focus,.cinema input:focus,.visits,.inbox:focus-within')||!!$('#taste,#newList:focus-within')||!!$('#qqText')?.value||!!$('#rename')&&$('#rename input').value!==deviceName
 async function follow(e){
- if(!e||e.sequence<=latest||isEditing()||detached||pinned&&active!==e.app&&latest>0)return
+ if(!e||e.sequence<=latest||detached)return
+ const userSwitch=e.app==='cinema'&&e.action==='reels'
+ if(!userSwitch&&(isEditing()&&!($('.match')&&e.app!=='arcade'&&e.action==='open')||pinned&&active!==e.app&&latest>0))return
  latest=e.sequence
  const action=e.action
  if(action==='tab'&&e.app===active&&view.childElementCount)return
@@ -310,11 +328,7 @@ listen(e=>{
   if(e.type==='layout')void home.load()
   inbox.event(e)
   if(e.type==='duel')duel(ui,e.file)
-  if(e.type==='music'||e.type==='cowatch'){
-    const label=e.enabled?'正在陪看':e.data?.track?.title
-    $('#device').title=label||deviceName
-    $('#device').textContent=label?'♫ '+label:deviceName
-  }
+  if(e.type==='activity')live(e.label)
   cinema.event(e)
   if(e.type==='qq'&&(!e.show||active!=='qq'&&!isEditing()&&!pinned&&!detached))qq(e.show)
   if(e.type==='put')animate(screen,[{transform:'none'},{transform:'translateY(19px) scale(.95)',opacity:.55}],165)

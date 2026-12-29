@@ -1,6 +1,7 @@
+import {modes} from './watch.js'
 export function browserView({$,api,view,desktop,tool,esc,icon,scene,bind,toast,highlight,openTab,active,latest},data){
 let lastRead,lastParams,request=0
-let together=!!data.cowatch?.enabled,watching=!!data.video
+let mode=data.cowatch?.mode||'quiet',together=mode==='together',watching=!!data.video
 async function go(url){
  if(!url)throw Error('请先填写完整网址')
  toast('正在打开手机网页')
@@ -81,13 +82,14 @@ function renderPlayer(){
  if(!box)return
  box.hidden=!watching
  if(!watching){box.replaceChildren();return}
- box.innerHTML='<span class="tag">一起看</span><button id="autoWatch" aria-pressed="'+together+'">'+(together?'安静播放':'主动陪看')+'</button><button id="takePhoto">抓拍</button><button id="closeVideo">关闭播放</button><button id="peek">看一眼当前画面</button><small>单次发图给当前模型</small><div class="reading" id="seen"></div>'
+ box.innerHTML='<span class="tag">● '+modes[mode]+'</span><button id="watchSolo">她在看</button><button id="quietFilm">安静挂播</button><button id="autoWatch" aria-pressed="'+together+'">一起看</button><button id="takePhoto">抓拍</button><button id="closeVideo">关闭播放</button><button id="peek">看一眼当前画面</button><small>单次发图给当前模型</small><div class="reading" id="seen"></div>'
  bind('#takePhoto',()=>api('capture'))
  bind('#peek',async()=>{
    const data=await tool('read',{kind:'watch'})
    if($('#seen'))$('#seen').textContent=data.currentTime.toFixed(1)+' 秒 · '+data.description
  })
- bind('#autoWatch',async()=>{const d=await tool('read',{kind:'cowatch',on:!together});together=d.enabled;renderPlayer()})
+ for(const [id,next] of Object.entries({autoWatch:'together',watchSolo:'solo',quietFilm:'quiet'}))
+   bind('#'+id,async()=>{const d=await api('cinema',{op:'toggle',mode:next});mode=d.mode;together=mode==='together';renderPlayer()})
  bind('#closeVideo',async()=>{await tool('act',{op:'close'});watching=false;renderPlayer()})
 }
 async function browse(params){
@@ -103,7 +105,12 @@ async function browse(params){
    const data=await tool('read',params)
    if(seq!==request||!active())return
    lastRead=data;renderReading(data);await refreshBooks()
- }catch(err){if($('#results')&&seq===request)$('#results').innerHTML='<div class="card">'+esc(err.message)+'</div>'}
+ }catch(err){
+   if($('#results')&&seq===request){
+     $('#results').innerHTML='<div class="card">'+esc(err.message)+'</div>'+(params.kind==='bili'&&desktop?'<button id="guestWeb">打开 B 站网页</button><button id="guestReels">去刷精选</button>':'')
+     bind('#guestWeb',()=>go('bili'));bind('#guestReels',()=>openTab('cinema',true,{room:'reels'}))
+   }
+ }
  finally{if($('#go')&&seq===request)$('#go').disabled=false}
 }
 function renderReading(data){
@@ -163,7 +170,7 @@ async function follow(e){
 }
 function event(e){
   if(e.type==='bookmarks'||e.type==='video')void refreshBooks().catch(e=>toast(e.message))
-  if(e.type==='cowatch'){together=e.enabled;renderPlayer()}
+  if(e.type==='cowatch'){mode=e.mode||(e.enabled?'together':'quiet');together=mode==='together';renderPlayer()}
   if(e.type==='video'){watching=e.open;renderPlayer()}
 }
 return {open:browserPage,follow,event,get watching(){return watching}}

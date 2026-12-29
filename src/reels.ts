@@ -1,8 +1,10 @@
+import {picks} from './channels.ts'
 import {z} from 'zod'
 import type {Film} from './library.ts'
 import type {Args,PocketSession} from './session.ts'
 
 const source=z.discriminatedUnion('source',[
+  z.strictObject({source:z.literal('featured'),q:z.string().max(48).optional()}),
   z.strictObject({source:z.literal('local'),folder:z.uuid().optional()}),
   z.strictObject({source:z.literal('bili'),q:z.string().trim().min(1).max(48).regex(/^[^\p{C}]+$/u)})
 ])
@@ -50,13 +52,19 @@ export class Reels {
       const files=await this.local(a.folder)
       if(run!==this.generation)return
       this.queue=files.map(({id})=>({id}))
-    }else await this.more(run)
+    }else{
+      if(a.source==='bili')try{await this.more(run)}catch{if(run!==this.generation)return}
+      if(!this.queue.length){
+        this.label=a.source==='featured'?'B 站 · 精选':'访客搜索暂不可用 · 精选'
+        this.queue=picks(a.q);this.cursor=undefined
+      }
+    }
     if(run!==this.generation||!this.s.life||this.s.phone.state().app!=='cinema')return
     if(!this.queue.length)return {empty:true}
     return this.move(0)
   }
   private async more(run:number){
-    const {items,more:cursor}=await this.s.reader.read({kind:'bili',q:this.query,cursor:this.cursor},this.s.life!.signal)
+    const {items,more:cursor}=await this.s.reader.read({kind:'bili',q:this.query,cursor:this.cursor},AbortSignal.any([this.s.life!.signal,AbortSignal.timeout(5200)]))
     if(run!==this.generation)return
     this.cursor=typeof cursor==='string'&&this.queue.length<100?cursor:undefined
     const known=new Set(this.queue.map(i=>'bvid' in i?i.bvid:''))

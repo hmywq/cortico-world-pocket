@@ -30,12 +30,13 @@ export type Bounds=z.infer<typeof bounds>
 type Args=Record<string,unknown>
 const rpc=z.object({id:z.number().int(),method:z.enum(['state','notes','history','preview','organize','export','memory','memory-excerpts','memory-prepare','memory-cancel','memory-confirm','app-page','app-action','read','act','pin','preview-app','alarms','video','touch','picture',
   'companion','mood','arcade','cinema','catalog','layout','window','music','capture','badge-dismiss','footprint','theme','album','photo','photo-import','photo-prepare','photo-cancel','photo-delete','photo-note',
-  'bookmarks','qq-dismiss','qq-tray','qq-phone','rhythm','stickers','sticker-policy','sticker-import','sticker-duel',
+  'bookmarks','qq-dismiss','qq-tray','qq-phone','rhythm','interests','stickers','sticker-policy','sticker-import','sticker-duel',
   'sticker-picture','sticker-edit','sticker-prepare','sticker-cancel','sticker-delete']),arg:z.record(z.string(),z.unknown())})
 
 export class Desktop {
   page?:Page
   notice=''
+  private lastFirstFrameMs?:number
   get webOpen(){return !!this.guard}
   private child?:ChildProcessWithoutNullStreams
   private exiting?:Promise<void>
@@ -93,19 +94,20 @@ export class Desktop {
           else resolve(data)
         })
         signal.addEventListener('abort',abort,{once:true})
+        if(action.kind==='go')this.lastFirstFrameMs=undefined
         this.send({type:'edge',ticket,action,proxy:net.server})
       })
     }finally{if(notify)this.listeners.delete(notify);if(action.kind==='visual'&&guard===this.guard)this.release()}
   }
   constructor(private bot:string,private root:string,private invoke:(method:string,arg:Args)=>Promise<unknown>,
-              private dismiss:()=>void,private place:(pos:Bounds)=>void,private activity:()=>void,private media:(m?:Media,key?:string)=>void,private toggle:(enabled:boolean)=>void,
+              private dismiss:()=>void,private place:(pos:Bounds)=>void,private activity:()=>void,private media:(m?:Media,key?:string)=>void,private toggle:(enabled:boolean|'quiet'|'solo'|'together')=>void,
               private bookmarksChanged:()=>void,private visited?:(title:string)=>void,private notify?:(message:string)=>void,private mediaPort=0,private mount?:(folder:string)=>Promise<void>,private edgeClosed?:()=>void,private swap?:()=>Promise<void>){}
   private unavailable(message:string){
     this.wanted=false
     if(this.notice!==message)this.notify?.(message)
     this.notice=message
   }
-  state(){return this.child?{pid:this.child.pid,ready:this.ready,...this.position}:null}
+  state(){return this.child?{pid:this.child.pid,ready:this.ready,firstFrameMs:this.lastFirstFrameMs,...this.position}:null}
   send(event:Args){
     if(this.ready&&this.child?.stdin.writable&&!this.exiting)this.child.stdin.write(JSON.stringify(event)+'\n')
   }
@@ -137,7 +139,8 @@ export class Desktop {
         }
       }else if(event?.type==='picked-movies'&&typeof event.folder==='string'){
         void this.mount?.(event.folder).then(()=>this.send({type:'movies'}),()=>this.send({type:'movies',error:true}))
-      }else if(event?.type==='edge-result'){
+      }else if(event?.type==='edge-ready'&&Number.isSafeInteger(event.elapsed))this.lastFirstFrameMs=event.elapsed
+      else if(event?.type==='edge-result'){
         if(typeof event.ticket==='string')this.waiting.get(event.ticket)?.(event.data)
       }else if(event?.type==='edge-media'){
         if(this.guard)this.media(mediaSchema.safeParse(event.data).data,event.key)
@@ -160,7 +163,7 @@ export class Desktop {
           if((reply as Args).failed)this.send({type:'edge-star',error:true})
         },()=>this.send({type:'edge-star',error:true}))
       }else if(event?.type==='edge-close'){this.release();this.edgeClosed?.()}
-      else if(event?.type==='cowatch')this.toggle(event.enabled===true)
+      else if(event?.type==='cowatch')this.toggle(event.mode==='solo'||event.mode==='together'||event.mode==='quiet'?event.mode:event.enabled===true)
       else if(event?.type==='dismiss'){this.wanted=false;this.dismiss()}
       else if(event?.type==='touch')this.activity()
       else if(event?.type==='user-touch')void this.invoke('touch',{}).catch(()=>{})

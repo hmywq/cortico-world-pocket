@@ -59,6 +59,9 @@ it('升级保留设备名、完整应用和旧表，装卸不丢历史、不泄�
 it('新装仅推荐集，自定义应用图标持久、网址仅供隔离视口，插件上架与注册分开',async()=>{
  const {w,call,install,start,stop}=await setup()
  try{
+   expect(w.apps.has('music')).toBe(true)
+   expect(w.apps.has('footprint')).toBe(true)
+   await install('music',false)
    expect(w.apps.has('music')).toBe(false)
    expect(w.apps.has('cinema')).toBe(true)
    await install('music',true)

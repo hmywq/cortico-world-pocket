@@ -2,6 +2,8 @@ import type {BlobInput} from 'cortico/core/types.ts'
 import {z} from 'zod'
 import {edgeOps,edgeAction,edgeView,decodeShot} from './edge.ts'
 import {play} from './player.ts'
+import {screenOps,screenAction} from './screen-actions.ts'
+import {lifeAction} from './life-actions.ts'
 import {biliHome,bookmarkAction,bookmarkPage,openBookmark,playerUrl,videoUrl} from './bookmarks.ts'
 import {receipt} from './reader.ts'
 import {estimateTokens} from './surf/snapshots.ts'
@@ -31,13 +33,13 @@ async function screen(session:PocketSession,signal:AbortSignal):Promise<Payload>
   if(app==='home')return appPage(session)
   const id=app==='video'?'browser':app
   const builtin=session.apps.builtin(id)
-  if(session.apps.web(id))return {ok:true,app:id,mode:'手机内网页'}
+  if(session.apps.web(id))return {ok:true,app:id,mode:'手机内网页',actions:{launch:'在隔离视口打开已安装网页'}}
   if(!builtin)return {ok:true,app:id,...await session.apps.page(id,signal)}
-  if(id==='qq')return {ok:true,app:id,actions:builtin.actions,unread:session.inbox.unread,
+  if(id==='qq')return {ok:true,app:id,actions:builtin.actions,unread:session.inbox.privacy?0:session.inbox.unread,
     hint:'手机未读只计数。用 QQ 原生 qq_inbox 查收、qq_send 回复，无需重复发送。'}
-  if(id==='memory')return {ok:true,app:id,mode:'主人面板查改，桌宠沿用原生记忆工具'}
+  if(id==='memory')return {ok:true,app:id,actions:builtin.actions,mode:'主人面板查改，桌宠沿用原生记忆工具'}
   const video=id==='browser'?session.progress():null
-  if(video)return {ok:true,app:id,video:{...video,title:video.title.slice(0,30)},cowatch:session.together.state().enabled,
+  if(video)return {ok:true,app:id,video:{...video,title:video.title.slice(0,30)},cowatch:session.together.state().mode,
     actions:{...session.apps.has('album')?{capture:'保存到相册'}:{},watch:'当前帧',cowatch:'on=false',bookmark:'do:save/remove/list',...(session.mobile?{wide:'on',snapshot:'编号',tap:'id',leave:'退出网页'}:{close:'关闭播放'})}}
   return {ok:true,app:id,actions:builtin.actions,...(id==='notes'?{rev:session.store.rev}:{}),
     ...(id==='about'?{name:session.store.name}:{})}
@@ -79,7 +81,10 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
         const p=play.safeParse(args)
         if(!p.success)throw Error('请提供 BV 号和有效分 P')
         session.reading?.abort()
-        session.together.set(false);session.title=''
+        const metadata=session.desktop?await session.reader.availability(p.data.bvid,signal):undefined
+        signal.throwIfAborted()
+        if(metadata?.unavailable)throw Error('视频已失效，请换一个 BV 号或刷精选')
+        session.together.set(false);session.title=metadata?.title??''
         session.phone.open('video','准备播放 · P'+p.data.page,true)
         session.display('browser',{action:'play',bvid:p.data.bvid,part:p.data.page})
         try{await session.player.open(p.data.bvid,p.data.page)}
@@ -88,14 +93,15 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
           throw error
         }
         const current=session.player.state()
-        if(current)void session.reader.read({kind:'info',bvid:p.data.bvid},AbortSignal.any([life.signal,AbortSignal.timeout(4800)])).then(info=>{
+        if(current&&!session.title)void session.reader.read({kind:'info',bvid:p.data.bvid},AbortSignal.any([life.signal,AbortSignal.timeout(4800)])).then(info=>{
           if(session.player.state()===current){
             session.title=info.title
             if(session.phone.state().app==='video')session.display('browser',{action:'play',bvid:current.bvid,part:current.page,label:session.title})
           }
         }).catch(()=>{})
         if(signal.aborted){await session.player.close();signal.throwIfAborted()}
-        session.phone.open('video','一起看 B 站 · P'+p.data.page,true)
+        session.beginWatching()
+        session.phone.open('video','B 站 · P'+p.data.page,true)
         session.send({type:'video',open:true})
         result={ok:true,window:'opened',bvid:p.data.bvid,page:p.data.page}
       }else if(args.op==='save'){
@@ -140,6 +146,11 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
     }else if(args.kind==='apps'){
       const a=z.strictObject({kind:z.literal('apps'),offset:z.int().nonnegative().default(0)}).parse(args)
       result=appPage(session,a.offset)
+    }else if(screenOps.has(String(args.kind))){
+      cap=420;result=await screenAction(session,args,signal)
+    }else if(['arcade','study','footprint'].includes(String(args.kind))){
+      cap=440
+      result=await lifeAction(session,args)
     }else if(args.kind==='cinema'){
       if(!session.apps.has('cinema'))throw Error('应用未安装')
       result=await session.cinema.action(args,signal)
@@ -188,19 +199,27 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
         }
         const reply=edgeView.parse(response)
         const elements=reply.elements
-        if(reply.notice){failed=true;result={ok:false,error:reply.notice}}
+        if(reply.notice&&action.kind==='go'&&new URL(action.url).hostname==='www.douyin.com'&&reply.notice.startsWith('抖音 · 零脚本'))
+          result={ok:true,mode:'仅供主人浏览',notice:reply.notice}
+        else if(reply.notice){failed=true;result={ok:false,error:reply.notice}}
         else result={ok:true,...reply}
         cap=600
         if(elements)while(elements.length&&estimateTokens(JSON.stringify(result))>cap)elements.pop()
       }
     }else if(args.kind==='song'){
-      const a=z.strictObject({kind:z.literal('song'),do:z.enum(['search','play','next','pause','resume','list','stop']),q:z.string().optional(),bvid:z.string().optional()}).parse(args)
-      const {kind,do:op,...params}=a
+      if(!session.apps.builtin('music'))throw Error('请先安装听歌')
+      const {kind,do:op,...params}=args
+      if(typeof op!=='string'||Object.hasOwn(params,'op')||op==='refresh')throw Error('请按听歌提示操作')
       if(['sleep','hidden','drag'].includes(session.phone.state().mode)&&!['stop','pause'].includes(op))throw Error('请在桌宠停稳后打开')
       session.present('music')
       const data=await session.music!.run({op,...params},signal)
-      session.send({type:'songs',search:op==='search'})
-      result={ok:true,status:data.status,items:(op==='search'?data.results:data.favorites).map(({title,bvid})=>({bvid,title:title.slice(0,28)}))}
+      session.send({type:'songs',search:op==='search',list:params.list??params.name})
+      const selected=data.playlists.find(x=>x.name===params.list)
+      const rows=op==='search'?data.results:selected?.items??data.favorites
+      cap=500
+      result={ok:true,status:data.status,mode:data.mode,source:data.source,hint:data.hint,
+        lists:data.playlists.map(l=>l.name),items:rows.filter(t=>!session.ctx.cfg.hidePrivate||!t.bvid.startsWith('local:')).map(({title,bvid,author,duration,restricted})=>
+          ({bvid,title:title.slice(0,28),author:author.slice(0,24),duration,...restricted?{restricted:true}:{}}))}
     }else if(args.kind==='capture'){
       if(Object.keys(args).length!==1)throw Error('抓拍只接受当前视频')
       result=await session.capture(signal)

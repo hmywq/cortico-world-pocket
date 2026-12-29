@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Text.RegularExpressions;
 using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Collections.Generic;
@@ -23,7 +24,7 @@ sealed partial class EdgeBrowser : Panel {
     public sealed class Message {
         public string type {get;set;} public string ticket {get;set;}
         public bool saved {get;set;} public bool error {get;set;}
-        public bool enabled {get;set;} public string proxy {get;set;} public ActionData action {get;set;}
+        public string mode {get;set;} public bool enabled {get;set;} public string proxy {get;set;} public ActionData action {get;set;}
     }
     readonly JavaScriptSerializer json=new JavaScriptSerializer {MaxJsonLength=7000000};
     readonly WebView2 view=new WebView2();
@@ -72,7 +73,7 @@ sealed partial class EdgeBrowser : Panel {
         strip.Padding=new Padding(2,3,0,0);
         strip.Paint+=Glass;address.Paint+=Glass;
         Add("返回",42,()=>{if(core!=null&&!Special&&core.CanGoBack)core.GoBack();else leave();});
-        mode=Add("主动陪看",64,()=>send(new {type="cowatch",enabled=!active}));
+        mode=Add("观看模式",64,Choose);
         play=Add("播放",42,()=>Toggle());
         sound=Add("开声",42,()=>Sound());
         snap=Add("抓拍",44,()=>{snap.Enabled=false;send(new {type="edge-snap"});});
@@ -95,9 +96,9 @@ sealed partial class EdgeBrowser : Panel {
         address.Controls.Add(site);address.Controls.Add(swap);address.Controls.Add(star);
         Controls.Add(view);Controls.Add(address);Controls.Add(strip);
         host.Controls.Add(this);host.Visible=true;host.BringToFront();
-        SetupCinema();
+        SetupCinema();Playback();
         clock.Tick+=delegate{Sample();};
-        LayoutBars(owner.PhoneDpi);SetMode(false);NoVideo();
+        LayoutBars(owner.PhoneDpi);SetMode("quiet");NoVideo();
     }
     static void Glass(object sender,PaintEventArgs e){
         var r=((Panel)sender).ClientRectangle;
@@ -138,12 +139,6 @@ sealed partial class EdgeBrowser : Panel {
         await Task.Delay(1300);
         if(!disposed){snap.Text="抓拍";snap.Enabled=!douyin&&warning==null;}
     }
-    public void SetMode(bool on){
-        active=on;mode.Text=on?"安静播放":"主动陪看";
-        Frost(mode);if(on)mode.BackColor=violet;
-        mode.Enabled=hasMedia||on;
-        VideoButtons();
-    }
     public void SetStar(bool on,bool error){
         if(disposed||Visual||douyin)return;
         if(!error)saved=on;
@@ -173,11 +168,12 @@ sealed partial class EdgeBrowser : Panel {
         normalUA=core.Settings.UserAgent;
         mobileUA="Mozilla/5.0 (Linux; Android 14; Mobile) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
         core.Settings.IsZoomControlEnabled=false;core.IsMuted=true;
+        core.DOMContentLoaded+=(s,e)=>Ready(e);
         core.NavigationStarting+=(s,e)=>{
             if(e.Cancel)return;
             clock.Stop();navigating=e.NavigationId;
             UserAgent(e.Uri);
-            generation++;context=0;warning=null;snap.Enabled=!douyin;NoVideo();PageChanged(false);
+            generation++;BeginMovie(e.Uri);context=0;warning=null;snap.Enabled=!douyin;NoVideo();PageChanged(false);
             UpdateChrome();
             site.Text=douyin?cleanHint:"  "+new Uri(e.Uri).Host+"  ·  加载中";
         };
@@ -188,6 +184,7 @@ sealed partial class EdgeBrowser : Panel {
             if(douyin||CleanPage(core.Source)){site.Text=cleanHint;return;}
             if(e.IsSuccess&&!Visual)clock.Start();
             PageChanged(e.IsSuccess);
+            if(!e.IsSuccess&&Movie){Rescue("页面未打开，请切换");return;}
             if(warning!=null){site.Text=warning;return;}
             if(e.IsSuccess)site.Text=Special?badge:"  "+new Uri(core.Source).Host+(Visual?"  ·  公开预览":"  ·  手机浏览");
             else site.Text="  未打开网页，请检查连接或访问权限";
@@ -209,7 +206,8 @@ sealed partial class EdgeBrowser : Panel {
     }
     void VideoButtons(){
         play.Visible=sound.Visible=hasMedia;
-        mode.Visible=!douyin&&(hasMedia||active);
+        lamp.Visible=!douyin&&hasMedia;
+        mode.Visible=!douyin&&hasMedia;
         SizeButtons();
     }
     void NoVideo(){
@@ -237,11 +235,13 @@ sealed partial class EdgeBrowser : Panel {
         core.NavigationCompleted+=handler;
         try{
             UserAgent(url);core.Navigate(url);
+            if(!Visual&&(player||douyin||Regex.IsMatch(url,@"^https://(?:www|m)\.bilibili\.com/video/"))){
+                await Task.WhenAny(loaded.Task,Task.Delay(900,token));token.ThrowIfCancellationRequested();return;
+            }
             using(token.Register(()=>loaded.TrySetCanceled())){
                 if(!await loaded.Task)throw new InvalidOperationException();
             }
-            await Task.Delay(player?1250:550,token);
-            if(player&&!Visual&&CanRead())await Transport("start",0);
+            if(!Movie&&!douyin)await Task.Delay(350,token);
         }finally{if(!disposed){core.NavigationStarting-=start;core.NavigationCompleted-=handler;}}
     }
     // No page script gets a reference to the shell, a pipe, or the element map.
@@ -285,25 +285,27 @@ sealed partial class EdgeBrowser : Panel {
         int version=generation;
         reading=true;
         try{
+            if(!started&&player)await StartPlayback(version);
             var m=await Evaluate(new ActionData{kind="media",screen=player?screen:null});
             if(m==null||m.ContainsKey("notice")){
                 NoVideo();
                 if(m!=null){
                     if(star.Enabled)PageChanged(false);
                     warning="需登录或验证 · 可返回或退出";
-                    snap.Enabled=false;
+                    snap.Enabled=false;Rescue(warning);
                 }
                 if(warning!=null)site.Text=warning;
                 return;
             }
             if(warning!=null){warning=null;snap.Enabled=true;PageChanged(true);site.Text=new Uri(core.Source).Host+"  ·  手机浏览";}
             if(!hasMedia){hasMedia=true;mode.Enabled=play.Enabled=sound.Enabled=true;VideoButtons();}
+            MediaReady(m);
             play.Text=(bool)m["paused"]?"播放":"暂停";
             if(phone.WindowState==FormWindowState.Minimized)m["paused"]=true;
             m["wide"]=phone.Shape!="portrait";m["browser"]=core.BrowserProcessId;
             if(!(bool)m["paused"])send(new {type="touch"});
             if(Special)MediaStatus(m);
-            else if(player)site.Text="  一起看  ·  "+TimeSpan.FromSeconds(Convert.ToDouble(m["seconds"])).ToString(@"mm\:ss")+" / "+TimeSpan.FromSeconds(Convert.ToDouble(m["duration"])).ToString(@"mm\:ss")+"    "+(active?"正在陪看":"安静播放");
+            else if(Movie)site.Text="  "+TimeSpan.FromSeconds(Convert.ToDouble(m["seconds"])).ToString(@"mm\:ss")+" / "+TimeSpan.FromSeconds(Convert.ToDouble(m["duration"])).ToString(@"mm\:ss");
             send(new {type="edge-media",data=m,key=screenKey});
         }catch{if(!disposed&&version==generation)NoVideo();}
         finally{reading=false;}
@@ -345,7 +347,7 @@ sealed partial class EdgeBrowser : Panel {
                 await Navigate(a.url,token);
             }
             if(douyin||CleanPage(core.Source))return new {notice=cleanHint};
-            if(a.kind=="go"&&(player||a.canSwap)&&!Visual){Sample();return new {wide=phone.Shape!="portrait"};}
+            if(a.kind=="go"&&(player||a.canSwap||Movie)&&!Visual){Sample();return new {wide=phone.Shape!="portrait"};}
             if(a.kind=="wide")resize(a.on?"landscape":"portrait");
             if(a.kind=="back"&&core.CanGoBack){core.GoBack();await Task.Delay(690,token);}
             var result=await Evaluate(a);
@@ -372,6 +374,7 @@ sealed partial class EdgeBrowser : Panel {
             Sample();
             return result;
         }catch(Exception){
+            if(Movie&&!disposed&&msg.action.kind=="go"){Rescue("暂时无法播放");return new {notice="可切换移动页或原站"};}
             if(!douyin||disposed||Visual||msg.action.kind!="go")throw;
             NoVideo();
             site.Text=warning="抖音未打开 · 可换口袋刷刷";

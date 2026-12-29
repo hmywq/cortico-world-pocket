@@ -20,7 +20,7 @@ static class WebSurface {
             &&u.IsDefaultPort&&u.UserInfo.Length==0&&!u.IsLoopback&&u.HostNameType==UriHostNameType.Dns
             &&u.Host.Contains(".")&&!Regex.IsMatch(u.Host,@"(^|\.)(localhost|localdomain|local|lan|home|internal|onion)\.?$",RegexOptions.IgnoreCase);
     }
-    public static void Protect(CoreWebView2 core){
+    public static void Protect(CoreWebView2 core,string localAudio=null,string audioDocument=null,string audioSource=null){
         var s=core.Settings;
         s.AreHostObjectsAllowed=false;s.IsWebMessageEnabled=false;s.AreDevToolsEnabled=false;
         s.IsPasswordAutosaveEnabled=false;s.IsGeneralAutofillEnabled=false;
@@ -28,11 +28,25 @@ static class WebSurface {
         core.PermissionRequested+=(o,e)=>e.State=CoreWebView2PermissionState.Deny;
         core.DownloadStarting+=(o,e)=>e.Cancel=true;
         core.LaunchingExternalUriScheme+=(o,e)=>e.Cancel=true;
-        core.NavigationStarting+=(o,e)=>{if(!Public(e.Uri))e.Cancel=true;};
+        core.NavigationStarting+=(o,e)=>{if(!Public(e.Uri)&&!(audioDocument!=null&&e.Uri==audioDocument))e.Cancel=true;};
         core.FrameNavigationStarting+=(o,e)=>{if(!Public(e.Uri)&&e.Uri!="about:blank"&&e.Uri!="about:srcdoc")e.Cancel=true;};
         core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All,CoreWebView2WebResourceRequestSourceKinds.All);
         core.WebResourceRequested+=(o,e)=>{
             string url=e.Request.Uri;
+            if(audioDocument!=null){
+                if(url==audioDocument&&e.Request.Method=="GET"){
+                    var bytes=System.Text.Encoding.UTF8.GetBytes("<!doctype html><meta charset=utf-8><audio autoplay preload=auto src='"+audioSource+"'></audio>");
+                    e.Response=core.Environment.CreateWebResourceResponse(new MemoryStream(bytes),200,"OK","Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer");
+                    return;
+                }
+                Uri u;
+                bool allow=localAudio!=null?url==localAudio:
+                    Public(url)&&Uri.TryCreate(url,UriKind.Absolute,out u)&&u.Scheme=="https"&&
+                    (u.Host=="music.163.com"||u.Host.EndsWith(".music.126.net",StringComparison.Ordinal));
+                if(url!="about:blank"&&(!allow||e.Request.Method!="GET"&&e.Request.Method!="HEAD"))
+                    e.Response=core.Environment.CreateWebResourceResponse(null,403,"Blocked","");
+                return;
+            }
             if(!Public(url)&&!url.StartsWith("data:")&&!url.StartsWith("blob:")&&url!="about:blank")
                 e.Response=core.Environment.CreateWebResourceResponse(null,403,"Blocked","");
         };

@@ -25,7 +25,6 @@ export function cinemaView(ui,shape){
      return
    }
    if(state.cinemaSession)section='duo'
-   if(!desktop&&!state.cinemaSession&&state.film.bvid&&mode==='clean'&&shape.shape()==='portrait')shape.change('landscape')
    if(!desktop&&state.film.url&&new URL(state.film.url).hostname==='www.douyin.com')shape.change('portrait')
    player=controls(ui,shape,state,back,()=>play({id:state.film.id,mode:mode==='clean'?'site':'clean'}),entry,desktop)
  }
@@ -34,9 +33,9 @@ export function cinemaView(ui,shape){
    try{
      const state=await call('play',{mode,...params})
      if(inside()){
-       const {native,history}=await call('list')
+       const {native,history,watch}=await call('list')
        if(native&&!desktop)return render()
-       show(state,history.find(e=>e.film.id===state.film.id))
+       show({...state,watch},history.find(e=>e.film.id===state.film.id))
      }
    }finally{pending=false}
  }
@@ -69,17 +68,17 @@ export function cinemaView(ui,shape){
  }
  async function render(refresh=false){
    const n=++request
-   const {films,books,history,folders,now,native}=await call('list',{refresh})
+   const {films,books,history,folders,now,native,interest,watch}=await call('list',{refresh})
    if(!inside()||n!==request)return
    if(native&&!desktop&&now){scene('小电视','<div class="cinema"><strong>正在 Windows 手机里放映</strong></div>');return}
-   if(now)return show(now,history.find(e=>e.film.id===now.film.id))
+   if(now)return show({...now,watch},history.find(e=>e.film.id===now.film.id))
    const last=history[0],local=section==='local'
    const data=local?films:history.slice(0,6).map(e=>e.film)
    const nav='<div class="theatreTabs">'+Object.entries(sections).map(([id,name])=>'<button data-room="'+id+'" aria-pressed="'+(id===section)+'">'+name+'</button>').join('')+'</div>'
    const files='<input id="movieFile" type="file" accept=".mp4,.m4v,.webm,.mkv,.ogg,.ogv,.mov" hidden multiple>'+
      '<input id="movieFolder" type="file" hidden webkitdirectory multiple>'
    const tools='<div class="importBar"><button id="importFilm">'+icon('upload')+' 导入影片</button><button id="mountFilm">'+icon('folder-open')+(desktop?' 挂载目录':' 导入文件夹')+'</button></div>'
-   const feature='<div class="marquee"><div class="beam"></div><small>'+icon('clapperboard')+' POCKET CINEMA</small>'+
+   const feature='<button id="quickReel" class="primary">'+icon('smartphone')+' 竖屏开刷 · '+esc(interest||'B 站精选')+'</button><div class="marquee"><div class="beam"></div><small>'+icon('clapperboard')+' POCKET CINEMA</small>'+
      '<h3>'+esc(last?.film.title||'今晚看点什么？')+'</h3><button id="resume">'+icon(last?'play':'plus')+(last?last.seconds?'继续 · '+time(last.seconds):'再次播放':'选一部影片')+'</button></div>'
    const sources='<form id="movieSearch"><input maxlength="2048" required aria-label="片名、BV 号或公开直链" placeholder="搜 B 站 · BV 号 · MP4 / HLS"><button aria-label="搜索或播放">'+icon('search')+'</button></form>'+
     '<div class="pairs"><button data-mode="clean">纯净播放</button><button data-mode="site">原站播放</button><button id="douyin">抖音 · 零脚本</button></div><div id="movieResults"></div>'
@@ -93,7 +92,12 @@ export function cinemaView(ui,shape){
      local?tools+shelf+list:section==='notes'?notes:'<div id="bookLibrary"></div>'
    scene('小电视','<section class="cinema">'+nav+files+content+'</section>')
    for(const b of view.querySelectorAll('[data-room]'))bind(b,()=>{section=b.dataset.room;return render()})
-   if(section==='reels')reelMenu(ui,call,{folders,films,tools},()=>render(),()=>{section='local';return render()})
+   bind('#quickReel',async e=>{
+     const b=e.currentTarget;b.disabled=true;b.textContent='正在打开竖屏…'
+     try{await call('reels',{input:interest?{source:'bili',q:interest+' 竖屏'}:{source:'featured'}});if(inside())await render()}
+     catch{if(inside()){section='reels';await render();toast('请换频道或打开本地视频')}}
+   })
+   if(section==='reels')reelMenu(ui,call,{folders,films,tools,interest},()=>render(),()=>{section='local';return render()})
    if(section==='duo')await dateRoom(ui,call,{books,history},()=>render())
    bind('#allFilms',()=>{section='local';return render()})
    bind('#reloadFilms',()=>render(true))
@@ -137,7 +141,11 @@ export function cinemaView(ui,shape){
        if(!box.isConnected)return
        box.innerHTML=hits.map((a,i)=>'<button data-hit="'+i+'">'+icon('play')+esc(a.title)+'</button>').join('')||'未找到公开视频'
        hits.forEach((a,i)=>bind('[data-hit="'+i+'"]',()=>play(a)));drawIcons()
-     }catch{box.textContent='未能取得公开片源，请核对权限、关键词或直链。'}
+     }catch{
+       box.innerHTML='<p>访客搜索或片源暂不可用</p><button id="switchReel">看精选短片</button><button id="switchSite">到 B 站查找</button>'
+       bind('#switchReel',()=>$('#quickReel').click())
+       bind('#switchSite',()=>ui.tool('read',{kind:'go',url:'bili'}))
+     }
    }
    if(section==='books')library(books)
  }
@@ -191,6 +199,11 @@ export function cinemaView(ui,shape){
        if(e.error)return toast('文件夹未挂载，请核对目录权限')
        section='local';void render().catch(err=>toast(err.message))
      }
+     if(e.type==='cinema-control'&&player?.key===e.key&&inside()){
+       const v=view.querySelector('video')
+       if(e.op==='pause')v?.pause()
+       else if(v)void v.play().catch(()=>toast('轻点继续播放'))
+     }
      if(e.type==='cinema-notice')toast(e.message,5000)
      if(e.type==='qq-update'&&e.masked&&$('#cinemaExtra'))for(const b of view.querySelectorAll('[data-invite]')){
        b.dataset.confirm='no';b.textContent='QQ 约主人'
@@ -202,7 +215,7 @@ export function cinemaView(ui,shape){
        release(false)
        if(inside()&&!pending)void render().catch(err=>toast(err.message))
      }
-     if(e.type==='cowatch')$('#togetherFilm')?.setAttribute('aria-pressed',String(e.enabled))
+     if(e.type==='cowatch'&&$('#togetherFilm'))$('#togetherFilm').value=e.mode
    }
  }
 }

@@ -22,13 +22,23 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 | browser | info / comments / subtitles | bvid、aid 或视频链接 url。字幕可指定 cid 或 p。评论 sort 选 hot、time，指定 rpid 或 root 看楼中楼。续读保留原参数，附 cursor，去掉 page |
 | browser | wide / play / watch / cowatch | wide 用 on 布尔值切换横竖屏。play 带 bvid 和可选 page 在壳内打开官方播放器。watch 单看当前帧。模型只能用 on=false 关闭陪看，开启由用户点按 |
 | store | apps | 只读已安装目录。应用多时按桌面回执里的 `next` 原样传入 `op` 和 `args` 继续翻页，每页上限 200 个估算 token |
-| cinema | cinema | args.do 选 list（可带 offset）、search（带 q）、play（选片库 id 或 bvid，分 P 用 page）、shape（mode 选 portrait / landscape / theater）、note（带 text）、frame（当前帧） |
+| cinema | cinema | args.do 选 list（可带 offset）、search（带 q）、play（选片库 id 或 bvid，分 P 用 page）、shape（mode 选 portrait / landscape / theater）、note（带 text）、frame（当前帧）、reels（q 或 source=local/featured）、next/prev、history/books/dates、douyin、pause/resume/stop、quiet 和 invite（仅手机内提示） |
 | about | set_wallpaper | wall 选 xingli、mist、aurora、sunset、dust，替换内置壁纸 |
 | memory | open | 提醒沿用原生记忆工具。模型拿不到面板正文和确认凭证 |
 | stickers | pick | 可选 emotion、q，返回至多 6 个候选，别名与真实 QQ 标记分开。无编辑和删除权限 |
 | album | capture | 不带参数。抓取可用视频帧，返回保存时间，不回传图片。可用 app=browser 或省略 app |
-| music | song | args.do 选 search（带 q）、play（带本次结果或收藏中的 bvid）、list、pause、resume、next、stop |
-| footprint | open | 打开手机本地页面。足迹明细只在主人面板可见 |
+| music | song | do 选 search q（source 可选 auto、netease、bili、local）、play 或 favorite bvid、create name、add 或 remove list bvid、playlist 或 list 可带 list、mode mode=order/loop/one/shuffle、pause/resume/prev/next/stop。bvid 为返回的原样曲目编号 |
+| footprint | footprint | do=today 或 recent，最多 16 项，过滤私聊和网页标题。近七日从今天倒序 |
+| arcade | arcade | do=games/state/solo/versus/move/again/resign/leave。solo 带 game，move 带 cell 和可选 version。配对码只限人操作 |
+| study | study | do=state/start/free/pause/resume/finish。start 可带 minutes，默认 25 |
+| qq | messages | do=unread/refresh/focus。仅计数与定位，正文和发送仍走 QQ 原生协议 |
+| memory | journal | 核对目录在线与条数。无文件名、正文或写入票据 |
+| album | photos | do=list offset?、caption id text requestId?、wallpaper id。只传照片编号、来源和时间 |
+| about | appearance | do=state/theme/style/label/shape/interests/rhythm/quiet。只可加严勿扰，改昵称、主题、布局样式与屏幕形态 |
+| notes | organizer | do=preview 或 history id offset?。归档与删除需主人确认 |
+| stickers | sticker_info | 读取数量和情绪集合，不可改动表情包文件 |
+| store | library | 浏览内置和已上架应用及安装状态，可传 offset。装卸由主人操作 |
+| 已装网页 | launch | 显式带 app，仅打开已登记的隔离网页 |
 | about | rename | name 为 1～32 个字符，示例「星海 Pro」 |
 
 ```json
@@ -37,7 +47,7 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 {"op":"rename","app":"about","args":{"name":"星海 Pro"}}
 ```
 
-便签版本冲突后刷新。同次重试沿用相同请求编号和内容。SQLite 事务保存历史、版本与回执，归档排除置顶，最近一次归档可撤销。设备名称只写同库独立表，不占用便签版本。普通回执按加权估算限 200，阅读和单次陪看限 800。网页编号快照限 600。模型拿到短编号和续读游标，完整链接留在面板。公开图像通过工具附件返回。文字续读不重复附图。
+便签版本冲突后刷新。同次重试沿用相同请求编号和内容。SQLite 事务保存历史、版本与回执，归档排除置顶，最近一次归档可撤销。设备名称只写同库独立表，不占用便签版本。普通回执按加权估算限 200，生活应用动作上限 440、音乐 500、小电视 650，阅读和单次陪看限 800。网页编号快照限 600。模型拿到短编号和续读游标，完整链接留在面板。公开图像通过工具附件返回。文字续读不重复附图。
 
 ## 主题、相册与本地足迹
 
@@ -53,13 +63,13 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 
 Windows 听歌使用独立公开播放视图，在其他应用内通过迷你条控制。面板 `music` 的 op 支持上述动作及 prev、favorite，后者传 bvid 切换收藏，最多 100 首。收起手机释放播放器。字幕和封面不可用时保留歌名、播放控制和音浪。没有 Windows 组件时仍可搜索、整理收藏。
 
-开启主动陪看后，按分 P 读取公开弹幕，匹配当前帧前 5 秒至后 1 秒，去重后至多 3 条。仅附在原有外部事件中。每分钟最多发起一次拉取，缓存当前分 P 15 分钟，失败静默降级。
+开启「一起看」后，按分 P 读取公开弹幕，匹配当前帧前 5 秒至后 1 秒，去重后至多 3 条。仅附在原有外部事件中。每分钟最多发起一次拉取，缓存当前分 P 15 分钟，失败静默降级。
 
 Windows 书签用手机内嵌播放器打开 BV 视频，保留分 P。通用播放器标题会替换为 BV 号。网页面板的公开阅读入口按链接读取正文，视频可转至简介或对应分 P。
 
 书签存于 `notes.sqlite` 的独立表，最多 100 条。每条只保存自增编号、公开 HTTP(S) 地址和至多 40 字的标题。保存前检查域名解析，拒绝内网、登录页、凭据和未知查询字段。仅保留公开导航参数，视频优先转为 BV 链接并保留分 P。书签列表每次至多返回 6 个短标题与编号。打开时沿用页面或手机网页的访问检查与回执预算。
 
-主动陪看默认关闭。启动后先核对播放进度，再按 18～24.5 秒的目标间隔取新帧。跳转可提前，错误后退避。每张 JPEG 最多 120000 字节。只采视频区域，平淡画面允许安静，结束时最多发一次收尾提示。播放暂停、关闭或回到安静模式会清空待发缓冲，已由宿主接收的附件遵循宿主留存规则。跨进程宿主使用带附件的即时事件，同进程使用可取消的延迟事件。
+默认「她在看」，实际播放有新帧且至少 1 秒后，跨视频每 150 秒至多取一帧，不取弹幕字幕，不发片尾事件。「安静挂播」撤回未投递内容并停采，手动入相册独立。主人选择「一起看」后先核对播放进度，再按 18～24.5 秒的目标间隔取新帧。跳转可提前，错误后退避。每张 JPEG 最多 120000 字节。只采视频区域，平淡画面允许安静，结束时最多发一次收尾提示。播放暂停、关闭或回到安静模式会清空待发缓冲，已由宿主接收的附件遵循宿主留存规则。跨进程宿主使用带附件的即时事件，同进程使用可取消的延迟事件。
 
 网页与手机壳使用不同的 WebView2 环境。只在手机网页中手动登录，匿名阅读和截图预览不继承登录态。抖音主域与子域在导航开始时停止计时器。加载完成、手动操作、孤立环境求值和截帧前均核对导航状态或站点，禁止向抖音页面执行脚本。遇到验证时保留原页与外壳切换按钮。遇到没有可读字幕的影片不猜内容。
 
@@ -90,7 +100,7 @@ B 站视频搜索只向指定的 HTTPS 搜索接口发送公开访客标识。�
 - 用户确认的发送请求会再次核对当前账号、目标和本机图片。QQ 插件的控制台只提供名单和事件流，不能直接下发消息。手机以 `pocket.qq-request` 交给桌宠模型，收件人和正文会进入宿主事件记录。会话中的「已交给桌宠」指请求已提交，「已请求 QQ 发送」指观察到了相应工具参数。只有原插件与 QQ 客户端能核对送达。没有插件时练习消息只留在当前进程。
 - `sticker-import` 接受 begin、chunk、commit、cancel。临时批次 180 秒后过期。仅在显式确认、整批路径与解码校验、总量校验均通过后新增文件，按内容散列去重，不提取任何原始路径。手机保存自己新增的索引信息，抵御旧插件缓存回写。
 - `sticker-policy` 影响手机的自动选图与发图。手机内发送和 `sticker-duel` 共用冷却，观察到外部 QQ 发图也会刷新冷却。其他插件自行调用的 QQ 发送由各自的限速策略管理。
-- `rhythm` 保存活动类型、间隔、空闲时间和勿扰时段。禁用时不运行节律计时器。仅在空闲且无播放或演出时尝试，播放选项只选收藏的 B 站视频。无额外指令注入或模型唤醒。
+- `rhythm` 保存活动类型、间隔、空闲时间和勿扰时段。禁用时不运行节律计时器。仅在空闲且无播放或演出时尝试，新装默认自主棋局与静音 B 站，沿用已有选择。可选听歌、探索新歌、逛片库、竖屏刷片与定位 QQ 未读。轻分享默认关闭，启用后按 45 分钟全局冷却与 2 分钟有效期投递 pocket.share，勿扰和隐私优先。
 
 ## 主人面板与原生文件
 
@@ -107,7 +117,7 @@ B 站视频搜索只向指定的 HTTPS 搜索接口发送公开访客标识。�
 
 以下操作走已有的 cinema 面板。没有新增模型工具或提示词变量。
 
-- reels 选择本地目录编号或 B 站查询。外链只使用站方公开播放器。连续切换绑定当前播放 key，拒绝上一条的延迟消息。空闲节律仅选本地来源。
+- reels 选择本地目录编号或 B 站查询。外链只使用站方公开播放器。连续切换绑定当前播放 key，拒绝上一条的延迟消息。主动刷片可用本地、兴趣搜索和内置精选。
 - dates 保存 1 至 20 个 BV 和分 P、伙伴名、时间与可选提前提醒。本机 SQLite 保存至多 20 条待播计划。只复用核对过的原生提醒时间，开播时手机插件需在线，重启仅补发 5 分钟内的到点提醒。后台没有定时 QQ 发送。
 - room 开启一次性回环配对。主位只在 127.0.0.1 随机端口监听，双向校验随机质询与 HMAC，最多六次连接，两分钟过期，配对后立即关闭监听。舞台模式只读本机 /api/worlds 与 stage/status，按返回的已连接角色和舞台端口，在同一用户的临时目录短暂交接一次性配对信息，成功、取消或超时后清理。不使用原舞台配对码。
 - 配对后主位只发会话、BV、分 P、播放序号、秒数、暂停状态与版本。副位可请求播放、暂停、切换和定位。握手中只交换显示名与认证所需的随机值和证明。两端分别加载播放器，本地视频、直链、网页、标题、账号和代理信息均不进入同步包。显示名限 16 字。进度偏差大于 1.25 秒时校准。连接关闭或 5.5 秒无数据会退出合屏。

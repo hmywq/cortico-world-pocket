@@ -131,9 +131,12 @@ class Operation implements ReadOperation {
     const addresses = await this.addresses(url);
     return new Promise((resolve, reject) => {
       const socket = connect({ host: url.hostname, port: Number(url.port || (url.protocol === 'https:' ? 443 : 80)),
-        autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 1000, signal: this.signal,
+        autoSelectFamily: true, autoSelectFamilyAttemptTimeout: 300, signal: this.signal,
         lookup: (_hostname, _options, callback) => callback(null, addresses) });
+      const deadline=setTimeout(()=>socket.destroy(new ReadError('timeout','连接未及时建立。')),7500).unref()
+      socket.once('close',()=>clearTimeout(deadline))
       socket.once('connect', () => {
+        clearTimeout(deadline)
         const peer = socket.remoteAddress;
         if (peer && addresses.some(a=>ipaddr.process(a.address).toString()===ipaddr.process(peer).toString())) resolve(socket);
         else socket.destroy(new ReadError('address_denied','连接地址核验失败。'));

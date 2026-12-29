@@ -4,6 +4,7 @@ import {existsSync,mkdirSync} from 'node:fs'
 import {dirname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {z} from 'zod'
+import {liveActivity} from './feedback.ts'
 import {Companion} from './companion.ts'
 import {Arcade} from './arcade.ts'
 import {Cinema} from './cinema.ts'
@@ -22,6 +23,7 @@ import {Reader} from './reader.ts'
 import {PocketSession,type Config,type Context,type Args,type Payload} from './session.ts'
 import {execute,type Api} from './commands.ts'
 import {invokePanel} from './panel.ts'
+export type {PocketGame,GameView} from './games.ts'
 export {slots,type PhoneApp} from './apps.ts'
 
 const folder=dirname(fileURLToPath(import.meta.url))
@@ -33,6 +35,7 @@ const request=z.strictObject({op:z.string().min(1),app:z.string().min(1).optiona
 
 export class PocketWorld implements World {
   readonly id='pocket'
+  get games(){return this.session.games}
   readonly apps
   readonly phone
   private readonly session:PocketSession
@@ -76,16 +79,23 @@ export class PocketWorld implements World {
         mediaPort,async folder=>{if(session.apps.has('cinema'))await session.cinema.mount(folder)},()=>session.endVideo(),()=>session.cinema.swap())
     }
     session.album=new Album(session.ctx.dataDir,session.ctx.cfg.galleryDir)
-    session.music=new Music(new MusicPlayer(session.ctx.dataDir,()=>session.music?.ended()),session.reader,session.db,data=>{
+    session.music=new Music(new MusicPlayer(session.ctx.dataDir,()=>session.music?.ended(),id=>session.cinema.audioUrl(id)),session.reader,session.db,data=>{
       if(!session.life)return
       if((data as Args).status==='playing')this.phone.touch()
       this.send({type:'music',data})
-    },name=>session.record('music',name))
+    },(name,track)=>{
+      session.record('music',name)
+      session.rhythm?.interests.music(track)
+    },session.cinema.audio,(track,added)=>{
+      session.rhythm?.interests.music(track,3)
+      if(added)session.rhythm?.share('collect',track.title)
+    })
     session.stickers=new Stickers(session.ctx.dataDir,session.ctx.botDir,session.db)
     session.life=new AbortController()
     session.inbox=new QqPhone(session)
     session.arcade=new Arcade(session)
     session.companion=new Companion(session)
+    session.restoreWatch()
     session.rhythm=new Rhythm(session)
     session.cinema.dates.arm()
     await session.checkPet(session.life)
@@ -171,7 +181,14 @@ export class PocketWorld implements World {
     })
   }
   subscribe(listener:(event:Payload)=>void){ this.listeners.add(listener);return ()=>this.listeners.delete(listener) }
+  private lastActivity=''
   private send(event:Payload){
+    if(this.session?.life&&['arcade','companion','phone','music','cowatch','footprint','display','progress'].includes(String(event.type))){
+      const label=liveActivity(this.session)
+      if(label!==this.lastActivity){
+        this.lastActivity=label;this.send({type:'activity',label})
+      }
+    }
     this.desktop?.send(event)
     for(const listener of this.listeners){try{listener(event)}catch{this.listeners.delete(listener)}}
     for(const s of this.sockets){try{if(s.open)s.send(JSON.stringify(event))}catch{this.sockets.delete(s)}}
@@ -235,7 +252,7 @@ export class PocketWorld implements World {
       if(!parsed.success)return invalid
       const {op,app,args={}}=parsed.data
       if(Object.hasOwn(args,'kind')||Object.hasOwn(args,'op')||Object.hasOwn(args,'app'))return invalid
-      const owner=op==='capture'&&['browser','cinema'].includes(app??'')?app:this.apps.owner(op)
+      const owner=op==='launch'&&app&&this.apps.web(app)?app:op==='capture'&&['browser','cinema'].includes(app??'')?app:this.apps.owner(op)
       if((app&&!this.apps.has(app))||(!app&&owner&&!this.apps.has(owner)))return invalid
       if((op==='cowatch'&&args.on!==false)||(op==='capture'&&!this.apps.has('album')))return invalid
       const extension=app&&!this.apps.web(app)&&this.apps.has(app)&&app!=='home'&&!this.apps.builtin(app)
@@ -282,6 +299,7 @@ export class PocketWorld implements World {
 const definition:WorldDefinition<Config>={
   id:'pocket',label:'口袋手机',defaults:()=>({enabled:false,consoleUrl:'auto',localConsole:true,hidePrivate:false,showPrivatePreview:false,galleryDir:''}),
   create:ctx=>new PocketWorld(ctx),describe:{tools:spec,events:[
+    {type:'pocket.share',description:'经主人开启的轻分享，遵守冷却与勿扰',trigger:'debounce'},
     {type:'pocket.cowatch',description:'一起看时的关键帧、附近字幕或结束提醒',trigger:'debounce'},
     {type:'pocket.qq-request',description:'用户在 QQ 会话中确认的单条发送请求',trigger:'flush'}]}
 }

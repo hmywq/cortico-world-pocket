@@ -44,6 +44,7 @@ export class Companion {
     this.focus=timer.safeParse(shelf.read('focus',null)).data
     this.arm()
   }
+  get paused(){return !!this.focus?.paused}
   get busy(){return !!this.focus}
   stop(){clearTimeout(this.clock)}
   private axes(){
@@ -88,7 +89,9 @@ export class Companion {
     const f=this.focus!,seconds=Math.floor(Math.min(this.elapsed(),f.target||Infinity)/1000)
     const label=f.target?'番茄钟':'自由专注'
     this.save()
-    this.s.record('focus',label+' · '+(seconds>=60?Math.floor(seconds/60)+' 分钟':seconds+' 秒'))
+    const summary=label+' · '+(seconds>=60?Math.floor(seconds/60)+' 分钟':seconds+' 秒')
+    this.s.record('focus',summary)
+    if(seconds>=60)this.s.rhythm?.share('focus',summary)
   }
   async panel(input:unknown){
     const a=command.parse(input),now=Date.now()

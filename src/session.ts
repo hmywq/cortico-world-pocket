@@ -1,8 +1,9 @@
 import type {WorldHost} from 'cortico/core/types.ts'
+import {GameRegistry} from './games.ts'
 import type {Arcade} from './arcade.ts'
 import type {Companion} from './companion.ts'
 import type {Cinema} from './cinema.ts'
-import {Cowatch,type Progress} from './cowatch.ts'
+import {Cowatch,type Progress,type WatchMode} from './cowatch.ts'
 import {decodeShot,type Media} from './edge.ts'
 import {deployment,type Desktop} from './desktop.ts'
 import type {Inspect} from './vision.ts'
@@ -36,6 +37,9 @@ export class PocketSession {
   cinema!:Cinema
   companion!:Companion
   arcade!:Arcade
+  readonly games=new GameRegistry((name,result)=>this.record('game',name+' · 单机 · '+result),()=>{
+    if(this.life)this.send({type:'arcade'})
+  })
   music?:Music
   stickers?:Stickers
   inbox!:QqPhone
@@ -169,16 +173,27 @@ export class PocketSession {
     this.send({type:'bookmarks'})
   }
   readonly together=new Cowatch(()=>this.host,signal=>this.frame(signal,true),
-    (bv,p,s,signal)=>this.reader.nearby(bv,p,s,signal),enabled=>{
-      this.desktop?.send({type:'edge-mode',enabled})
+    (bv,p,s,signal)=>this.reader.nearby(bv,p,s,signal),(enabled,mode)=>{
+      this.desktop?.send({type:'edge-mode',enabled,mode})
       this.player.mode?.(enabled)
-      this.send({type:'cowatch',enabled})
+      this.send({type:'cowatch',enabled,mode})
     },(bv,p,s,signal)=>this.reader.danmaku(bv,p,s,signal))
-  mode(enabled:boolean){
-    if(enabled&&!this.progress())throw Error('请先打开视频')
-    this.together.set(enabled)
+  private prefer:WatchMode='solo'
+  restoreWatch(){this.prefer=this.store.shelf.read('quiet_playback',false)?'quiet':'solo'}
+  beginWatching(allowed=true,keep?:WatchMode){
+    const mode=allowed&&!this.ctx.cfg.hidePrivate&&!this.rhythm?.muted?(keep??this.prefer):'quiet'
+    this.together.set(mode)
+    this.desktop?.send({type:'edge-mode',mode:this.together.state().mode})
   }
-  readonly toggle=(enabled:boolean)=>{
+  mode(enabled:boolean|WatchMode){
+    const mode=typeof enabled==='boolean'?enabled?'together':'quiet':enabled
+    if(mode!=='quiet'&&(!this.progress()||this.ctx.cfg.hidePrivate))throw Error('请先打开视频并关闭录屏保护')
+    if(mode==='quiet')this.watchJob?.abort()
+    this.together.set(mode)
+    this.prefer=mode==='quiet'?'quiet':'solo'
+    this.store.shelf.save('quiet_playback',this.prefer==='quiet')
+  }
+  readonly toggle=(enabled:boolean|WatchMode)=>{
     try{this.mode(enabled)}catch{this.together.set(false)}
   }
   private sample=()=>{
@@ -189,7 +204,14 @@ export class PocketSession {
         this.seenVideo=key
         const known=this.music?.page()
         const title=known?.results.find(t=>t.bvid===media.bvid)?.title??known?.favorites.find(t=>t.bvid===media.bvid)?.title
-        this.record('video',title??(/External Player|嵌入式外链播放器/.test(media.title)?'B 站视频':media.title))
+        const activeTitle=this.player.state()?.bvid===media.bvid?this.title:''
+        const name=this.cinema?.title||activeTitle||title||(/External Player|嵌入式外链播放器/.test(media.title)?'B 站视频':media.title)
+        this.record('video',name)
+        if(media.bvid){
+          const fav=this.rhythm?.interests.preferred('video')
+          if(this.cinema?.reel&&fav&&name.includes(fav))this.rhythm?.share('video',name)
+          this.rhythm?.interests.video(name)
+        }
       }
     }
     if(!this.watchJob&&!this.capturing)this.together.pulse(this.progress())
@@ -201,8 +223,13 @@ export class PocketSession {
       this.together.set(false)
     }
     if(!media&&this.mobile)this.seenVideo=''
+    const changed=media?.paused!==this.mobile?.paused||media?.ended!==this.mobile?.ended
     this.mobile=media
-    if(media){this.cinema?.sample(media);this.sample()}
+    if(changed)this.send({type:'progress'})
+    if(media){
+      if(!key&&media.bvid&&media.frames&&!this.seenVideo&&!this.together.state().enabled)this.beginWatching()
+      this.cinema?.sample(media);this.sample()
+    }
   }
   progress():Progress|null{
     if(this.mobile){
@@ -221,6 +248,7 @@ export class PocketSession {
     return decodeShot(await this.desktop.edge({kind:'frame',on:auto},signal))
   }
   async capture(signal:AbortSignal,manual=false){
+    if(!manual&&(this.ctx.cfg.hidePrivate||this.prefer==='quiet'))throw Error('已安静挂播，自动抓拍已停用')
     if(this.capturing||this.watchJob)throw Error('正在读取画面')
     const page=manual&&this.desktop?.webOpen&&!this.mobile
     if(page&&(!this.desktop?.page||this.ctx.cfg.hidePrivate))throw Error('当前网页不允许抓拍')
@@ -240,6 +268,7 @@ export class PocketSession {
     }finally{this.capturing=false}
   }
   async watch(parent:AbortSignal){
+    if(this.ctx.cfg.hidePrivate||this.progress()&&this.together.state().mode==='quiet'&&(this.prefer==='quiet'||this.rhythm?.muted))throw Error('已安静挂播，请主人先切换观看模式')
     if(this.watchJob||this.capturing)throw Error('正在看本次画面')
     const current=this.progress()
     if(!current||current.currentTime==null)throw Error('还没有可读的播放画面')

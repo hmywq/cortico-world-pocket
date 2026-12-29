@@ -59,7 +59,7 @@ export class MusicPlayer implements Player {
   private changing=false
   private sample?:()=>void
   listen(sample:()=>void){this.sample=sample}
-  constructor(private root:string,private closed:()=>void){}
+  constructor(private root:string,private closed:()=>void,private audio?:(id:string)=>string){}
   state(){return this.video}
   async open(bvid:string,page:number){
     const bin=executable('PocketPlayer')
@@ -71,8 +71,10 @@ export class MusicPlayer implements Player {
       const profile=join(this.root,'pocket','music-view')
       mkdirSync(profile,{recursive:true})
       const env=childEnv()
+      const target=bvid.startsWith('local:')?this.audio?.(bvid.slice(6)):bvid
+      if(!target)throw Error('找不到本地音乐')
       const guard=await networkGuard()
-      const child=this.child=spawn(bin,[bvid,String(page),profile,guard.server,'music'],{env,stdio:'pipe',shell:false})
+      const child=this.child=spawn(bin,[target,String(page),profile,guard.server,'music'],{env,stdio:'pipe',shell:false})
       // Windows creating the process does not mean WebView2 could initialise.
       let ready!:(ok:boolean)=>void
       const started=new Promise<boolean>(resolve=>{ready=resolve})

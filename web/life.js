@@ -1,3 +1,4 @@
+import {songbook} from './songbook.js'
 const walls={xingli:'星璃 · 傍晚咖啡馆',aurora:'液态极光',sunset:'柔光',dust:'暗夜星云',mist:'鲸海'}
 const night=()=>new Date().getHours()<6||new Date().getHours()>=19
 const period=()=>['夜深了','早上好','上午好','下午好','傍晚好','晚上好'][[6,9,12,17,19,24].findIndex(h=>new Date().getHours()<h)]
@@ -41,7 +42,7 @@ export function fileData(file,mb=4){
 }
 export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,openTab,current,animate}){
  const make=tag=>view.ownerDocument.createElement(tag)
- let theme={mode:'light',wall:'xingli'},badge,song={},foot=[],offset=0,albumOffset=0,source='favorites'
+ let theme={mode:'light',wall:'xingli'},badge,song={},foot=[],offset=0,albumOffset=0
  const toggle=make('button')
  toggle.className='bare';toggle.id='light'
  $('#pin').before(toggle)
@@ -99,6 +100,7 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
    bind('#postHide',()=>api('badge-dismiss'));drawIcons()
    animate(post,[{transform:'translateY(-12px)',opacity:.2},{transform:'none',opacity:1}],185)
  }
+ const book=songbook({$,api,esc,icon,bind,toast,drawIcons},control)
  const art=()=>'<span class="artwork">'+(song.cover?'<img alt="" src="'+esc(song.cover)+'">':'<i></i>')+'</span>'
  const playing=()=>song.status==='playing'
  const line=()=>song.status==='error'?'暂时无法播放，点按重试':song.status==='loading'?'正在连接…':song.line||song.track?.author||'搜索歌曲'
@@ -145,18 +147,19 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
    song={...song,...data}
    screen.dataset.playing=String(playing())
    strip.hidden=!song.track||['home','music'].includes(screen.dataset.app)
-   const key=JSON.stringify([song.track?.bvid,song.status,!!song.cover,screen.dataset.app])
+   const key=JSON.stringify([song.track?.bvid,song.status,song.source,!!song.cover,screen.dataset.app])
    if(key!==displayKey){
      displayKey=key
      for(const box of [$('#mini'),strip.hidden?null:strip])if(box){box.innerHTML=mini();bindMusic(box)}
      const panel=$('#now')
      if(panel){
-       panel.innerHTML='<div class="playingTitle">'+art()+'<div><b>'+esc(song.track?.title||'听歌')+'</b><small>'+esc(song.track?.author||'找一首今天想听的歌')+'</small></div></div>'+
+       panel.innerHTML='<div class="playingTitle">'+art()+'<div><b>'+esc(song.track?.title||'听歌')+'</b><small>'+esc(song.track?(song.source?song.source+' · ':'')+song.track.author:'网易云优先 · 也可以听本地音乐')+'</small></div></div>'+
          (song.track?'<div id="lyric"></div><progress></progress><div class="row"><time id="elapsed"></time>'+wave+'<time id="length"></time></div><div class="deck">'+button('prev','skip-back','上一首')+controls()+button('stop','square','停止')+'</div>':'')
        bindMusic(panel)
      }
      drawIcons();clock()
    }
+   if($('#musicHint'))$('#musicHint').textContent=song.hint||''
    for(const label of screen.querySelectorAll('.songLink small'))label.textContent=line()
    if($('#lyric'))$('#lyric').textContent=(song.line||['loading','error'].includes(song.status))?line():''
    if($('#now progress')){
@@ -172,34 +175,13 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
  async function control(a){
    const data=await api('music',a)
    update(data)
-   if($('#songs'))renderSongs()
- }
- function renderSongs(){
-   const box=$('#songs'),items=song[source]??[]
-   for(const b of view.querySelectorAll('[data-source]'))b.setAttribute('aria-pressed',String(source===b.dataset.source))
-   box.innerHTML=items.map((t,i)=>'<div class="songRow"><button data-song="'+i+'"><span>'+(song.track?.bvid===t.bvid?wave:String(i+1).padStart(2,'0'))+'</span><div><b>'+esc(t.title)+'</b><small>'+esc(t.author)+' · '+esc(t.duration)+'</small></div></button><button aria-label="切换收藏" data-like="'+i+'" aria-pressed="'+song.favorites.some(f=>f.bvid===t.bvid)+'">'+icon('heart')+'</button></div>').join('')||
-     '<p class="emptyStickers">'+(source==='favorites'?'点爱心，把喜欢的歌收进这里':'没有匹配的歌曲，试试歌名加歌手')+'</p>'
-   items.forEach((t,i)=>{
-     bind('[data-song="'+i+'"]',()=>control({op:'play',from:source,bvid:t.bvid}))
-     bind('[data-like="'+i+'"]',()=>control({op:'favorite',bvid:t.bvid}))
-   })
-   drawIcons()
+   book.render(song)
  }
  async function music(key){
    const data=await api('music',{op:'list'})
    if(!current(key))return
-   source=data.favorites.length&&data.track?'favorites':data.results.length||data.query?'results':'favorites'
-   scene('听歌','<form id="musicSearch"><div class="row"><input required maxlength="80" placeholder="歌名或歌名和歌手" aria-label="搜歌" value="'+esc(data.query)+'"><button class="primary">'+icon('search')+' 搜歌</button></div></form><section id="now" class="glass"></section><div class="chips"><button data-source="results">搜索结果</button><button data-source="favorites">我的收藏</button></div><div id="songs"></div>')
-   displayKey='';update(data);renderSongs()
-   for(const b of view.querySelectorAll('[data-source]'))bind('[data-source="'+b.dataset.source+'"]',()=>{source=b.dataset.source;renderSongs()})
-   $('#musicSearch').onsubmit=async e=>{
-     e.preventDefault()
-     const form=e.currentTarget,b=form.querySelector('button')
-     b.disabled=true;b.textContent='搜索中'
-     try{source='results';await control({op:'search',q:form.querySelector('input').value})}
-     catch(err){toast(err.message)}
-     finally{b.disabled=false;b.innerHTML=icon('search')+' 搜歌';drawIcons()}
-   }
+   scene('听歌',book.html(data.query))
+   displayKey='';update(data);book.init(data)
  }
  async function preview(id){
    const origin=view.firstElementChild
@@ -261,7 +243,7 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
    if(e.type==='theme')void api('theme').then(look).catch(()=>{})
    if(e.type==='music')update(e.data)
    if(e.type==='songs'){
-     if(e.search)source='results'
+     book.select(e)
      void control({op:'list'}).then(()=>{if(e.search&&$('#musicSearch input'))$('#musicSearch input').value=song.query}).catch(()=>{})
    }
    if(e.type==='badge')setBadge(e.badge)

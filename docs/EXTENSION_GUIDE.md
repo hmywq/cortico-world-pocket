@@ -97,3 +97,25 @@ const uninstall = world.apps.register({
 - 手机自己的 `companion`、`mood` 和 `arcade` 面板操作只供界面使用。订阅者只收到状态变化通知，配对码、棋局和记忆正文不进通知。不要通过 `onActivity` 拼装这些面板的私有操作。
 - 与 QAQ 的《情绪与记忆 1.7》联动以宿主激活状态为准。读取本机公开面板后只投影六轴。向同进程已注册的 `cortico.worlds.emotionMemory.v1` 调用 `applyLifeEvent`，发送预定义分类及固定短语，变化量为空。缺少任何接口都不会加载外部源码、启动额外服务或向模型发消息。
 - 没有情绪扩展时使用手机自身的专注状态、游戏状态与足迹。游戏待配对或进行中、专注计时期间暂停主动逛手机。结束后沿用既有冷却和勿扰设置。
+
+## v1.1.0 · 把自己的小游戏放进游乐厅
+
+已加载的可信本机扩展取得 PocketWorld 后，调用一次 `world.games.register` 即可。注册立即生成大厅卡片。单局逻辑只提交文本格子，手机负责按键、屏内动作、有效回合与结算足迹。以下是两格的最小可玩例子。
+
+```ts
+const dispose = world.games.register({
+  id: 'pickstar', name: '摘星', columns: 2, help: '点亮星星',
+  start() {
+    let result: '胜' | '负' | undefined
+    return {
+      view: () => ({ cells: ['★', '☁'], status: '选一格', result }),
+      move(i: number) { result = i === 0 ? '胜' : '负' }
+    }
+  }
+})
+// 扩展卸载时调用 dispose()
+```
+
+- 编号以小写字母开头，2 至 23 个字符。2 至 6 列，至多 36 格，按行从 0 编号。每格最多 6 个字符，可传 disabled 数组禁用格子。未揭晓的答案留在闭包，仅把可见内容交给 view。result 只取「胜」「负」「平」，结束后再开新局。
+- 桌宠先 open arcade，用 arcade 的 do=games 查看目录，do=solo 加 game=pickstar 开局，do=move 加 cell=0、version=1 落子，do=state 查询，again 重开，leave 离开。可按本版本 tests/alive.test.ts 复测。
+- 注册接口不加载下载脚本。回调与宿主同进程，只有受信任代码适合注册。不得执行外部文字、读取凭据或从游戏发信。手机不把配对码、文件路径或隐藏牌面交给模型。五子棋和四子棋保留原来的棋手、联机与重赛协议。

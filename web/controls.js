@@ -1,3 +1,4 @@
+import {modePicker,watchSelection} from './watch.js'
 export const time=seconds=>{
  const n=Math.floor(seconds||0)
  return (n>=3600?Math.floor(n/3600)+':':'')+String(Math.floor(n/60)%60).padStart(2,'0')+':'+String(n%60).padStart(2,'0')
@@ -55,7 +56,7 @@ export function controls(ui,shape,state,back,swap,entry,native){
     btn('soundFilm','volume-2','静音')+'<input type="range" id="level" aria-label="音量" min="0" max="1" value=".6" step=".01"></div>':'')+
    '</div><div class="cinemaTools">'+btn('returnCinema','chevron-left','返回片库')+'<b>'+esc(film.title)+'</b>'+
    (state.cinemaSession?'<small id="duoStatus">'+esc(state.cinemaSession.partner||'单人放映')+'</small><button id="exitDuo">退出合屏</button>':film.bvid?'<button id="swap">'+(state.mode==='clean'?'原站':'纯净')+'</button>':'')+
-   (direct||native&&!/^(?:https:\/\/)(?:[a-z0-9.-]+\.)?douyin\.com\.?\//i.test(state.src)?btn('stillFilm','camera','抓拍剧照')+'<button id="togetherFilm">陪看</button>':'')+'</div>'+
+   (direct||native&&!/^(?:https:\/\/)(?:[a-z0-9.-]+\.)?douyin\.com\.?\//i.test(state.src)?btn('stillFilm','camera','抓拍剧照')+modePicker(state.watch):'')+'</div>'+
    '<form id="diary"><input maxlength="180" required aria-label="观影手记" placeholder="记下这一刻…" value="'+esc(entry?.note)+'"><button>写手记</button></form>'+
    '<small id="playTip" role="status"></small></section>')
  const box=$('.projection'),v=$('.projection video')
@@ -66,11 +67,7 @@ export function controls(ui,shape,state,back,swap,entry,native){
  bind('#swap',swap)
  bind('#exitDuo',async()=>{await call('room',{action:'control',command:'solo'});shape.change('landscape')})
  bind('#stillFilm',()=>api('capture'))
- bind('#togetherFilm',async()=>{
-   const enabled=$('#togetherFilm').getAttribute('aria-pressed')!=='true'
-   await call('toggle',{on:enabled})
-   $('#togetherFilm')?.setAttribute('aria-pressed',String(enabled))
- })
+ watchSelection($,call,toast)
  $('#diary').onsubmit=async e=>{
    e.preventDefault()
    try{await call('note',{text:e.target.querySelector('input').value});toast('手记已存入放映室')}
@@ -96,7 +93,6 @@ export function controls(ui,shape,state,back,swap,entry,native){
    v.volume=.6
    v.onloadedmetadata=()=>{
      if(state.seconds>0&&state.seconds<v.duration-1)v.currentTime=state.seconds
-     if(v.videoWidth>v.videoHeight&&shape.shape()==='portrait')shape.change('landscape')
      void v.play().catch(()=>{tip.textContent='轻点播放继续'})
    }
    v.onloadeddata=()=>pulse(true)

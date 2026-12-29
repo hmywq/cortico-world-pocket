@@ -185,12 +185,14 @@ it('概率两端确定、自由发图、跨场景冷却与旧别名共存',async
  await expect(qq({op:'send',id,file,requestId:randomUUID()})).rejects.toThrow('冷却')
  expect(pushEvent).not.toHaveBeenCalled()
 })
-it('默认关闭，跨夜勿扰、使用中、防连开和停用生效，主动浏览不唤醒模型',async()=>{
+it('新装默认轻量棋局，跨夜勿扰、使用中、防连开和停用生效，主动浏览不唤醒模型',async()=>{
  vi.useFakeTimers({toFake:['Date']})
  vi.setSystemTime(new Date('2026-12-29T02:00:00Z'))
  const {s,panel,pushEvent}=await setup()
  expect(silent(23,23,8)&&silent(7,23,8)&&!silent(8,23,8)).toBe(true)
  const tick=(min:number)=>s.rhythm!.tick(Date.now()+min*60000)
+ expect(await panel('rhythm')).toMatchObject({enabled:true,video:true,games:true,music:false,share:false})
+ await panel('rhythm',{value:{enabled:false}})
  expect(tick(90)).toBeUndefined()
  await panel('rhythm',{value:{enabled:true,quiet:true}})
  expect(tick(60)).toBeUndefined()
@@ -199,6 +201,7 @@ it('默认关闭，跨夜勿扰、使用中、防连开和停用生效，主动�
  s.phone.open('home')
  expect(tick(10)).toBeUndefined()
  s.phone.reset()
+ vi.spyOn(s.inbox,'unread','get').mockReturnValue(1)
  expect(tick(15)).toBe('qq')
  s.phone.reset()
  expect(tick(69)).toBeUndefined()
