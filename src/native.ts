@@ -104,7 +104,7 @@ export class Native {
     }))
   }
   constructor(private origin:string,private botDir:string,private request:(url:string,opts:RequestInit)=>Promise<Response>=(url,opts)=>fetch(url,opts)){
-    if(origin&&!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(origin))throw Error('只允许本机控制台')
+    if(origin&&(!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(origin)||Number(origin.split(':').at(-1))>65535))throw Error('只允许本机控制台')
   }
   private async rpc(path:string,args?:string[],parent?:AbortSignal) {
     if(!this.origin)throw Error('未连接原生面板')

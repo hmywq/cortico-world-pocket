@@ -70,7 +70,11 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
         session.together.set(false);session.title=''
         session.phone.open('video','准备播放 · P'+p.data.page,true)
         session.display('browser',{action:'play',bvid:p.data.bvid,part:p.data.page})
-        await session.player.open(p.data.bvid,p.data.page)
+        try{await session.player.open(p.data.bvid,p.data.page)}
+        catch(error){
+          if(!signal.aborted&&session.phone.state().app==='video')session.phone.open('browser','播放未启动')
+          throw error
+        }
         const current=session.player.state()
         if(current)void session.reader.read({kind:'info',bvid:p.data.bvid},AbortSignal.any([life.signal,AbortSignal.timeout(4800)])).then(info=>{
           if(session.player.state()===current){
@@ -200,7 +204,7 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
       const request=session.reading=new AbortController()
       const combined=AbortSignal.any([signal,request.signal])
       session.phone.open('browser','正在查阅',true)
-      const params={kind:args.kind,q:args.q,bvid:args.bvid,url:args.url}
+      const params={kind:args.kind,q:args.q,bvid:args.bvid,url:args.url,mode:args.mode}
       session.display('browser',{action:'loading',params})
       try{
         const {projection,attachment,...page}=await session.reader.read(args,combined,session.desktop?async(url,page,signal)=>{

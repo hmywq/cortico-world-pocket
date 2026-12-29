@@ -53,7 +53,7 @@ sealed class PocketPlayer : Form {
         proxy=gateway;
         storage=data;
         address="https://player.bilibili.com/player.html?bvid="+bv+"&p="+part+"&autoplay=1&muted=0&danmaku=0&refer=0";
-        Text="星璃陪你看  ·  B 站   "+bv+"   P"+part;
+        Text="口袋手机  ·  B 站   "+bv+"   P"+part;
         Font=new Font("Microsoft YaHei UI",9);
         BackColor=Color.FromArgb(30,26,49);
         StartPosition=FormStartPosition.Manual;
@@ -152,6 +152,7 @@ sealed class PocketPlayer : Form {
             await core.AddScriptToExecuteOnDocumentCreatedAsync("document.addEventListener('loadedmetadata',e=>{if(e.target instanceof HTMLVideoElement)e.target.volume=0.25},true)");
             if(closing)return;
             core.Navigate(address);
+            Report(new {ready=true});
             clock.Start();
         }catch{if(!closing){status.Text="请检查 WebView2 运行时";Report(new {error="webview"});Close();}}
     }

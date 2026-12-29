@@ -9,6 +9,9 @@ coverage/
 *.rej
 *.webm
 *.png
+!assets/home.png
+!assets/night.png
+!assets/album.png
 *.jpg
 *.jpeg
 *.webp

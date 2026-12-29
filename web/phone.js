@@ -181,7 +181,7 @@ async function homePage(key){
 }
 async function aboutPage(){
  const models=['iPhone 17 Pro','小米 15 Ultra','红米 K90','iQOO 15','星海 Pro']
- scene('关于本机','<section class="glass" id="walls"></section><div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 · M6</small></div>'+
+ scene('关于本机','<section class="glass" id="walls"></section><div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 · Windows</small></div>'+
   '<form id="rename"><label>名称或型号<input name="name" maxlength="32" required value="'+esc(deviceName)+'"></label>'+
   '<div class="models" role="group" aria-label="快捷型号">'+models.map(name=>'<button type="button" data-model="'+name+'">'+name+'</button>').join('')+'</div>'+
   '<button class="primary" type="submit">'+icon('check')+' 保存名称</button></form>')
@@ -303,6 +303,7 @@ const memoryPage=memoryView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toa
 const stickers=stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,highlight,current:key=>key===screenKey})
 const qq=qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate})
  const data=await api('state')
+ if(data.windowNotice&&!desktop)toast(data.windowNotice,7500)
  const browser=browserView({$,api,view,desktop,tool,esc,icon,scene,bind,toast,highlight,openTab,active:()=>active==='browser',latest:()=>latest},data)
  installed=data.apps;setDevice(data.name)
  await life.init(data)
@@ -346,6 +347,7 @@ async function follow(e){
  highlight(hint[e.app]||title(e.app),target)
 }
 listen(e=>{
+  if(e.type==='window-error')toast(e.message,7500)
   life.event(e)
   if(e.type==='qq'&&(!e.show||!isEditing()&&!pinned&&!detached))qq(e.show)
   if(e.type==='put')animate(screen,[{transform:'none'},{transform:'translateY(19px) scale(.95)',opacity:.55}],165)

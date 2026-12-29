@@ -47,11 +47,11 @@ function preview(name:string,args:string,hidePrivate:boolean,partial=false):Deta
     const kind=actions.get(name)?.get(action)
     if(actions.has(name)&&!kind)return {}
     if(name==='qq_reminder')return {kind}
-    if(name==='qq_image')return {kind,sticker:typeof file==='string'&&/^image-[a-f0-9]{16}\.(?:webp|png|jpe?g|gif)$/i.test(file)?file:undefined}
     const target=typeof to==='string'&&/^group:\d{1,20}$/.test(to)?'群聊':
       typeof to==='string'&&/^private:\d{1,20}$/.test(to)?'私聊':'QQ'
     if(partial&&target==='QQ')return {}
-    if(target==='私聊'&&hidePrivate)return {target,text:'内容已隐藏'}
+    if(hidePrivate&&(target==='私聊'||(name==='qq_image'&&target!=='群聊')))return {kind,target,text:'内容已隐藏'}
+    if(name==='qq_image')return {kind,sticker:typeof file==='string'&&/^image-[a-f0-9]{16}\.(?:webp|png|jpe?g|gif)$/i.test(file)?file:undefined}
     const contact={kind,target,address:target==='QQ'?undefined:to}
     const raw=name==='qq_qzone'?content:name==='qq_send'?text:undefined
     if(typeof raw!=='string')return contact
@@ -111,7 +111,7 @@ export class QqStage {
   constructor(private emit:(show:Show|null,opening:boolean)=>void,private roster?:(signal:AbortSignal)=>Promise<unknown>,
     private host?:()=>WorldHost|undefined){}
   state(){return this.show&&this.show.until>Date.now()?this.show:undefined}
-  begin(name:string,id:string,raw:string,hidePrivate=false){
+  begin(name:string,id:string,raw:string,hidePrivate=true){
     if(!kinds.has(name)||!id||this.pending.length>=12)return
     const at=Date.now()
     const cue:Cue={name,app:'qq',at,done:false,until:at+10000,draft:true,stream:{id,raw:raw.length<=8192?raw:undefined,hidePrivate}}
@@ -132,7 +132,7 @@ export class QqStage {
     cue.until=Date.now()+10000
     if(cue===this.current)this.schedule()
   }
-  capture(name:string,args:string,hidePrivate=false,id=''){
+  capture(name:string,args:string,hidePrivate=true,id=''){
     const at=Date.now(),detail=preview(name,args,hidePrivate)
     const streamed=(c:Cue)=>c.name===name&&c.stream&&(!id||c.stream.id===id)
     const cue=this.pending.find(streamed)??this.running.find(streamed)

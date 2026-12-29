@@ -5,13 +5,13 @@ import type {WorldHost} from 'cortico/core/types.ts'
 import {PocketWorld} from '../src/index.ts'
 import {QqStage} from '../src/qq.ts'
 
-async function lab(consoleUrl='',hidePrivate=false,host={}){
+async function lab(consoleUrl='',hidePrivate=false,host={},showPrivatePreview:boolean|null=true){
  const dir=mkdtempSync('.sandbox-qq-')
  const pack=join(dir,'figures','gemini-pet-pocket')
  mkdirSync(pack,{recursive:true})
  const marker=join(pack,'pocket-state.json')
  writeFileSync(marker,'{}')
- const w=new PocketWorld({dataDir:dir,botDir:dir,cfg:{enabled:true,consoleUrl,hidePrivate}})
+ const w=new PocketWorld({dataDir:dir,botDir:dir,cfg:{enabled:true,consoleUrl,hidePrivate,...(showPrivatePreview===null?{}:{showPrivatePreview})}})
  const pushEvent=vi.fn(),events:Record<string,unknown>[]=[]
  await w.start({pushEvent,pushDeferred:pushEvent,...host} as unknown as WorldHost)
  w.subscribe(e=>events.push(e))
@@ -362,7 +362,20 @@ it('草稿、当前与左右历史共用 240 字预览，保留数字和中文�
    expect(qq.history).toEqual([{side:'left',text:full},{side:'right',text:full,sticker:'sticker-123456789abcdef0.png'}])
  }finally{await stop()}
 })
-it('私聊默认可读，链接、邮箱、号码、敏感词和录屏设置隐藏整个预览',async()=>{
+it.each([null,false])('未授权私聊预览时隐藏流式正文、图片、联系人且不查历史（%s）',async enabled=>{
+ const range=vi.fn(()=>[])
+ const {events,phase,capture,begin,delta,done,stop}=await lab('',false,{store:{range}},enabled)
+ try{
+   begin();delta('{"to":"private:123","text":"月光旅行');phase('qq_send');await flush()
+   done('月光旅行','private:123');phase();await flush()
+   expect(events.at(-1)?.show).toMatchObject({target:'私聊',text:'内容已隐藏'})
+   capture('qq_image',{action:'send',to:'private:123',file:'image-123456789abcdef0.jpg'})
+   phase('qq_image');phase();await flush()
+   expect(JSON.stringify(events)).not.toMatch(/月光旅行|image-|private:|history|label/)
+   expect(range).not.toHaveBeenCalled()
+ }finally{await stop()}
+})
+it('显式允许预览后私聊可读，链接、邮箱、号码、敏感词和录屏设置隐藏整个预览',async()=>{
  const {events,phase,call,stop}=await lab()
  const show=async(text:string)=>{
    call('qq_send',text,'private:123');phase('qq_send');phase();await flush()

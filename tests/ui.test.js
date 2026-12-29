@@ -11,7 +11,7 @@ apps.register({id:'gallery',name:'图集',icon:'image',actions:[],render:()=>({t
 const path='handoffs/手记.md'
 it.each([['comments','bili'],['subtitles','bili'],['page','page'],['visual','visual'],['search','search'],['info','info']])('浏览器恢复 %s 时来源有效',async(kind,expected)=>{
  const {emit,get}=await mount(true)
- emit({type:'display',app:'browser',sequence:2,action:'loading',params:{kind,bvid:kind==='subtitles'?'BV1234567890':undefined}})
+ emit({type:'display',app:'browser',sequence:2,action:'loading',params:kind==='visual'?{kind:'page',mode:'visual'}:{kind,bvid:kind==='subtitles'?'BV1234567890':undefined}})
  await vi.waitFor(()=>expect(get('#lookup select')?.value).toBe(expected))
 })
 it('状态栏独立跨分钟，便签在窄屏使用短提示',async()=>{
@@ -40,6 +40,16 @@ it('播放与陪看事件同步到浏览器和手机主按钮，切页后保留�
  expect(get('#playing').hidden).toBe(true)
  expect(get('#take span').textContent).toBe('放回手机')
 })
+it('网页画面提交后切回浏览器，保留视觉模式和原网址',async()=>{
+ const {phone,get,api}=await mount(true)
+ await phone.openTab('browser')
+ const form=get('#lookup'),url='https://example.org/'
+ form.elements.kind.value='visual';form.elements.value.value=url;form.requestSubmit()
+ expect(api).toHaveBeenCalledWith('read',{kind:'page',mode:'visual',url})
+ await phone.openTab('home');await phone.openTab('browser')
+ expect(get('#lookup select').value).toBe('visual')
+ expect(get('#lookup input').value).toBe(url)
+})
 it('再次进入手机网页会清除上次的访问错误',async()=>{
  const {emit,get,phone}=await mount(true)
  await phone.openTab('browser')
@@ -67,6 +77,7 @@ it('首页保留原有首行和最近便签，双组件、壁纸和三个新入�
  const grid=get('.appgrid')
  expect([...grid.children].slice(0,5).map(b=>b.textContent)).toEqual(['闹钟','便签','浏览器','记忆','表情'])
  expect(get('#view .entry').textContent).toContain('星光')
+ expect(template).toMatch(/href="\/phone\.css".*href="\/life\.css"/s)
  const css=readFileSync('web/phone.css','utf8')+readFileSync('web/life.css','utf8')
  expect(css).toMatch(/\.appgrid\{[^}]*grid-template-columns:repeat\(5,/)
  expect([...grid.children].slice(5,10).map(b=>b.textContent)).toEqual(['相册','听歌','足迹','壁纸','本机'])
@@ -187,6 +198,20 @@ it('待分类支持一次快标多张，不改别名和标签',async()=>{
  await get('[data-fast="可爱"]').onclick({preventDefault(){}})
  expect(api).toHaveBeenCalledWith('sticker-edit',{files:['f1','f2'],rev:'v1',patch:{emotion:'可爱'}})
  expect(get('.fastMoods').hidden).toBe(true)
+})
+it('QQ 历史只加载右侧表情，缺图回退，清空历史不打断草稿',async()=>{
+ const {get,emit,api}=await mount(true)
+ const show={at:Date.now(),until:Date.now()+5000,kind:'发送消息',draft:true,text:'草稿'}
+ api.mockResolvedValueOnce('data:image/png;base64,').mockRejectedValueOnce(Error('缺图'))
+ emit({type:'qq',show:{...show,history:[{side:'left',text:'<img>',sticker:'a'},{side:'right',sticker:'b'},{side:'right',sticker:'c'}]}})
+ expect(get('.qqHistory .left').textContent).toBe('<img>')
+ const images=[...get('.qqHistory').querySelectorAll('img')]
+ await vi.waitFor(()=>expect(images.map(img=>img.alt)).toEqual(['暂不可用','暂不可用']))
+ expect(images.every(img=>!img.hasAttribute('src'))).toBe(true)
+ emit({type:'qq',show})
+ expect(get('.qqHistory').childElementCount).toBe(0)
+ expect(get('.composer span').textContent).toBe('草稿')
+ emit({type:'qq',show:null})
 })
 it('QQ 气泡为临时纯文本，收起后回到原页面',async()=>{
  const {get,emit}=await mount(true)
@@ -358,6 +383,7 @@ it('听歌切页保留封面，停止清除迷你条，壁纸和足迹可从桌�
  emit({type:'music',data:{status:'idle',track:null}})
  expect(get('#strip').hidden).toBe(true)
  await phone.openTab('home')
+ expect(get('.screen').querySelectorAll('#light')).toHaveLength(1)
  get('#light').click()
  expect(api).toHaveBeenCalledWith('theme',{mode:'dark'})
  get('[data-open="wallpaper"]').click()

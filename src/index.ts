@@ -58,7 +58,8 @@ export class PocketWorld implements World {
         },
         position=>{session.player.dock?.(position);if(position.folded)session.together.set(false)},
         ()=>this.phone.touch(),session.onMedia,session.toggle,session.bookmarksChanged,
-        title=>{if(!/^B 站 · BV/.test(title))session.record('browser',title)})
+        title=>{if(!/^B 站 · BV/.test(title))session.record('browser',title)},
+        message=>{this.send({type:'window-error',message});_host.log?.warn(message)})
     }
     const path=join(session.ctx.dataDir,'pocket')
     mkdirSync(path,{recursive:true})
@@ -119,13 +120,13 @@ export class PocketWorld implements World {
       // Core ends the model round before dispatching non-eager tools.
       if(e.type==='response.created'){session.qq.clearPending();this.cues.clear()}
       if(e.type==='response.output_item.added'&&e.item?.type==='function_call'&&this.stagesQq(e.item.name))
-        return session.qq.begin(e.item.name,e.item.id,e.item.arguments??'',session.ctx.cfg.hidePrivate)
+        return session.qq.begin(e.item.name,e.item.id,e.item.arguments??'',session.maskPrivate)
       if(e.type==='response.function_call_arguments.delta')return session.qq.delta(e.item_id,e.delta)
       if(e.type!=='response.output_item.done'||e.item?.type!=='function_call')return
       if(e.item.status==='completed')this.ambient(e.item.name,e.item.arguments,true)
       if(this.stagesQq(e.item.name)){
         if(e.item.status!=='completed')return session.qq.clearPending()
-        return session.qq.capture(e.item.name,e.item.arguments,session.ctx.cfg.hidePrivate,e.item.id)
+        return session.qq.capture(e.item.name,e.item.arguments,session.maskPrivate,e.item.id)
       }
       if(!['pet_say','pet_act'].includes(e.item.name))return
       try{
@@ -229,7 +230,8 @@ export class PocketWorld implements World {
       config:[{id:'world:pocket:host',owner:'world:pocket',schema:{type:'object',title:'原生联动',properties:{
         'worlds.pocket.consoleUrl':{type:'string',title:'本机控制台地址',description:'auto 自动读取本机端口，留空关闭，重新启用后生效。'},
         'worlds.pocket.galleryDir':{type:'string',title:'只读生图库',description:'相对数据目录的子目录，如 imggen/images。留空不读取，重新启用生效。'},
-        'worlds.pocket.hidePrivate':{type:'boolean',title:'录屏隐私保护',default:false,description:'隐藏私聊内容、私聊足迹和浏览听歌标题。重新启用生效。'}
+        'worlds.pocket.showPrivatePreview':{type:'boolean',title:'允许 QQ 私聊预览',default:false,description:'默认隐藏私聊正文、联系人和图片。开启后仅演出经过脱敏的预览。'},
+        'worlds.pocket.hidePrivate':{type:'boolean',title:'录屏隐私保护',default:false,description:'优先隐藏私聊预览、私聊足迹和浏览听歌标题，并关闭网页抓拍。重新启用生效。'}
       }}}],
       promptDocs:[{key:'worlds.pocket.envPrompt',title:'使用手机',description:'日常陪伴与查阅规则',path:existsSync(override)?override:prompt,deploymentPath:override,role:'envPrompt',vars:[]}],
       invoke:async(panel,method,args)=>{
@@ -244,7 +246,7 @@ export class PocketWorld implements World {
   }
 }
 const definition:WorldDefinition<Config>={
-  id:'pocket',label:'口袋手机',defaults:()=>({enabled:false,consoleUrl:'auto',hidePrivate:false,galleryDir:''}),
+  id:'pocket',label:'口袋手机',defaults:()=>({enabled:false,consoleUrl:'auto',hidePrivate:false,showPrivatePreview:false,galleryDir:''}),
   create:ctx=>new PocketWorld(ctx),describe:{tools:spec,events:[{type:'pocket.cowatch',description:'一起看时的关键帧、附近字幕或结束提醒',trigger:'debounce'}]}
 }
 export default definition
