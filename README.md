@@ -1,4 +1,4 @@
-# 口袋手机 · v1.1.0 开发版
+# 口袋手机 · v1.1.0
 
 给你的 Coopanion 桌宠一台小手机。桌宠在电脑上陪你，你们可以一起看视频、把喜欢的一帧存进相册，或者给明天的自己留张便签。
 
@@ -63,7 +63,7 @@ Windows 10 / 11 x64 · Coopanion 0.2.31 · Cortico World API 6 · MIT
 
 ## 从 GitHub Release 手动安装
 
-1. 打开 [下载页](https://github.com/hmywq/cortico-world-pocket/releases)，在 v1.0.0 下选择 **cortico-world-pocket-1.0.0-windows.zip**。请避开自动生成的 Source code 源码包。
+1. 打开 [下载页](https://github.com/hmywq/cortico-world-pocket/releases)，在 v1.1.0 下选择 **cortico-world-pocket-1.1.0-windows.zip**。请避开自动生成的 Source code 源码包。
 2. 完整解压到磁盘根目录下的 `CooPocket` 文件夹，保留 `node_modules`。Coopanion 0.2.31 手动安装要求完整路径不含中文，请使用英文字母和数字。进入「World 扩展 → 扩展市场 → 手动安装 → 从本机目录安装」，选择能直接看到 `package.json` 和 `dist` 的那层文件夹。手动版已附带运行依赖。
 3. 按界面提示启用或重启。打开「手机详情」查看。升级前先停用旧版，保留原目录和数据，确认新版可用后再处理旧文件。
 
