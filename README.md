@@ -1,4 +1,4 @@
-# 口袋手机 · v1.0.0 本地开发版
+# 口袋手机 · v1.0.0
 
 给你的 Coopanion 桌宠一台小手机。桌宠在电脑上陪你，你们可以一起看视频、把喜欢的一帧存进相册，或者给明天的自己留张便签。
 
@@ -46,8 +46,6 @@ Windows 10 / 11 x64 · Coopanion 0.2.31 · Cortico World API 6 · MIT
 - 影音书签支持分类、编辑、删除和 JSON 片单导入，接受数组或带 `movies` 数组的对象。每批 1 至 20 条，每条提供 `title`、`source_url` 和可选的 `genre`。新增自定义应用、影片直链和影音书签只接受公开 HTTPS 网址，不支持 API 密钥。可在原生联动里关闭本机控制台。
 - 感谢 QAQ 的 MIT 项目 `cortico-world-city-life` 5.7.0 和 `cortico-world-emotion-memory` 1.7.0 提供手机、影音片单与事件联动设计参考。两个插件都无需安装。
 
-以下是 v0.7.0 公测版的安装说明。
-
 ## 从 Coo 商城安装
 
 1. 在 Coopanion 的「World 扩展 → 扩展市场」里搜索 `cortico-world-pocket`。
@@ -58,7 +56,7 @@ Windows 10 / 11 x64 · Coopanion 0.2.31 · Cortico World API 6 · MIT
 
 ## 从 GitHub Release 手动安装
 
-1. 打开 [下载页](https://github.com/hmywq/cortico-world-pocket/releases)，在 v0.7.0 下选择 **cortico-world-pocket-0.7.0-windows.zip**。请避开自动生成的 Source code 源码包。
+1. 打开 [下载页](https://github.com/hmywq/cortico-world-pocket/releases)，在 v1.0.0 下选择 **cortico-world-pocket-1.0.0-windows.zip**。请避开自动生成的 Source code 源码包。
 2. 完整解压到磁盘根目录下的 `CooPocket` 文件夹，保留 `node_modules`。Coopanion 0.2.31 手动安装要求完整路径不含中文，请使用英文字母和数字。进入「World 扩展 → 扩展市场 → 手动安装 → 从本机目录安装」，选择能直接看到 `package.json` 和 `dist` 的那层文件夹。手动版已附带运行依赖。
 3. 按界面提示启用或重启。打开「手机详情」查看。升级前先停用旧版，保留原目录和数据，确认新版可用后再处理旧文件。
 
