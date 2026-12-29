@@ -1,6 +1,7 @@
 using System;
 using System.IO;
 using System.Drawing;
+using System.Drawing.Drawing2D;
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
@@ -23,7 +24,9 @@ sealed class EdgeBrowser : Panel {
     }
     readonly JavaScriptSerializer json=new JavaScriptSerializer {MaxJsonLength=7000000};
     readonly WebView2 view=new WebView2();
+    static readonly Color ink=Color.FromArgb(247,245,255),violet=Color.FromArgb(89,61,164);
     readonly FlowLayoutPanel strip=new FlowLayoutPanel();
+    readonly Panel address=new Panel();
     readonly System.Windows.Forms.Timer clock=new System.Windows.Forms.Timer {Interval=650};
     readonly Label site=new Label();
     readonly Button star=new Button(),swap=new Button();
@@ -32,8 +35,10 @@ sealed class EdgeBrowser : Panel {
     readonly Action<string> resize;
     readonly Action<object> send;
     readonly Action leave;
-    readonly Button mode,wide,play,sound,snap;
-    bool dark;
+    readonly Button mode,play,sound,snap;
+    string warning;
+    DateTime hintAt=DateTime.MaxValue;
+    bool douyin;
     readonly string code,storage;
     readonly PocketPhone phone;
     readonly CancellationTokenSource life=new CancellationTokenSource();
@@ -47,6 +52,7 @@ sealed class EdgeBrowser : Panel {
     bool player;
     void UserAgent(string url){
         string host=new Uri(url).Host;
+        douyin=host=="douyin.com"||host.EndsWith(".douyin.com",StringComparison.OrdinalIgnoreCase);
         player=host=="player.bilibili.com";
         // The mobile Douyin homepage is only an app download page.
         core.Settings.UserAgent=player||host=="www.douyin.com"||host=="www.bilibili.com"&&swap.Visible?normalUA:mobileUA;
@@ -56,43 +62,76 @@ sealed class EdgeBrowser : Panel {
     public EdgeBrowser(PocketPhone owner,Panel host,string folder,bool visual,Action<object> report,Action exit,Action<string> shape){
         phone=owner;resize=shape;storage=folder;Visual=visual;send=report;leave=exit;
         code=File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"edge.js"),System.Text.Encoding.UTF8);
-        Dock=DockStyle.Fill;BackColor=Color.FromArgb(246,245,253);
+        Dock=DockStyle.Fill;BackColor=Color.FromArgb(22,18,42);
         strip.Dock=DockStyle.Bottom;strip.Height=43;strip.WrapContents=false;
         strip.SizeChanged+=delegate{
-            int unit=Math.Max(28,(strip.ClientSize.Width-11)/8);
+            int unit=Math.Max(24,(strip.ClientSize.Width-10)/7);
             foreach(Button b in strip.Controls)b.Width=b==mode?2*unit:unit;
         };
-        strip.BackColor=Color.FromArgb(243,241,253);strip.Padding=new Padding(2,3,0,0);
+        strip.Padding=new Padding(2,3,0,0);
+        strip.Paint+=Glass;address.Paint+=Glass;
         Add("返回",42,()=>{if(core!=null&&core.CanGoBack)core.GoBack();else leave();});
         mode=Add("主动陪看",64,()=>send(new {type="cowatch",enabled=!active}));
-        wide=Add("横屏",42,()=>resize("rotate"));
         play=Add("播放",42,()=>Toggle());
         sound=Add("开声",42,()=>Sound());
         snap=Add("抓拍",44,()=>{snap.Enabled=false;send(new {type="edge-snap"});});
         Add("退出",42,leave);
-        var address=new Panel {Dock=DockStyle.Top,Height=visual?24:34};
+        address.Dock=DockStyle.Top;
         site.Dock=DockStyle.Fill;site.Padding=new Padding(9,0,5,0);
-        site.ForeColor=Color.FromArgb(85,73,125);site.AutoEllipsis=true;site.TextAlign=ContentAlignment.MiddleLeft;
+        site.ForeColor=ink;site.BackColor=Color.Transparent;site.AutoEllipsis=true;site.TextAlign=ContentAlignment.MiddleLeft;
         site.Text="正在打开网页…";site.UseMnemonic=false;
-        view.Dock=DockStyle.Fill;view.DefaultBackgroundColor=Color.White;
+        view.Dock=DockStyle.Fill;view.DefaultBackgroundColor=BackColor;
         view.AllowExternalDrop=false;
         star.Dock=DockStyle.Right;star.Width=88;star.Text="☆ 收藏";star.FlatStyle=FlatStyle.Flat;
         star.FlatAppearance.BorderSize=0;star.Cursor=Cursors.Hand;star.ForeColor=site.ForeColor;
         star.Visible=!visual;star.Enabled=false;star.TabStop=true;
         star.Click+=delegate{star.Enabled=false;send(new {type="edge-bookmark",saved=saved});};
         swap.Text="原站";swap.Visible=false;swap.Dock=DockStyle.Right;swap.Width=68;
-        swap.FlatStyle=FlatStyle.Flat;swap.FlatAppearance.BorderSize=0;swap.ForeColor=Color.FromArgb(74,66,135);
-        swap.BackColor=Color.White;swap.AccessibleName="切换纯净或原站播放";
+        swap.FlatStyle=FlatStyle.Flat;swap.FlatAppearance.BorderSize=0;swap.ForeColor=ink;
+        swap.AccessibleName="切换纯净或原站播放";
+        Frost(star);Frost(swap);star.Paint+=Inactive;swap.Paint+=Inactive;
         swap.Click+=delegate{swap.Enabled=false;send(new {type="edge-swap"});};
         address.Controls.Add(site);address.Controls.Add(swap);address.Controls.Add(star);
         Controls.Add(view);Controls.Add(address);Controls.Add(strip);
         host.Controls.Add(this);host.Visible=true;host.BringToFront();
-        clock.Tick+=delegate{Sample();};
-        SetMode(false);NoVideo();
+        clock.Tick+=delegate{
+            // A site may block script inspection or never finish a login redirect.
+            if(douyin&&!hasMedia&&warning==null&&DateTime.UtcNow>=hintAt)
+                site.Text=warning="抖音暂未播放 · 可返回换片";
+            Sample();
+        };
+        LayoutBars(owner.PhoneDpi);SetMode(false);NoVideo();
+    }
+    static void Glass(object sender,PaintEventArgs e){
+        var r=((Panel)sender).ClientRectangle;
+        if(r.Width<1||r.Height<1)return;
+        using(var brush=new LinearGradientBrush(r,Color.FromArgb(53,43,89),Color.FromArgb(22,20,46),18f))
+            e.Graphics.FillRectangle(brush,r);
+        e.Graphics.DrawLine(Pens.SlateBlue,0,0,r.Width,0);
+    }
+    static void Frost(Button b){
+        b.UseVisualStyleBackColor=false;b.BackColor=Color.FromArgb(24,255,255,255);
+        b.FlatAppearance.MouseOverBackColor=Color.FromArgb(84,68,129);
+        b.FlatAppearance.MouseDownBackColor=violet;b.Cursor=Cursors.Hand;
+    }
+    static void Inactive(object sender,PaintEventArgs e){
+        var b=(Button)sender;
+        if(b.Enabled)return;
+        e.Graphics.Clear(Color.FromArgb(42,37,70));
+        TextRenderer.DrawText(e.Graphics,b.Text,b.Font,b.ClientRectangle,Color.FromArgb(194,189,216),
+            TextFormatFlags.HorizontalCenter|TextFormatFlags.VerticalCenter|TextFormatFlags.NoPrefix);
+    }
+    public void LayoutBars(int dpi){
+        double k=Math.Min(dpi/96.0,Math.Max(.85,phone.Width/340.0));
+        address.Height=(int)((Visual?24:36)*k);
+        star.Width=(int)(84*k);swap.Width=(int)(62*k);strip.Height=(int)(43*k);
+        foreach(Button b in strip.Controls)b.Height=strip.Height-10;
+        strip.Invalidate();address.Invalidate();
     }
     Button Add(string label,int w,Action fn){
-        var b=new Button {Text=label,Width=w,Height=32,Font=new Font("Microsoft YaHei UI",12f,GraphicsUnit.Pixel),UseCompatibleTextRendering=true,FlatStyle=FlatStyle.Flat,Margin=new Padding(0,2,1,0),
-          ForeColor=Color.FromArgb(71,58,106),BackColor=Color.White,Cursor=Cursors.Hand,TabStop=true};
+        var b=new Button {Text=label,Width=w,Height=32,FlatStyle=FlatStyle.Flat,Margin=new Padding(0,2,1,0),
+          ForeColor=ink,TabStop=true};
+        Frost(b);b.Paint+=Inactive;
         b.FlatAppearance.BorderSize=0;b.Click+=delegate{if(!disposed){send(new {type="touch"});fn();}};
         strip.Controls.Add(b);return b;
     }
@@ -102,29 +141,17 @@ sealed class EdgeBrowser : Panel {
         await Task.Delay(1300);
         if(!disposed){snap.Text="抓拍";snap.Enabled=true;}
     }
-    public void Theme(bool night){
-        dark=night;
-        BackColor=strip.BackColor=night?Color.FromArgb(27,33,58):Color.FromArgb(243,241,253);
-        site.ForeColor=night?Color.White:Color.FromArgb(85,73,125);
-        foreach(Button b in strip.Controls){
-            b.BackColor=night?Color.FromArgb(45,52,84):Color.White;b.ForeColor=site.ForeColor;
-        }
-        SetMode(active);
-        SetStar(saved,false);
-    }
     public void SetMode(bool on){
         active=on;mode.Text=on?"安静播放":"主动陪看";
-        mode.BackColor=on?Color.FromArgb(108,74,192):dark?Color.FromArgb(45,52,84):Color.White;
-        mode.ForeColor=on||dark?Color.White:Color.FromArgb(92,60,164);
+        Frost(mode);if(on)mode.BackColor=violet;
         mode.Enabled=hasMedia||on;
     }
     public void SetStar(bool on,bool error){
         if(disposed||Visual)return;
         if(!error)saved=on;
         star.Text=error?"重试收藏":saved?"★ 已收藏":"☆ 收藏";
-        star.BackColor=dark?Color.FromArgb(45,52,84):saved?Color.FromArgb(255,237,205):Color.White;
-        star.ForeColor=dark?Color.White:Color.FromArgb(85,73,125);
-        star.Enabled=true;
+        Frost(star);star.ForeColor=saved?Color.FromArgb(255,217,144):ink;
+        star.Enabled=warning==null;
     }
     async void PageChanged(bool loaded){
         if(disposed||Visual)return;
@@ -151,13 +178,15 @@ sealed class EdgeBrowser : Panel {
         core.NavigationStarting+=(s,e)=>{
             if(e.Cancel)return;
             UserAgent(e.Uri);
-            generation++;context=0;NoVideo();PageChanged(false);
+            generation++;context=0;warning=null;snap.Enabled=true;NoVideo();PageChanged(false);
+            hintAt=DateTime.UtcNow.AddSeconds(8);
             if(!e.Cancel)site.Text="  "+new Uri(e.Uri).Host+"  ·  加载中";
         };
         core.SourceChanged+=(s,e)=>{if(!e.IsNewDocument)PageChanged(true);};
         core.NavigationCompleted+=(s,e)=>{
             if(disposed)return;
             PageChanged(e.IsSuccess);
+            if(warning!=null){site.Text=warning;return;}
             if(e.IsSuccess)site.Text="  "+new Uri(core.Source).Host+(Visual?"  ·  公开预览":"  ·  手机浏览");
             else site.Text="  未打开网页，请检查连接或访问权限";
         };
@@ -243,7 +272,17 @@ sealed class EdgeBrowser : Panel {
         reading=true;
         try{
             var m=await Evaluate(new ActionData{kind="media"});
-            if(m==null){NoVideo();return;}
+            if(m==null||m.ContainsKey("notice")){
+                NoVideo();
+                if(m!=null){
+                    if(star.Enabled)PageChanged(false);
+                    warning="需登录或验证 · 可返回或退出";
+                    snap.Enabled=false;
+                }
+                if(warning!=null)site.Text=warning;
+                return;
+            }
+            if(warning!=null){warning=null;snap.Enabled=true;PageChanged(true);site.Text=new Uri(core.Source).Host+"  ·  手机浏览";}
             hasMedia=true;mode.Enabled=play.Enabled=sound.Enabled=true;
             play.Text=(bool)m["paused"]?"播放":"暂停";
             if(phone.WindowState==FormWindowState.Minimized)m["paused"]=true;
@@ -253,9 +292,6 @@ sealed class EdgeBrowser : Panel {
             send(new {type="edge-media",data=m});
         }catch{if(!disposed)NoVideo();}
         finally{reading=false;}
-    }
-    public void ShapeChanged(){
-        wide.Text=phone.Shape=="portrait"?"横屏":phone.Shape=="landscape"?"影院":"竖屏";
     }
     public async void Control(string op){
         if(core==null||Visual||disposed)return;
@@ -274,6 +310,8 @@ sealed class EdgeBrowser : Panel {
             if(core==null)await Start(msg.proxy);
             var token=life.Token;token.ThrowIfCancellationRequested();
             if(a.kind=="still"&&!Visual&&Visible&&!hasMedia&&WebSurface.Public(core.Source)){
+                var check=await Evaluate(new ActionData {kind="bookmark"});
+                if(check==null||!check.ContainsKey("url"))throw new InvalidOperationException();
                 int v=generation;
                 var image=await WebSurface.Capture(core,null);
                 if(disposed||generation!=v)throw new InvalidOperationException();
@@ -314,6 +352,11 @@ sealed class EdgeBrowser : Panel {
             result["wide"]=phone.Shape!="portrait";
             Sample();
             return result;
+        }catch(Exception){
+            if(!douyin||disposed||Visual||msg.action.kind!="go")throw;
+            NoVideo();
+            site.Text=warning="抖音加载受限 · 可返回换片";
+            return new {notice=warning};
         }finally{busy=false;current=null;}
     }
     public void Shutdown(){

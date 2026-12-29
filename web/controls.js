@@ -39,7 +39,6 @@ export function controls(ui,shape,state,back,swap,entry,native){
     btn('soundFilm','volume-2','静音')+'<input type="range" id="level" aria-label="音量" min="0" max="1" value=".6" step=".01"></div>':'')+
    '</div><div class="cinemaTools">'+btn('returnCinema','chevron-left','返回片库')+'<b>'+esc(film.title)+'</b>'+
    (film.bvid?'<button id="swap">'+(state.mode==='clean'?'原站':'纯净')+'</button>':'')+
-   btn('rotateFilm','rotate-cw','切换横竖屏')+btn('theaterFilm','monitor','小影院')+
    (direct||native?btn('stillFilm','camera','抓拍剧照')+'<button id="togetherFilm">陪看</button>':'')+'</div>'+
    '<form id="diary"><input maxlength="180" required aria-label="观影手记" placeholder="记下这一刻…" value="'+esc(entry?.note)+'"><button>写手记</button></form>'+
    '<small id="playTip" role="status"></small></section>')
@@ -48,8 +47,6 @@ export function controls(ui,shape,state,back,swap,entry,native){
  const tip=$('#playTip')
  const fail=()=>{tip.textContent='播放未成功，请核对片源和编码，或换用 MP4 / WebM。'}
  bind('#returnCinema',back)
- bind('#rotateFilm',()=>shape.change(shape.shape()==='portrait'?'landscape':'portrait'))
- bind('#theaterFilm',()=>shape.change(shape.shape()==='theater'?'portrait':'theater'))
  bind('#swap',swap)
  bind('#stillFilm',()=>api('capture'))
  bind('#togetherFilm',async()=>{

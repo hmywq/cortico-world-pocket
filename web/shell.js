@@ -11,7 +11,7 @@ export function shell({$,root,screen,api,bind,desktop,animate,openTab,toast},dat
  const status=$('.status')
  const rotate=doc.createElement('button')
  rotate.id='rotate';rotate.title='切换屏幕 Ctrl + R'
- status.querySelector('span').append(rotate)
+ if(!desktop)status.querySelector('span').append(rotate)
  const scale=doc.createElement('button')
  scale.id='scale';scale.title='切换竖屏大小'
  scale.append($('#time'))

@@ -11,6 +11,7 @@ sealed partial class PocketPhone {
     [DllImport("user32.dll")] static extern bool SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] static extern uint GetDpiForWindow(IntPtr handle);
     int dpi=96;
+    public int PhoneDpi {get{return dpi;}}
 
     Size Fit(Rectangle area){
         try{if(IsHandleCreated)dpi=Math.Max(96,(int)GetDpiForWindow(Handle));}
@@ -18,11 +19,12 @@ sealed partial class PocketPhone {
         bool vertical=Shape=="portrait";
         int width=vertical?widths[scale]:Shape=="landscape"?640:960;
         int height=vertical?heights[scale]:width*9/16;
-        double fit=Math.Min(dpi/96.0,Math.Min(area.Width/(double)width,area.Height/(double)(height+36)));
+        var size=WindowFit.SizeFor(area,width,height+36,dpi);
+        double fit=size.Width/(double)width;
         bar.Height=(int)(36*fit);
         foreach(Control b in bar.Controls)if(b is Button)b.Width=(int)(53*fit);
         Padding=new Padding(Math.Max(1,(int)(2*fit)));
-        return new Size((int)(width*fit),(int)((height+36)*fit));
+        return size;
     }
     double Zoom(int width){
         return Math.Max(.4,width*96.0/dpi/(Shape=="portrait"?400:Shape=="landscape"?640:960));

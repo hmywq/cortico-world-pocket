@@ -13,7 +13,6 @@ sealed partial class PocketPhone : Form {
     WebView2 view=new WebView2();
     readonly Panel web=new Panel {Dock=DockStyle.Fill,Visible=false};
     EdgeBrowser browser;
-    bool dark;
     Task webDrained=Task.FromResult(true);
     void LeaveBrowser(bool tell){
         var old=browser;
@@ -42,8 +41,6 @@ sealed partial class PocketPhone : Form {
                 await webDrained;
                 if(closing||folded||browser!=null)throw new InvalidOperationException();
                 browser=new EdgeBrowser(this,web,storage,visual,Report,()=>LeaveBrowser(true),ChangeShape);
-                browser.ShapeChanged();
-                browser.Theme(dark);
             }
             target=browser;
             data=await target.Run(m);
@@ -133,12 +130,13 @@ sealed partial class PocketPhone : Form {
         var a=Screen.FromPoint(anchor).WorkingArea;
         var fitted=Fit(a);
         int w=fitted.Width,h=fitted.Height;
-        anchor=new Point(Clamp(anchor.X,a.Left,a.Right-w),Clamp(anchor.Y,a.Top,a.Bottom-h));
-        var big=new Rectangle(anchor,new Size(w,h));
-        Bounds=folded?new Rectangle(big.Left+w/2<a.Left+a.Width/2?a.Left:a.Right-48,Clamp(big.Top+72,a.Top,a.Bottom-54),48,54):big;
+        var big=WindowFit.Place(a,anchor,fitted);
+        anchor=big.Location;
+        Bounds=folded?WindowFit.Fold(a,big,dpi):big;
         sizeButton.Text=names[scale];sizeButton.Visible=!folded&&Shape=="portrait";
         shapeButton.Text=Shape=="portrait"?"横屏":Shape=="landscape"?"影院":"竖屏";
-        if(browser!=null)browser.ShapeChanged();
+        shapeButton.AccessibleName="切到"+shapeButton.Text+" (Ctrl+R)";
+        if(browser!=null)browser.LayoutBars(dpi);
         var old=Region;
         using(var curve=new GraphicsPath()){
             int d=folded?38:Math.Min(Width,Height)/7;
@@ -191,11 +189,7 @@ sealed partial class PocketPhone : Form {
                 var data=await Task.Run(()=>Console.ReadLine());
                 if(closing)return;
                 if(data==null||data=="close"){Close();return;}
-                if(data=="night"||data=="day"){
-                    dark=data=="night";
-                    if(browser!=null)browser.Theme(dark);
-                    continue;
-                }
+                if(data=="night"||data=="day")continue;
                 if(data=="unfold"){if(folded)Fold(false);continue;}
                 if(data=="fold"){Fold(true);continue;}
                 if(data=="rotate"||Array.IndexOf(shapes,data)>=0){ChangeShape(data);continue;}

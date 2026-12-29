@@ -13,18 +13,19 @@
  const restricted=/(^|\.)(?:passport|pay|account|mail|message|security|wallet)\.|\/(?:user|orders?|settings|oauth|inbox|messages?|billing|checkout|account|wallet|profile)(?:\/|$)/i.test(site+location.pathname)
  const rejected=()=>/检测到高危插件|页面已暂停使用|异常访问|访问频繁|访问受限|安全校验/.test(document.body?.innerText?.slice(0,2400)||'')
  const wall=()=>rejected()||/登录后(才能|方可|可观看|继续访问)|请先完成.{0,4}验证|请完成安全验证|拖动.{0,6}滑块|访问验证|人机验证|扫码登录后/.test((document.body?.innerText||'').slice(0,650))
+   ||/(^|\.)douyin\.com$/.test(site)&&/登录后免费畅享|打开抖音APP.{0,8}扫码登录/.test((document.body?.innerText||'').slice(0,3600))
    ||/passport\.|captcha\.|\/(?:login|captcha|verify)(?:[/?]|$)/i.test(location.host+location.pathname)
    ||Array.from(document.querySelectorAll('input[type=password],iframe[src*="captcha"],[class*="login-dialog"],[class*="geetest_panel"],[id*="captcha_container"]')).some(el=>visible(el))
  const blocked={notice:rejected()?'站点限制访问，已暂停，请主人在手机内查看提示':'需主人扫码或完成验证，已暂停操作'}
+ if(wall())return blocked
  if(a.kind==='media'){
    const v=Array.from(document.querySelectorAll('video')).filter(el=>el.videoWidth&&visible(el)).sort((x,y)=>Number(x.paused)-Number(y.paused))[0]
-   if(!v||document.hidden||restricted||wall())return null
+   if(!v||document.hidden||restricted)return null
    const id=bili?(location.pathname.match(/\/video\/(BV[\da-zA-Z]{10})/)?.[1]||new URL(location.href).searchParams.get('bvid')):''
    return {title,bvid:/^BV[\da-zA-Z]{10}$/.test(id)?id:'',page:Math.max(1,Number(new URL(location.href).searchParams.get('p'))||1),
      seconds:v.currentTime,duration:Number.isFinite(v.duration)?v.duration:0,frames:v.getVideoPlaybackQuality().totalVideoFrames,
      paused:v.paused||v.seeking||v.readyState<2,ended:v.ended}
  }
- if(wall())return blocked
  if(restricted)
    return {notice:'涉及个人资料，只允许主人在手机上查看'}
  if(a.kind==='bookmark')return {url:location.href,title}

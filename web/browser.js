@@ -81,14 +81,13 @@ function renderPlayer(){
  if(!box)return
  box.hidden=!watching
  if(!watching){box.replaceChildren();return}
- box.innerHTML='<span class="tag">一起看</span><button id="autoWatch" aria-pressed="'+together+'">'+(together?'安静播放':'主动陪看')+'</button><button id="takePhoto">抓拍</button><button id="sizeVideo">切换屏幕</button><button id="closeVideo">关闭播放</button><button id="peek">看一眼当前画面</button><small>单次发图给当前模型</small><div class="reading" id="seen"></div>'
+ box.innerHTML='<span class="tag">一起看</span><button id="autoWatch" aria-pressed="'+together+'">'+(together?'安静播放':'主动陪看')+'</button><button id="takePhoto">抓拍</button><button id="closeVideo">关闭播放</button><button id="peek">看一眼当前画面</button><small>单次发图给当前模型</small><div class="reading" id="seen"></div>'
  bind('#takePhoto',()=>api('capture'))
  bind('#peek',async()=>{
    const data=await tool('read',{kind:'watch'})
    if($('#seen'))$('#seen').textContent=data.currentTime.toFixed(1)+' 秒 · '+data.description
  })
  bind('#autoWatch',async()=>{const d=await tool('read',{kind:'cowatch',on:!together});together=d.enabled;renderPlayer()})
- bind('#sizeVideo',()=>api('video',{command:'zoom'}))
  bind('#closeVideo',async()=>{await tool('act',{op:'close'});watching=false;renderPlayer()})
 }
 async function browse(params){
