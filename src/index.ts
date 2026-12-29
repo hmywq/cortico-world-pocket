@@ -4,6 +4,8 @@ import {existsSync,mkdirSync} from 'node:fs'
 import {dirname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {z} from 'zod'
+import {Companion} from './companion.ts'
+import {Arcade} from './arcade.ts'
 import {Cinema} from './cinema.ts'
 import {Desktop} from './desktop.ts'
 import {viewer,type Inspect} from './vision.ts'
@@ -82,6 +84,8 @@ export class PocketWorld implements World {
     session.stickers=new Stickers(session.ctx.dataDir,session.ctx.botDir,session.db)
     session.life=new AbortController()
     session.inbox=new QqPhone(session)
+    session.arcade=new Arcade(session)
+    session.companion=new Companion(session)
     session.rhythm=new Rhythm(session)
     session.cinema.dates.arm()
     await session.checkPet(session.life)
@@ -90,6 +94,7 @@ export class PocketWorld implements World {
     const session=this.session
     session.life?.abort(); session.life=undefined; this.seq++
     this.cues.clear();session.clearBadge();session.qq.stop()
+    session.arcade?.stop();session.companion?.stop()
     session.inbox?.stop();session.rhythm?.stop();session.rhythm=undefined
     session.together.set(false);session.reader.clear()
     session.reading?.abort();session.reading=undefined;this.running=[];session.pendingPlan=undefined

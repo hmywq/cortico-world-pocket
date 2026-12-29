@@ -1,5 +1,7 @@
 # 第三方来源与许可
 
+- 感谢 QAQ 提供《情绪与记忆》1.7.0（`cortico-world-emotion-memory`，MIT）的兼容参考。口袋手机按其六轴面板字段、同进程生活事件接口和数字经历分类独立实现适配。没有打包该扩展的代码、图像或发行文件，也无需安装它来使用书房和游戏。
+
 - 表情导入使用 yauzl 3.4.0（MIT）逐项读取 ZIP，并复用 PDF.js 依赖的 @napi-rs/canvas 0.1.100（MIT）校验图片解码。fflate 0.8.3（MIT）只用于生成测试数据。
 
 - [DTMosken/cortico-world-surfing](https://github.com/DTMosken/cortico-world-surfing) 0.4.2，MIT。取自本机同版本源码。保留原始 [LICENSE](src/surf/LICENSE)。复用公网校验、浏览器代理、公开 B 站材料、正文、五站搜索、快照及游标。手机回执改为短 JSON，公网校验不开放虚拟地址例外。未引入 Playwright 和远程渲染。

@@ -124,6 +124,15 @@ export class Native {
       return Array.isArray(data?.worlds)&&data.worlds.some((w:{id:string,status:string})=>w.id==='desktop-pet'&&w.status==='active')
     }catch{return false}
   }
+  async emotion(signal:AbortSignal):Promise<unknown>{
+    if(!this.origin)return
+    try{
+      const limit=AbortSignal.any([signal,AbortSignal.timeout(1500)])
+      const active=await this.rpc('/api/worlds',undefined,limit)
+      if(!active?.worlds?.some((w:{id:string,status:string})=>w.id==='emotion-memory'&&w.status==='active'))return
+      return await this.rpc('/api/webui/providers/world:emotion-memory/panels/console/state',undefined,limit)
+    }catch{return}
+  }
   async stage(signal:AbortSignal){
     if(!this.origin)return
     try{

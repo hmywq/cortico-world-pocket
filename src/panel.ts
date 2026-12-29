@@ -10,6 +10,12 @@ type Dispatch=(api:Api,args:Args)=>ReturnType<typeof execute>
 export async function invokePanel(session:PocketSession,method:string,arg:Args,dispatch:Dispatch):Promise<unknown>{
   const db=session.store
   switch(method){
+    case 'companion':return session.companion.panel(arg)
+    case 'mood':return session.companion.mood()
+    case 'arcade':{
+      if(!session.apps.has('arcade'))throw Error('请先安装口袋游乐厅')
+      return session.arcade.panel(arg)
+    }
     case 'layout':{
       if(!arg.value)return db.shelf.layout()
       const profile=db.shelf.layout(arg.value)
@@ -21,6 +27,7 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
         const {id,on}=z.strictObject({op:z.literal('install'),id:z.string(),on:z.boolean()}).parse(arg)
         session.apps.install(id,on)
         if(!on){
+          if(id==='arcade')session.arcade.stop()
           if(id==='qq')session.qq.clear()
           if(id==='music')await session.music?.close()
           if(id==='browser'&&session.phone.state().app==='video')session.endVideo()
@@ -129,7 +136,7 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
     case 'memory-excerpts':return session.native.excerpts(arg,session.life!.signal)
     case 'memory-prepare':return session.native.prepare(arg)
     case 'memory-cancel':session.native.cancel(String(arg.token));return true
-    case 'memory-confirm':{const saved=await session.native.confirm(arg,session.life!.signal);session.record('memory');return saved}
+    case 'memory-confirm':{const saved=await session.native.confirm(arg,session.life!.signal);if(saved.ok)session.record('memory');return saved}
     case 'memory':return session.native.memory(arg.path===undefined?undefined:String(arg.path),session.life!.signal)
     case 'picture':return session.reader.picture(String(arg.pageRef))
     case 'read':case 'act':{

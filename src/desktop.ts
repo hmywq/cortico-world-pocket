@@ -29,7 +29,7 @@ const bounds=z.object({x:z.number().int(),y:z.number().int(),w:z.number().int(),
 export type Bounds=z.infer<typeof bounds>
 type Args=Record<string,unknown>
 const rpc=z.object({id:z.number().int(),method:z.enum(['state','notes','history','preview','organize','export','memory','memory-excerpts','memory-prepare','memory-cancel','memory-confirm','app-page','app-action','read','act','pin','preview-app','alarms','video','touch','picture',
-  'cinema','catalog','layout','window','music','capture','badge-dismiss','footprint','theme','album','photo','photo-import','photo-prepare','photo-cancel','photo-delete','photo-note',
+  'companion','mood','arcade','cinema','catalog','layout','window','music','capture','badge-dismiss','footprint','theme','album','photo','photo-import','photo-prepare','photo-cancel','photo-delete','photo-note',
   'bookmarks','qq-dismiss','qq-tray','qq-phone','rhythm','stickers','sticker-policy','sticker-import','sticker-duel',
   'sticker-picture','sticker-edit','sticker-prepare','sticker-cancel','sticker-delete']),arg:z.record(z.string(),z.unknown())})
 
@@ -170,7 +170,7 @@ export class Desktop {
         if(!request.success)return
         const {id,method,arg}=request.data
         this.markReady()
-        if(!['state','sticker-picture','qq-tray','photo','footprint','theme','layout'].includes(method))this.activity()
+        if(!['state','sticker-picture','qq-tray','photo','footprint','theme','layout','mood','companion','arcade'].includes(method))this.activity()
         this.invoke(method,arg).then(value=>{
           if(child===this.child)this.send({id,value})
         },err=>{

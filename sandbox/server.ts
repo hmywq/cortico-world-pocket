@@ -102,6 +102,8 @@ const fixed:Record<string,string>={
   '/':'sandbox/index.html','/app.js':'sandbox/app.js','/lab.css':'sandbox/lab.css','/stage.js':'sandbox/stage.js',
   '/shape.js':'sandbox/shape.js','/pocket-prop.js':'integrations/figure-shared/pocket-prop.js',
   '/companion.js':'integrations/figure-shared/companion.js','/gemini.js':'integrations/figure-shared/gemini.js','/icons.js':'node_modules/lucide/dist/umd/lucide.min.js',
+  '/buddy.js':'web/buddy.js','/notes.js':'web/notes.js','/study.css':'web/study.css',
+  '/arcade.js':'web/arcade.js','/arcade.css':'web/arcade.css',
   '/memory.js':'web/memory.js','/phone.css':'web/phone.css','/panel.js':'dist/panel.js','/style.svg':'sandbox/style.svg','/phone.js':'web/phone.js',
   '/panel-test.js':'sandbox/panel-test.js','/panel-test':'sandbox/panel-test.html',
   '/figure-test':'sandbox/figure-test.html','/figure-test.js':'sandbox/figure-test.js',
@@ -204,7 +206,7 @@ if(smoke){
   try{
     const home=await fetch(origin)
     assert.equal(home.status,200)
-    for(const path of ['/phone.js','/browser.js','/life.js','/memory.js','/stickers.js','/qq.js','/sticker-image.js','/phone.css','/life.css','/home.js','/shell.js','/customize.js','/cinema.js','/dates.js','/reels.js','/controls.js','/scenery.js','/shell.css','/cinema.css','/glass.css','/hls.js','/xingli.webp']){
+    for(const path of ['/phone.js','/notes.js','/buddy.js','/study.css','/arcade.js','/arcade.css','/browser.js','/life.js','/memory.js','/stickers.js','/qq.js','/sticker-image.js','/phone.css','/life.css','/home.js','/shell.js','/customize.js','/cinema.js','/dates.js','/reels.js','/controls.js','/scenery.js','/shell.css','/cinema.css','/glass.css','/hls.js','/xingli.webp']){
       const asset=await fetch(origin+path)
       assert.equal(asset.status,200,path)
       assert.equal(asset.headers.get('content-type'),mime[extname(path)],path)

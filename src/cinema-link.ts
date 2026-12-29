@@ -1,5 +1,5 @@
 import {createServer,connect,type Server,type Socket} from 'node:net'
-import {randomBytes,randomUUID,createHmac,timingSafeEqual} from 'node:crypto'
+import {randomBytes,randomUUID,createHmac,timingSafeEqual,createCipheriv,createDecipheriv,hkdfSync} from 'node:crypto'
 import {once} from 'node:events'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -26,7 +26,7 @@ const digest=(key:string,...fields:string[])=>createHmac('sha256',key).update(JS
 const match=(a:string,b:string)=>timingSafeEqual(Buffer.from(a,'hex'),Buffer.from(b,'hex'))
 const invalid=()=>Error('配对未完成，请核对两台手机上的一次性配对码')
 const codePattern=/^([1-9]\d{3,4})-([a-f0-9]{12}|[a-f0-9]{32})$/
-const descriptor=(port:number)=>join(tmpdir(),'pocket-cinema-'+z.int().min(1).max(65535).parse(port)+'.join')
+const descriptor=(kind:string,port:number)=>join(tmpdir(),'pocket-'+kind+'-'+z.int().min(1).max(65535).parse(port)+'.join')
 function readOffer(path:string){
   const info=lstatSync(path)
   if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||info.size>64||Date.now()-info.mtimeMs>120000)throw invalid()
@@ -52,7 +52,8 @@ function write(s:Socket,data:unknown){
 }
 
 // One ephemeral loopback listener. Never transmit a join code, stage credentials or media URLs.
-export class CinemaLink {
+export class PairLink<T extends {type:'request'|'state',session:string}> {
+  private box?:ReturnType<typeof frames>
   private server?:Server
   private pending=new Set<Socket>()
   private socket?:Socket
@@ -64,8 +65,11 @@ export class CinemaLink {
   partner=''
   isHost=false
   get connected(){return !!this.socket}
-  constructor(private ready:()=>void,private receive:(p:Packet)=>void,private disconnected:()=>void){}
-  private accept(s:Socket,peer:string){
+  constructor(private kind:'cinema'|'arcade',private schema:z.ZodType<T>,
+    private ready:()=>void,private receive:(p:T)=>void,private disconnected:()=>void){}
+  private key(secret:string){return this.kind==='arcade'?'pocket-arcade-v1:'+secret:secret}
+  private accept(s:Socket,peer:string,key:string,parts:string[]){
+    if(this.kind==='arcade')this.box=frames(key,parts,this.isHost)
     this.socket=s;this.partner=peer
     this.pending.delete(s);this.finishOffer()
     this.beat=setInterval(()=>{if(s.writable)s.write('\n')},2400).unref()
@@ -76,15 +80,19 @@ export class CinemaLink {
     this.pending.add(s);s.once('close',()=>this.pending.delete(s))
   }
   private consume(raw:unknown){
-    const msg=packet.parse(raw)
+    const msg=this.schema.parse(this.box?this.box.open(raw):raw)
     if(msg.session!==this.id||this.isHost!==(msg.type==='request'))throw invalid()
     this.receive(msg)
   }
-  send(msg:Packet){if(this.socket)write(this.socket,packet.parse(msg))}
+  send(msg:T){
+    if(!this.socket)return
+    const clean=this.schema.parse(msg)
+    write(this.socket,this.box?this.box.seal(clean):clean)
+  }
   async listen(name:string,stagePort?:number){
     this.close()
     name=nickname.parse(name);this.isHost=true;this.id=randomUUID();this.attempts=0
-    const key=randomBytes(stagePort?16:6).toString('hex')
+    const secret=randomBytes(stagePort||this.kind==='arcade'?16:6).toString('hex'),key=this.key(secret)
     const server=this.server=createServer(s=>{
       if(this.server!==server||s.remoteAddress!==host||++this.attempts>6){s.destroy();return}
       this.track(s)
@@ -95,7 +103,7 @@ export class CinemaLink {
         const r=answer.parse(raw),parts=[this.id,challenge,r.nonce,r.name]
         if(!match(r.proof,digest(key,'guest',...parts)))throw invalid()
         write(s,{name,proof:digest(key,'host',...parts,name)})
-        this.accept(s,r.name)
+        this.accept(s,r.name,key,parts)
       })
       write(s,{session:this.id,challenge})
     })
@@ -103,9 +111,9 @@ export class CinemaLink {
     await once(server,'listening')
     server.on('error',()=>{if(this.server===server){this.close();this.disconnected()}})
     if(this.server!==server)throw invalid()
-    const code=(server.address() as {port:number}).port+'-'+key
+    const code=(server.address() as {port:number}).port+'-'+secret
     if(stagePort){
-      const path=descriptor(stagePort)
+      const path=descriptor(this.kind,stagePort)
       // A stale offer may be replaced only in this user's temporary directory.
       try{writeFileSync(path,code,{flag:'wx',mode:0o600})}
       catch{
@@ -122,9 +130,10 @@ export class CinemaLink {
   async join(name:string,code:string,stagePort?:number){
     this.close()
     name=nickname.parse(name)
-    const m=codePattern.exec(stagePort?readOffer(descriptor(stagePort)):code.trim().toLowerCase())
+    const m=codePattern.exec(stagePort?readOffer(descriptor(this.kind,stagePort)):code.trim().toLowerCase())
     if(!m||+m[1]<1024||+m[1]>65535)throw invalid()
-    const key=m[2],nonce=randomUUID()
+    if(this.kind==='arcade'&&m[2].length!==32)throw invalid()
+    const key=this.key(m[2]),nonce=randomUUID()
     return new Promise<void>((resolve,reject)=>{
       const s=connect({host,port:+m[1]})
       this.track(s)
@@ -141,7 +150,7 @@ export class CinemaLink {
         }else{
           const r=welcome.parse(raw)
           if(!match(r.proof,digest(key,'host',this.id,challenge,nonce,name,r.name)))throw invalid()
-          clearTimeout(timeout);this.accept(s,r.name);resolve()
+          clearTimeout(timeout);this.accept(s,r.name,key,[this.id,challenge,nonce,name]);resolve()
         }
       })
     })
@@ -163,5 +172,33 @@ export class CinemaLink {
   close(){
     this.finishOffer();clearInterval(this.beat)
     this.socket?.destroy();this.socket=undefined;this.partner='';this.id='';this.isHost=false
+    this.box=undefined
+  }
+}
+
+// Preserve the v0.9 cinema wire protocol and isolate game offers, proofs and keys.
+export class CinemaLink extends PairLink<Packet>{
+  constructor(ready:()=>void,receive:(p:Packet)=>void,disconnected:()=>void){
+    super('cinema',packet,ready,receive,disconnected)
+  }
+}
+
+// Each direction has a distinct key. Ordered TCP records use an implicit, strictly increasing nonce.
+function frames(key:string,parts:string[],hostSide:boolean){
+  const derive=(host:boolean)=>Buffer.from(hkdfSync('sha256',key,JSON.stringify(parts),host?'arcade-host':'arcade-guest',32))
+  const tx=derive(hostSide),rx=derive(!hostSide)
+  let sent=0n,received=0n
+  function iv(n:bigint){const b=Buffer.alloc(12);b.writeBigUInt64BE(n,4);return b}
+  return {
+    seal(value:unknown){
+      const cipher=createCipheriv('aes-256-gcm',tx,iv(sent++),{authTagLength:16})
+      return Buffer.concat([cipher.update(JSON.stringify(value),'utf8'),cipher.final(),cipher.getAuthTag()]).toString('base64')
+    },
+    open(raw:unknown){
+      const bytes=Buffer.from(z.base64().min(24).max(2048).parse(raw),'base64')
+      const d=createDecipheriv('aes-256-gcm',rx,iv(received++),{authTagLength:16})
+      d.setAuthTag(bytes.subarray(-16))
+      return JSON.parse(Buffer.concat([d.update(bytes.subarray(0,-16)),d.final()]).toString('utf8'))
+    }
   }
 }

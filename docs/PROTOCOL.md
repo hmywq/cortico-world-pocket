@@ -112,3 +112,19 @@ B 站视频搜索只向指定的 HTTPS 搜索接口发送公开访客标识。�
 - room 开启一次性回环配对。主位只在 127.0.0.1 随机端口监听，双向校验随机质询与 HMAC，最多六次连接，两分钟过期，配对后立即关闭监听。舞台模式只读本机 /api/worlds 与 stage/status，按返回的已连接角色和舞台端口，在同一用户的临时目录短暂交接一次性配对信息，成功、取消或超时后清理。不使用原舞台配对码。
 - 配对后主位只发会话、BV、分 P、播放序号、秒数、暂停状态与版本。副位可请求播放、暂停、切换和定位。握手中只交换显示名与认证所需的随机值和证明。两端分别加载播放器，本地视频、直链、网页、标题、账号和代理信息均不进入同步包。显示名限 16 字。进度偏差大于 1.25 秒时校准。连接关闭或 5.5 秒无数据会退出合屏。
 - 开播或约片时邀主人需在 QQ 手动选中好友，确认有效期 30 秒，提交后冷却 180 秒。沿用 pocket.qq-request，收件方必须仍在监听名单，隐私、录屏或目标变化时拒绝。无连接时只显示本机提示。
+
+## 第四波 · 书房、陪伴与游乐厅
+
+### 本机状态
+
+- `study` 复用 `notes` 与 `memory`。记忆修改通过 `memory-prepare` 提交原始路径、版本和草稿。用户确认影响后，以 90 秒有效的一次性票据调用 `memory-confirm`。取消、过期或原生版本冲突时不覆盖，不记成功足迹。
+- `companion` 的 `state` 读取本地计时、足迹统计和开关。操作有 `start`（mode 为 pomodoro，minutes 为 1 到 180 的整数）、`free`、`pause`、`resume`、`finish`、`cancel`。设置用 `settings` 加 key 和 on，key 为 widget、bubble 或 share。设置和计时分别保存在原 SQLite 的 pocket_settings 中，不增加便签版本。重启后按本机时间续算，到期补记一次，暂停不累计。专注完成与完赛条目仅使用格式受限的本地时长或棋种、模式和胜负。
+- 读取 `mood` 时先查本机 `/api/worlds` 的 emotion-memory 是否 active，再读 `/api/webui/providers/world:emotion-memory/panels/console/state`。只接受 enabled 为真且 axes_meta 含完整六项的结果。顺序为 valence、calmness、hurt、anger、energy、social_drive，值为 0 到 100。面板读取限时 1.5 秒，缓存六轴至多 30 秒。手机不保存对方的账户、设置、记忆、日志或提示。
+- 类别仅发送给同进程的 `Symbol.for('cortico.worlds.emotionMemory.v1')`。调用为 `applyLifeEvent(type, label, [], label)`，label 为固定中文分类短语，绝不加入便签、昵称、标题、链接、文件名、时长或战绩。每类一分钟至多一次。同步关、录屏保护开、接口缺失时跳过。
+- 映射为专注 digital_focus_companion、游戏 digital_game_companion、音乐 digital_listening、阅读 digital_open_read、观影 digital_video 和合屏 digital_watch_party。对方按自己的保留策略处理。没有通用写入代理。
+
+### 加密联机
+
+- `arcade` 使用 `solo`、`host`、`stage` 加 game（gomoku 或 four），`join` 加一次性 code，`state` 只读，`leave` 退出。配对沿用第三波的 IPv4 回环、120 秒限时、最多六次连接及 HMAC-SHA256 双向质询。游戏使用独立舞台交接文件、固定席位名和 128 位随机口令。影院继续使用原有格式。
+- 游戏双方按握手随机量、会话和方向用 HKDF-SHA256 派生两把 AES-256-GCM 密钥。每方向用独立递增计数器和 16 字节认证标签保护有序报文。心跳为空行。自动配对只在舞台已连接且未收起时可用。加密包仅传开局棋种和合法动作，不传任意文本、账户、网址或路径。
+- `act` 必须携带 session、当前 version 和 action。动作是 move 加 cell、resign 或 again。五子棋按行从 0 编至 120，四子棋传 0 到 6 的列号，由双方计算落点。副位请求由主位核对，双方本地复算。重复、越界、非本回合或旧版本的落子不能改变棋盘。版本从 1 开始，每个有效动作递增，跨重赛不重置。主位首局先行，双方同意后换先手。胜、负、平含认输只结算一次，断开不补判，5.5 秒无数据即回退。

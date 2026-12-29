@@ -85,12 +85,13 @@ export function customization(ui,home){
  async function store(key){
    const list=await api('catalog')
    if(!current(key))return
-   const cards=list.filter(i=>!i.system).sort((a,b)=>Number(a.installed)-Number(b.installed))
-   scene('应用商店','<section class="store"><div class="shopHero">'+icon('shopping-bag')+'<div><b>按你的喜好搭配</b><small>卸载保留数据，可随时装回</small></div></div>'+
+   const rank=a=>['study','arcade'].includes(a.id)?-1:Number(a.installed)
+   const cards=list.filter(i=>!i.system).sort((a,b)=>rank(a)-rank(b))
+   scene('应用商店','<section class="store"><div class="shopHero">'+icon('shopping-bag')+'<div><b>口袋手机 · v1.0.0</b><small>卸载保留数据，可随时装回</small></div></div>'+
     '<button id="customApp">'+icon('plus')+' 添加自定义应用</button><form id="addWeb" hidden><input name="name" required maxlength="16" placeholder="应用名称"><input type="url" required name="url" placeholder="公开网页 https://…">'+
     '<div class="row"><select name="icon" aria-label="图标"><option value="globe-2">地球</option><option value="heart">爱心</option><option value="compass">指南针</option><option value="smile">笑脸</option><option value="sparkles">星光</option></select><button type="button" id="webIcon">选图</button>'+fileInput+'<button class="primary">添加</button></div></form>'+
     '<div class="row"><b>功能中心</b><small>已安装 '+cards.filter(a=>a.installed).length+' 个</small></div>'+
-    cards.map(a=>'<div class="shopItem">'+tile(a,home.skin(),ui)+'<div><b>'+esc(a.name)+'</b><small>'+(a.web?'自定义网页':a.plugin?'扩展应用':a.installed?'已安装':'内置应用')+'</small></div><button data-install="'+a.id+'" class="'+(a.installed?'':'primary')+'">'+(a.installed?'卸载':'安装')+'</button></div>').join('')+'</section>')
+    cards.map(a=>'<div class="shopItem">'+tile(a,home.skin(),ui)+'<div><b>'+esc(a.name)+'</b><small>'+(a.id==='study'?'便签、记忆与专注':a.id==='arcade'?'五子棋和四子棋':a.web?'自定义网页':a.plugin?'扩展应用':a.installed?'已安装':'内置应用')+'</small></div><button data-install="'+a.id+'" class="'+(a.installed?'':'primary')+'">'+(a.installed?'卸载':'安装')+'</button></div>').join('')+'</section>')
    const form=$('#addWeb')
    bind('#customApp',()=>{form.hidden=!form.hidden;if(!form.hidden)form.elements.name.focus()})
    bind('#webIcon',()=>form.querySelector('[type=file]').click())

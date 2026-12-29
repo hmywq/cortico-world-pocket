@@ -1,0 +1,57 @@
+/* The clock stays legible across light, dark and photographic wallpapers. */
+#focusSlot{margin:3px 0 11px}
+.readingClock,#buddySlot{isolation:isolate;position:relative;overflow:hidden;border:1px solid #fff6;border-radius:23px;color:white;
+ background:radial-gradient(ellipse at 112% 6%,#f5c29d90,transparent 62%),linear-gradient(121deg,#213f56,#337374);box-shadow:var(--edge-lit)}
+.readingClock{padding:12px 15px 11px 19px;display:flex;align-items:center;justify-content:space-between;gap:5px}
+.readingClock:before,.readingClock:after{content:"";position:absolute;z-index:-1;pointer-events:none}
+.readingClock:before{width:146px;height:146px;border-radius:50%;right:22%;top:15%;background:repeating-radial-gradient(circle,#fff2 0 1px,transparent 1px 10px);mask-image:linear-gradient(80deg,transparent,#000)}
+.readingClock:after{inset:auto 0 0;height:50%;clip-path:polygon(0 76%,12% 52%,28% 65%,51% 5%,69% 53%,92% 8%,100% 30%,100% 100%,0 100%);background:linear-gradient(160deg,#14455733,#183747a8)}
+.screen #view .readingClock small{display:flex;align-items:center;gap:5px;color:#e0f8f0;font-size:11px;line-height:1.5}
+.readingClock small svg{width:14px}
+.readingClock strong{display:block;font-size:clamp(19px,6.6cqw,27px);font-weight:600;margin:5px 0;letter-spacing:.03em}
+.readingClock strong[data-duration]{font:600 clamp(23px,8cqw,34px)/1.1 'Segoe UI',sans-serif;letter-spacing:.02em}
+.clockActions{display:grid;gap:4px;min-width:98px}
+.screen #view .clockActions button,.clockActions label{border:0;color:white;background:#ffffff20;padding:6px 8px;border-radius:12px;font-size:12px;text-align:center}
+.screen #view .clockActions label{padding:2px 5px}
+.screen #view .clockActions input{display:inline-block;background:transparent;color:white;width:56px;padding:2px 0;font-size:16px;font-weight:700;border:none;text-align:center}
+.screen #view .clockActions :is(#startFocus,#resumeFocus){color:#153c47;background:#effbef}
+.screen #view .clockActions button:last-child{background:none;color:#fff7de;font-size:11px}
+.shelves{display:grid;grid-template-columns:1fr 1fr;gap:4px;padding:4px;background:var(--glass);border-radius:16px;margin:0 0 10px}
+.screen #view .shelves button{background:none;border:0;border-radius:13px;padding:9px 2px;color:var(--muted)}
+.screen #view .shelves [aria-pressed=true]{background:#27645e;color:#fff;box-shadow:0 4px 8px -5px #195244}
+.screen #view .shelves [data-shelf=memory][aria-pressed=true]{background:#58489d}
+.screen #view:has(.shelves) .boundary{display:block;color:var(--muted);font-size:11px;margin:6px 2px}
+.screen #view:has(.shelves) .entry{border-left:3px solid #52af97;padding:10px 13px}
+.screen #view:has(.shelves) .journal{padding:10px 12px}
+.screen #view:has(.shelves) .tools button{padding:7px 9px;font-size:12px}
+#buddySlot{background:linear-gradient(110deg,#221f43b8,#24435394);flex:none;backdrop-filter:var(--frost);margin:0 2px clamp(10px,2.6cqh,20px)}
+#buddySlot.second{display:none}
+.screen #view #buddySlot button{display:block;width:100%;background:none;border:0;border-radius:0;color:#fff;text-align:left;padding:10px 13px}
+.buddyTop{display:flex;gap:10px;align-items:center}
+.puff{width:44px;height:44px;flex:none}
+.buddyCopy{display:grid;gap:3px;flex:1;min-width:0}
+.screen #view .buddyCopy small{color:#d7eeee;font-size:11px;font-weight:500;white-space:nowrap}
+.buddyCopy strong{font-size:clamp(12px,4cqw,16px);font-weight:650;font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.whisper{padding:8px 10px;border-radius:14px 14px 14px 2px;background:#fff4dc;color:#513b54;font-size:12px;white-space:nowrap}
+.six{display:grid;grid-template-columns:repeat(6,1fr);margin:9px 2px 0;gap:12px}
+.six span{display:grid;gap:4px;text-align:center;font:500 10px/1.1 system-ui;color:#f5f0ff}
+.six b{font-size:13px;color:#fff}
+.six i{height:4px;border-radius:5px;background:linear-gradient(90deg,#9ce9d3 var(--v),#ffffff36 var(--v))}
+.six span:nth-child(3) i,.six span:nth-child(4) i{background:linear-gradient(90deg,#ffca9d var(--v),#ffffff36 var(--v))}
+.screen #view #buddySlot #buddyFoot{display:flex;gap:6px;border-top:1px solid #ffffff29;padding:6px 16px;font-size:11px;font-weight:550}
+#buddyFoot span{margin-left:auto}
+#buddyFoot svg.lucide{width:14px;height:14px}
+.screen #view .curtain{backdrop-filter:blur(14px) saturate(145%)}
+#companionPrefs:not(:empty){display:grid;gap:5px;margin:12px 0;padding:15px;background:var(--glass);border-radius:20px}
+.screen #view #companionPrefs button{padding:6px 0;justify-content:space-between;background:none;color:var(--ink);border:0;font-weight:500}
+#companionPrefs i{width:34px;height:20px;padding:3px;background:#9495ac;border-radius:15px}
+#companionPrefs i:before{content:'';display:block;background:white;width:14px;height:14px;border-radius:50%}
+#companionPrefs [aria-checked=true] i{background:#32796f}
+#companionPrefs [aria-checked=true] i:before{transform:translateX(14px)}
+#companionPrefs small{font-size:11px;line-height:1.6;color:var(--muted)}
+@container (max-height:490px){
+ #buddySlot{margin-bottom:6px}
+ .screen #view #buddySlot button{padding:6px 12px}
+ .puff{width:32px;height:32px}
+ .six{margin-top:4px}
+}

@@ -1,4 +1,6 @@
 import type {WorldHost} from 'cortico/core/types.ts'
+import type {Arcade} from './arcade.ts'
+import type {Companion} from './companion.ts'
 import type {Cinema} from './cinema.ts'
 import {Cowatch,type Progress} from './cowatch.ts'
 import {decodeShot,type Media} from './edge.ts'
@@ -32,6 +34,8 @@ export class PocketSession {
   db?:Notes
   album!:Album
   cinema!:Cinema
+  companion!:Companion
+  arcade!:Arcade
   music?:Music
   stickers?:Stickers
   inbox!:QqPhone
@@ -110,7 +114,10 @@ export class PocketSession {
   }
   record(kind:Activity,title=''){
     try{
-      if(this.db?.footprint.add(kind,title,this.ctx.cfg.hidePrivate)&&kind!=='qq')this.send({type:'footprint'})
+      if(this.db?.footprint.add(kind,title,this.ctx.cfg.hidePrivate)&&kind!=='qq'){
+        this.send({type:'footprint'})
+        void this.companion?.share(kind).catch(()=>{})
+      }
     }catch{/* Optional local history must never interrupt another tool. */}
   }
 

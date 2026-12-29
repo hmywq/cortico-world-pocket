@@ -42,7 +42,7 @@ export class Rhythm {
   stop(){clearInterval(this.timer);clearTimeout(this.finish)}
   tick(now:number){
     const {s,config:c}=this
-    if(!s.life||!c.enabled||c.quiet||this.busy||this.held||s.ctx.cfg.hidePrivate||s.badge||s.qq.state())return
+    if(!s.life||s.companion?.busy||s.arcade?.playing||!c.enabled||c.quiet||this.busy||this.held||s.ctx.cfg.hidePrivate||s.badge||s.qq.state())return
     if(s.phone.state().phase!=='rest'||s.phone.state().pinned||!['idle','sit','look','stand'].includes(s.phone.state().mode))return
     if(s.together.state().enabled||s.desktop?.webOpen||s.player.state()||s.music?.page().status==='playing')return
     const hour=(new Date(now).getUTCHours()+8)%24

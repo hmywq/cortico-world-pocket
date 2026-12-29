@@ -18,6 +18,8 @@ const installed=[
   {id:'footprint',name:'足迹',icon:'footprints',actions:{}},
   {id:'cinema',name:'小电视',icon:'tv-minimal-play',actions:{cinema:'do: list offset? / search q / play id 或 bvid / shape mode=portrait|landscape|theater / note text / frame'}},
   {id:'qq',name:'QQ',icon:'message-circle',actions:{}},
+  {id:'study',name:'口袋书房',icon:'book-open',actions:{}},
+  {id:'arcade',name:'口袋游乐厅',icon:'gamepad-2',actions:{}},
   {id:'store',name:'应用商店',icon:'shopping-bag',actions:{apps:'offset? 只列已安装应用'}},
   {id:'about',name:'设置',icon:'smartphone',actions:{rename:'name',set_wallpaper:'wall=xingli/mist/aurora/sunset/dust'}}
 ] as const
@@ -101,12 +103,12 @@ export class PhoneApps {
     const {run,render,...meta}=input
     const desc=app.parse(meta)
     const {id,actions}=desc
-    if(blocked(id)||id.startsWith('web_')||this.extra.has(id)||this.known(id)&&id!=='qq'||typeof run!=='function'||typeof render!=='function'||
+    if(blocked(id)||id.startsWith('web_')||this.extra.has(id)||this.known(id)&&id!=='qq'&&id!==slots.study||typeof run!=='function'||typeof render!=='function'||
       actions.some(a=>blocked(a.op))||new Set(actions.map(a=>a.op)).size!==actions.length)throw Error('重复或非法应用声明')
     if(listing){
       if(!this.shelf)throw Error('手机未启动')
       const seen=this.shelf.read<string[]>('offers',[])
-      if(id!=='qq'&&!seen.includes(id)){
+      if(id!=='qq'&&id!==slots.study&&!seen.includes(id)){
         this.disabled.add(id)
         this.shelf.save('disabled',[...this.disabled])
         this.shelf.save('offers',[...seen,id])

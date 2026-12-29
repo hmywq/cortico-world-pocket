@@ -1,5 +1,5 @@
 import {fileData} from './life.js'
-const tones={about:9,store:2,qq:2,notes:0,clock:6,music:4,album:8,footprint:7,stickers:3,cinema:1,browser:5,memory:7,wallpaper:5}
+const tones={study:3,arcade:4,about:9,store:2,qq:2,notes:0,clock:6,music:4,album:8,footprint:7,stickers:3,cinema:1,browser:5,memory:7,wallpaper:5}
 export const defaults=()=>({dock:['qq','cinema','browser','about'],hidden:[],order:[],names:{},icons:{},blur:0,shade:18,opacity:82,glass:54})
 export function sortedApps(list,skin){
  const rank=id=>skin.order.includes(id)?skin.order.indexOf(id):1e4
@@ -45,6 +45,7 @@ export function homeScreen(ui){
  function switchPage(p){
    page=p
    $('.widgetsPage').hidden=!page
+   $('#buddySlot').classList.toggle('second',!!page)
    $('.appgrid').hidden=!!page
    for(const b of view.querySelectorAll('[data-page]'))b.setAttribute('aria-current',String(Number(b.dataset.page)===page))
    view.scrollTop=0
@@ -57,7 +58,7 @@ export function homeScreen(ui){
    const dock=skin.dock.map(id=>list.find(a=>a.id===id))
    const note=data.items[0]
    const recent=has('notes')?'<section class="recent glass"><button class="entry" id="jot">'+icon('notebook-pen')+'<strong>'+esc(note?.text.slice(0,48)||'随手记一点…')+'</strong></button><button class="bare" id="first" aria-label="新建便签">'+icon('plus')+'</button></section>':''
-   scene('主屏幕','<div class="appgrid">'+list.filter(a=>!dock.includes(a)).map(launch).join('')+'</div>'+
+   scene('主屏幕','<section id="buddySlot" hidden></section><div class="appgrid">'+list.filter(a=>!dock.includes(a)).map(launch).join('')+'</div>'+
     '<section class="widgetsPage" hidden>'+life.home(has)+recent+'<button id="editHome">'+icon('sliders-horizontal')+' 编辑桌面</button></section>'+
     '<div class="pages"><button data-page="0" aria-label="应用"></button><button data-page="1" aria-label="小组件"></button></div>'+
     '<div class="dock">'+dock.map(a=>a?launch(a):'<button class="emptyDock" aria-label="设置空槽">'+icon('plus')+'</button>').join('')+'</div>',-1)
@@ -71,7 +72,7 @@ export function homeScreen(ui){
    for(const b of view.querySelectorAll('[data-page]'))bind(b,()=>switchPage(Number(b.dataset.page)))
    bind('#jot',async()=>{await openTab('notes');await editor(note)})
    bind('#first',async()=>{await openTab('notes');await editor()})
-   ui.rename();life.bindHome()
+   ui.rename();life.bindHome();void ui.companion.refresh()
  }
  let start
  view.addEventListener('pointerdown',e=>{start=[e.clientX,e.clientY]})
