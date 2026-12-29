@@ -26,7 +26,7 @@ sealed partial class EdgeBrowser {
         return host.Equals("douyin.com",StringComparison.OrdinalIgnoreCase)||host.EndsWith(".douyin.com",StringComparison.OrdinalIgnoreCase);
     }
     bool CanRead(){
-        return !disposed&&core!=null&&navigating==0&&!douyin&&WebSurface.Public(core.Source)&&!CleanPage(core.Source);
+        return !disposed&&core!=null&&(navigating==0||documentReady&&Movie)&&!douyin&&WebSurface.Public(core.Source)&&!CleanPage(core.Source);
     }
     void CinemaAction(string op){
         if(disposed)return;
@@ -58,7 +58,6 @@ sealed partial class EdgeBrowser {
         exitDuo=Tool("单看","退出合屏",()=>CinemaAction("solo"));
         rail.Visible=false;Controls.Add(rail);rail.BringToFront();
         SizeChanged+=delegate{PlaceRail();};
-        view.Parent.ClientSizeChanged+=delegate{FitReel();};
         rail.SizeChanged+=delegate{PlaceRail();};
         view.Parent.ClientSizeChanged+=delegate{FitReel();};
     }
@@ -128,7 +127,7 @@ sealed partial class EdgeBrowser {
         if(a.op=="pause"||a.op=="resume"||a.op=="align"||a.op=="hold")await Transport(a.op,a.seconds);
     }
     void MediaStatus(Dictionary<string,object> data){
-        if(DateTime.UtcNow<bubbleUntil)return;
+        if(DateTime.UtcNow<bubbleUntil||rescue.Visible)return;
         if(confirmInvite){confirmInvite=false;invite.Text="邀请";invite.AccessibleName="叫主人一起看";}
         site.Text=badge+"   ·   "+TimeSpan.FromSeconds(Convert.ToDouble(data["seconds"])).ToString(@"mm\:ss")+
             " / "+TimeSpan.FromSeconds(Convert.ToDouble(data["duration"])).ToString(@"mm\:ss");

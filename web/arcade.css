@@ -1,3 +1,9 @@
+.miniCards,.miniGrid{display:grid;grid-template-columns:repeat(var(--cols,2),minmax(0,1fr));gap:9px}
+.screen #view .miniCard{display:grid;gap:6px;text-align:left;justify-items:start;padding:15px;white-space:normal}
+.miniCard strong{font-size:17px}
+.miniGrid{margin:16px 0}
+.screen #view .miniGrid button{aspect-ratio:1;min-width:0;font-size:clamp(18px,7cqw,32px);border-radius:15px;color:var(--accent);background:var(--glass);padding:2px}
+.screen #view .miniGrid button:disabled{opacity:1;background:var(--soft)}
 .arcade,.pairing,.match{display:grid;gap:12px}
 .gameCover{position:relative;isolation:isolate;overflow:hidden;border-radius:23px;border:1px solid #ffffff69;box-shadow:var(--edge-lit);padding:16px 14px;color:white}
 .gameCover.gomoku{background:radial-gradient(ellipse at right bottom,#68b5a066,transparent 62%),linear-gradient(125deg,#25384e,#355a59)}
@@ -7,6 +13,7 @@
 .screen #view .gameCover p{color:#ffffffdb;font-size:11px;margin:4px 0 13px}
 .screen #view .gameCover button{padding:7px 11px;font-size:12px;background:#ffffff23;border-color:#ffffff5c;border-radius:15px;color:#fff}
 .screen #view .gameCover [data-solo]{background:#fff5de;color:#34304b;margin-right:6px}
+.screen #view .gameCover [data-versus]{margin-right:6px}
 .gameArt{position:absolute;width:44%;top:21%;right:-6%;display:grid;grid-template-columns:repeat(5,1fr);gap:3%;padding:4%;background:#efcb94;transform:rotate(-16deg);z-index:-1;border-radius:14px;box-shadow:0 5px #ba895c,0 20px 35px #14113455}
 .gameArt i{width:100%}
 .gameArt.gomoku{background:repeating-linear-gradient(90deg,transparent 0 19%,#86543255 19% 20%),repeating-linear-gradient(0deg,transparent 0 19%,#86543255 19% 20%),#efcb94;background-position:center}

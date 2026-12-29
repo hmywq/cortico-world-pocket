@@ -8,6 +8,7 @@ import type {Shelf} from './shelf.ts'
 
 const types:Record<string,string>={'.mp4':'video/mp4','.m4v':'video/mp4','.webm':'video/webm',
   '.ogv':'video/ogg','.ogg':'video/ogg','.mkv':'video/x-matroska','.mov':'video/quicktime'}
+const audioTypes:Record<string,string>={'.mp3':'audio/mpeg','.m4a':'audio/mp4','.wav':'audio/wav','.flac':'audio/flac','.ogg':'audio/ogg'}
 const ext=(name:string)=>extname(name).toLowerCase()
 export type Film={id:string,title:string,type:'local'|'direct'|'bili'|'site',url?:string,bvid?:string,page?:number}
 type Entry={root:string,path:string,stamp:string,film:Film}
@@ -27,9 +28,9 @@ async function directory(input:string){
   if(relative(full,await realpath(full)))throw invalid()
   return full
 }
-async function check(root:string,file:string){
+async function check(root:string,file:string,formats=types){
   const sub=relative(root,file)
-  if(!sub||isAbsolute(sub)||sub.startsWith('..'+sep)||sub.includes(':')||!types[ext(file)])throw invalid()
+  if(!sub||isAbsolute(sub)||sub.startsWith('..'+sep)||sub.includes(':')||!formats[ext(file)])throw invalid()
   await directory(dirname(file))
   if(relative(file,await realpath(file)))throw invalid()
   const info=await lstat(file,{bigint:true})
@@ -53,9 +54,13 @@ export class Library {
   private local:string
   private roots:Folder[]
   private uploads=new Map<string,{name:string,size:number,expires:number}>()
-  constructor(root:string,private shelf:Shelf){
-    this.local=resolve(root,'movies')
-    this.roots=shelf.read<Folder[]>('folders',[])
+  private formats
+  private names
+  constructor(root:string,private shelf:Shelf,audio=false){
+    this.formats=audio?audioTypes:types
+    this.names=audio?'audio_names':'movie_names'
+    this.local=resolve(root,audio?'music':'movies')
+    this.roots=audio?[]:shelf.read<Folder[]>('folders',[])
   }
   folders(){return this.roots.map(f=>({id:f.id,name:basename(f.path)}))}
   async mount(path:string){
@@ -73,8 +78,8 @@ export class Library {
   }
   async scan(){
     const version=++this.version
-    const next=new Map<string,Entry>()
-    const labels=this.shelf.read<Record<string,string>>('movie_names',{})
+    const next=new Map<string,Entry>(),formats=this.formats
+    const labels=this.shelf.read<Record<string,string>>(this.names,{})
     let budget=6000
     async function visit(root:string,dir:string,depth:number){
       await directory(dir)
@@ -83,8 +88,8 @@ export class Library {
         if(d.isSymbolicLink()||d.name.startsWith('.'))continue
         const path=join(dir,d.name)
         if(d.isDirectory()&&depth<5){await visit(root,path,depth+1).catch(()=>{});continue}
-        if(!d.isFile()||!types[ext(path)])continue
-        const info=await check(root,path).catch(()=>null)
+        if(!d.isFile()||!formats[ext(path)])continue
+        const info=await check(root,path,formats).catch(()=>null)
         if(!info)continue
         const id=key(path+'|'+stamp(info))
         const title=(labels[d.name]??basename(d.name,extname(d.name))).slice(0,90)
@@ -101,7 +106,7 @@ export class Library {
   }
   get(id:string){return this.entries.get(id)?.film}
   prepare(name:string,size:number){
-    if(name!==basename(name)||!types[ext(name)]||!Number.isSafeInteger(size)||size<1||size>32*1024**3)throw invalid()
+    if(name!==basename(name)||!this.formats[ext(name)]||!Number.isSafeInteger(size)||size<1||size>32*1024**3)throw invalid()
     for(const [id,item] of this.uploads)if(item.expires<Date.now())this.uploads.delete(id)
     if(this.uploads.size>=8)throw Error('请先完成当前导入')
     const id=randomUUID()
@@ -119,26 +124,26 @@ export class Library {
       await pipeline(req,createWriteStream(tmp,{flags:'wx',mode:0o600}))
       if((await lstat(tmp)).size!==task.size)throw invalid()
       await rename(tmp,target)
-      const labels=this.shelf.read<Record<string,string>>('movie_names',{})
+      const labels=this.shelf.read<Record<string,string>>(this.names,{})
       labels[name]=basename(task.name,extname(task.name)).slice(0,90)
-      this.shelf.save('movie_names',labels)
+      this.shelf.save(this.names,labels)
       await this.scan()
-      return key(target+'|'+stamp(await check(this.local,target)))
+      return key(target+'|'+stamp(await check(this.local,target,this.formats)))
     }finally{await unlink(tmp).catch(()=>{})}
   }
   async stream(id:string,req:IncomingMessage,res:ServerResponse){
     const e=this.entries.get(id)
-    if(!e||stamp(await check(e.root,e.path))!==e.stamp)throw invalid()
+    if(!e||stamp(await check(e.root,e.path,this.formats))!==e.stamp)throw invalid()
     const file=await open(e.path,'r')
     try{
       const s=await file.stat({bigint:true})
       if(!s.isFile()||s.nlink!==1n||stamp(s)!==e.stamp||this.entries.get(id)?.stamp!==e.stamp||
-         stamp(await check(e.root,e.path))!==e.stamp)throw invalid()
+         stamp(await check(e.root,e.path,this.formats))!==e.stamp)throw invalid()
       const size=Number(s.size),range=byteRange(req.headers.range,size)
       res.setHeader('Accept-Ranges','bytes')
       if(!range){res.writeHead(416,{'Content-Range':'bytes */'+size}).end();return}
       const {start,end}=range
-      res.setHeader('Content-Type',types[ext(e.path)])
+      res.setHeader('Content-Type',this.formats[ext(e.path)])
       res.setHeader('Content-Length',end-start+1)
       if(req.headers.range)res.setHeader('Content-Range','bytes '+start+'-'+end+'/'+size)
       res.writeHead(req.headers.range?206:200)

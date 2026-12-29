@@ -303,7 +303,7 @@ export class BiliClient {
     return parseSubtitleTracks(response.body);
   }
 
-  async search(query: string, page: number, operation: ReadOperation): Promise<Material> {
+  async search(query: string, page: number, operation: ReadOperation, music=false): Promise<Material> {
     if (typeof query !== 'string' || !query.trim() || [...query].length > 240) throw new ReadError('invalid_input', '搜索词需为1–240字符。');
     if (!this.visitor || this.visitor.expiresAtMs <= Date.now()) {
       const spi = await this.json(operation, API + '/x/frontend/finger/spi', host => host === 'api.bilibili.com');
@@ -312,7 +312,7 @@ export class BiliClient {
       if (!biliVisitorCookie.test(cookie)) throw new ReadError('protocol_error', '未取得B站公开访客标识。' + searchFallback);
       this.visitor = { cookie, expiresAtMs: Date.now() + 3600000 };
     }
-    const url = await this.signed(operation, '/x/web-interface/wbi/search/type', { keyword: query, search_type: 'video', page, page_size: 20 });
+    const url = await this.signed(operation, '/x/web-interface/wbi/search/type', { keyword: query, search_type: 'video', page, page_size: 20, ...(music?{tids:3}:{}) });
     const result = await this.json(operation, url, host => host === 'api.bilibili.com', true, this.visitor.cookie);
     const data = object(result.data);
     const entries = data.numResults === 0 ? [] : data.result;

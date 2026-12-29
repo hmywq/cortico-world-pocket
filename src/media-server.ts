@@ -36,7 +36,12 @@ export class MediaServer {
     this.serve(req,res).catch(()=>{if(res.headersSent)res.destroy();else res.writeHead(404).end()})
   })
   private origin=''
-  constructor(private library:Library){}
+  constructor(private library:Library,private audio?:Library){}
+  audioUpload(id:string){return this.origin+this.prefix+'audio-upload/'+id}
+  audioUrl(id:string){
+    if(!this.audio?.get(id))throw denied()
+    return this.origin+this.prefix+'audio/'+id
+  }
   async start(){
     this.server.listen(0,'127.0.0.1')
     await once(this.server,'listening')
@@ -79,14 +84,17 @@ export class MediaServer {
       res.writeHead(204,{'Access-Control-Allow-Headers':'Content-Type, Range','Access-Control-Allow-Methods':'GET, HEAD, POST'}).end()
       return
     }
-    const m=/^(local|upload|source)\/([0-9a-f-]{24,36})$/.exec(path.slice(this.prefix.length))
+    const m=/^(local|upload|source|audio-upload|audio)\/([0-9a-f-]{24,36})$/.exec(path.slice(this.prefix.length))
     if(!m)throw denied()
-    if(m[1]==='upload'&&req.method==='POST'){
-      const id=await this.library.upload(m[2],req)
+    if((m[1]==='upload'||m[1]==='audio-upload')&&req.method==='POST'){
+      const bank=m[1]==='upload'?this.library:this.audio
+      if(!bank)throw denied()
+      const id=await bank.upload(m[2],req)
       res.writeHead(201,{'Content-Type':'application/json'}).end(JSON.stringify({id}))
       return
     }
     if(req.method!=='HEAD'&&req.method!=='GET'){res.writeHead(405).end();return}
+    if(m[1]==='audio'&&this.audio)return this.audio.stream(m[2],req,res)
     if(m[1]==='local')return this.library.stream(this.localIds.get(m[2])??'',req,res)
     const address=this.links.get(m[2])
     if(!address||m[1]!=='source')throw denied()

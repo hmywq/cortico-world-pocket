@@ -1,3 +1,4 @@
+import {SongSource} from './song-source.ts'
 import {readImage} from './album.ts'
 import {Comments} from './danmaku.ts'
 import { z } from 'zod'
@@ -87,7 +88,8 @@ export class Reader {
   private cache=new SnapshotCache()
   private subtitles?:{id:string,until:number,material:Material}
   private image?:{ref:string,data:NonNullable<Material['image']>}
-  constructor(private client=new PublicClient()){}
+  readonly songs:SongSource
+  constructor(private client=new PublicClient()){this.songs=new SongSource(client)}
   clear(){this.comments=undefined;this.cache.clear();this.image=undefined;this.subtitles=undefined;this.bili=undefined}
   pageUrl(ref:string){
     try{return this.cache.source(ref,SURFING_DEFAULTS).url}
@@ -111,6 +113,27 @@ export class Reader {
     if(!rows.length&&normal(query)!==normal(card))rows=await matches(card)
     if(rows.length!==1)throw Error('未唯一匹配标题和 UP 主，请用 bili 搜索后确认')
     return String((rows[0] as Record<string,unknown>).bvid)
+  }
+  async availability(bvid:string,signal:AbortSignal){
+    if(!/^BV[A-Za-z0-9]{10}$/.test(bvid))return
+    const op=this.client.operation({requestTimeoutMs:2800,maxDownloadBytes:700000},signal)
+    try{
+      const r=await op.get('https://api.bilibili.com/x/web-interface/view?bvid='+bvid,
+        {allowHost:h=>h==='api.bilibili.com',headers:{referer:'https://www.bilibili.com/'}})
+      if(r.status!==200)return
+      const data=JSON.parse(r.body.toString())
+      if([-400,-404,62002,62004].includes(data.code))return {unavailable:true,title:''}
+      if(data.code===0&&data.data?.bvid===bvid)return {unavailable:false,title:String(data.data.title??'').slice(0,90)}
+    }catch{/* A catalogue outage must not stop the official player. */}
+    finally{op.close()}
+  }
+  async musicVideos(q:string,signal:AbortSignal){
+    this.bili??=new (await import('./surf/bili.ts')).BiliClient()
+    const op=this.client.operation({requestTimeoutMs:5000,maxDownloadBytes:1400000},signal)
+    try{
+      const page=await this.bili.search(q,1,op,true)
+      return page.units.flatMap(u=>u.kind==='result'?[u.value]:[])
+    }finally{op.close()}
   }
   async cover(bvid:string,signal:AbortSignal){
     const url=this.bili?.cover(bvid)
@@ -157,7 +180,7 @@ export class Reader {
     if(a.kind!=='page'&&(a.mode||a.pageRef||a.linkId)||a.kind!=='comments'&&(a.root||a.rpid||a.sort)
       ||a.kind!=='subtitles'&&(a.p||a.cid)||a.kind!=='search'&&a.sources||a.cursor&&(a.page||a.offset!=null||a.mode||a.linkId))
       throw Error('请沿用原目标续读，切换模式或页码时不带 cursor')
-    const op=this.client.operation({requestTimeoutMs:24000,maxDownloadBytes:8*1024*1024},signal)
+    const op=this.client.operation({requestTimeoutMs:a.kind==='bili'?7500:24000,maxDownloadBytes:8*1024*1024},signal)
     const config=SURFING_DEFAULTS
     const store=(m:Material)=>{
       op.signal.throwIfAborted()

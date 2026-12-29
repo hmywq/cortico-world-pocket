@@ -1,11 +1,12 @@
+import {modePicker,watchSelection} from './watch.js'
 import {captureFrame,time,webFrame} from './controls.js'
 
-export function reelMenu(ui,call,{folders,films,tools},refresh,library){
+export function reelMenu(ui,call,{folders,films,tools,interest},refresh,library){
  const {$,bind,esc,toast,icon,drawIcons}=ui
- const categories=['萌宠','搞笑','二次元','风景']
+ const categories=[...new Set([interest,'萌宠','搞笑','二次元','风景'].filter(Boolean))]
  $('#cinemaExtra').innerHTML='<section class="reelMenu"><header><small>POCKET REELS</small><h2>口袋刷刷</h2><span>向上划看下一条 · 静音开场</span>'+icon('smartphone')+'</header>'+
-  '<form id="reelSearch"><b>B 站 · 三分钟以内</b><div class="row"><input required maxlength="48" aria-label="短片关键词" placeholder="搜点喜欢的…"><button>开刷</button></div>'+
-  '<div class="pairs">'+categories.map(q=>'<button type="button" data-reel="'+q+'">'+q+'</button>').join('')+'</div></form>'+
+  '<button id="featured" class="primary">直接刷 B 站精选</button><form id="reelSearch"><b>B 站 · 三分钟以内</b><div class="row"><input required maxlength="48" aria-label="短片关键词" placeholder="搜点喜欢的…"><button>开刷</button></div>'+
+  '<div class="pairs">'+categories.map(q=>'<button type="button" data-reel="'+esc(q)+'">'+esc(q)+'</button>').join('')+'</div></form>'+
   '<section><b>本地 · '+films.length+' 条</b><div class="row"><select id="reelFolder" aria-label="刷片目录"><option value="">全部片库</option>'+
    folders.map(f=>'<option value="'+esc(f.id)+'">'+esc(f.name)+'</option>').join('')+'</select><button id="localReel">'+icon('play')+' 本地开刷</button></div>'+tools+'</section>'+
   '<p role="status" id="reelMessage">支持滚轮、上下键和拖动</p></section>'
@@ -23,6 +24,7 @@ export function reelMenu(ui,call,{folders,films,tools},refresh,library){
    }catch{msg.textContent='片源暂时无法打开，可改看本地片库。'}
    finally{busy=false}
  }
+ bind('#featured',()=>start({source:'featured'}))
  for(const q of categories)bind('[data-reel="'+q+'"]',()=>start({source:'bili',q:q+' 竖屏'}))
  $('#reelSearch').onsubmit=e=>{e.preventDefault();void start({source:'bili',q:$('#reelSearch input').value})}
  bind('#localReel',()=>{
@@ -76,7 +78,7 @@ export function reelPlayer(ui,shape,state,back){
    '<div class="reelTop">'+b('reelBack','chevron-left','返回')+'<strong>口袋刷刷</strong><small>'+(reel.index+1)+' / '+reel.total+'</small></div>'+
    '<aside>'+b('reelPrev','arrow-up','上一条')+b('reelNext','arrow-down','下一条')+
    (local?b('reelToggle','pause','暂停')+b('reelSound','volume-x','开声')+'<button id="reelSpeed" aria-label="切换倍速">1×</button>'+
-    b('reelSnap','camera','抓拍')+b('togetherFilm','sparkles','陪看'):'')+'</aside>'+
+    b('reelSnap','camera','抓拍')+modePicker(state.watch):'')+'</aside>'+
    '<footer><small>'+esc(reel.stroll?'空闲小憩 · 静音':reel.label)+'</small><strong>'+esc(film.title)+'</strong><span></span></footer>'+
    '<progress value="0" max="1"></progress></div></section>',0)
  const box=$('.reelBox'),v=$('.reelBox video'),progress=$('.reelBox progress'),tip=$('.reelBox footer span')
@@ -121,7 +123,7 @@ export function reelPlayer(ui,shape,state,back){
      drawIcons()
    })
    bind('#reelSnap',async()=>{await api('capture');toast('剧照已保存')})
-   bind('#togetherFilm',()=>call('toggle',{on:$('#togetherFilm').getAttribute('aria-pressed')!=='true'}))
+   watchSelection($,call,toast)
    v.src=state.src;void v.play().catch(()=>{tip.textContent='轻点播放继续'})
  }else if(!desktop){
    try{box.prepend(webFrame(state.src,film.title));tip.textContent='在 Windows 手机上可自动连播与抓拍'}

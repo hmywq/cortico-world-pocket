@@ -15,6 +15,7 @@ sealed class PocketPlayer : Form {
     readonly Timer clock = new Timer { Interval = 950 };
     readonly JavaScriptSerializer json = new JavaScriptSerializer { MaxJsonLength = 410000 };
     readonly string address, storage, proxy;
+    readonly bool direct,local;
     CoreWebView2 core;
     bool busy, closing, observed, released;
     readonly TaskCompletionSource<bool> drained = new TaskCompletionSource<bool>();
@@ -27,7 +28,7 @@ sealed class PocketPlayer : Form {
 
     [STAThread] static void Main(string[] args) {
         int part;
-        if ((args.Length!=5 || args[4]!="music") || !Regex.IsMatch(args[0], @"\ABV[0-9a-zA-Z]{10}\z") ||
+        if ((args.Length!=5 || args[4]!="music") || !Regex.IsMatch(args[0], @"\A(?:BV[0-9a-zA-Z]{10}|ne:[1-9]\d{0,14}|http://127\.0\.0\.1:[1-9]\d{0,4}/media/[a-f0-9-]{36}/audio/[0-9a-f]{24})\z") ||
             !int.TryParse(args[1], out part) || part < 1 || part > 10000 || !Path.IsPathRooted(args[2])) return;
         SetProcessDPIAware();
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
@@ -39,7 +40,9 @@ sealed class PocketPlayer : Form {
     PocketPlayer(string bv,int part,string data,string gateway) {
         proxy=gateway;
         storage=data;
-        address="https://player.bilibili.com/player.html?bvid="+bv+"&p="+part+"&autoplay=1&muted=0&danmaku=0&refer=0";
+        local=bv.StartsWith("http:");
+        direct=local||bv.StartsWith("ne:");
+        address=local?bv:direct?"https://music.163.com/song/media/outer/url?id="+bv.Substring(3)+".mp3":"https://player.bilibili.com/player.html?bvid="+bv+"&p="+part+"&autoplay=1&muted=0&danmaku=0&refer=0";
         StartPosition=FormStartPosition.Manual;
         view.Dock=DockStyle.Fill;Controls.Add(view);
         ShowInTaskbar=false;FormBorderStyle=FormBorderStyle.None;Opacity=0;
@@ -76,16 +79,20 @@ sealed class PocketPlayer : Form {
     }
     async void OpenPlayer(){
         try{
-            var env=await CoreWebView2Environment.CreateAsync(null,storage,WebSurface.Options(proxy));
+            var options=local?new CoreWebView2EnvironmentOptions("--no-proxy-server"):WebSurface.Options(proxy);
+            options.AdditionalBrowserArguments+=" --autoplay-policy=no-user-gesture-required";
+            var env=await CoreWebView2Environment.CreateAsync(null,storage+(local?"-local":""),options);
             if(closing)return;
             await view.EnsureCoreWebView2Async(env);
             if(closing)return;
             environment=env;
             environment.BrowserProcessExited+=(s,e)=>drained.TrySetResult(true);
             core=view.CoreWebView2;
-            WebSurface.Protect(core);
+            string document=direct?(local?address+"/player":"https://pocket.invalid/music"):null;
+            WebSurface.Protect(core,local?address:null,document,address);
             core.NewWindowRequested+=(s,e)=>e.Handled=true;
             core.NavigationStarting+=(s,e)=>{
+                if(direct){e.Cancel=e.Uri!=document;return;}
                 Uri u;
                 if(!Uri.TryCreate(e.Uri,UriKind.Absolute,out u)||u.Scheme!="https"||u.Host!="player.bilibili.com"||
                    !u.IsDefaultPort||u.AbsolutePath!="/player.html")e.Cancel=true;
@@ -94,9 +101,9 @@ sealed class PocketPlayer : Form {
                 if(!e.IsSuccess&&!closing){Report(new { error="navigation" });}
             };
             core.ProcessFailed+=(s,e)=>{if(!closing){Report(new {error="runtime"});}};
-            await core.AddScriptToExecuteOnDocumentCreatedAsync("document.addEventListener('loadedmetadata',e=>{if(e.target instanceof HTMLVideoElement)e.target.volume=0.25},true)");
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("document.addEventListener('loadedmetadata',e=>{if(e.target instanceof HTMLMediaElement)e.target.volume=0.25},true)");
             if(closing)return;
-            core.Navigate(address);
+            core.Navigate(document??address);
             Report(new {ready=true});
             clock.Start();
         }catch{if(!closing){Report(new {error="webview"});Close();}}
@@ -109,7 +116,7 @@ sealed class PocketPlayer : Form {
             if(op=="mute"||op=="sound"){
                 core.IsMuted=op=="mute";
 
-                if(!core.IsMuted)await core.ExecuteScriptAsync("document.querySelectorAll('video').forEach(v=>v.muted=false)");
+                if(!core.IsMuted)await core.ExecuteScriptAsync("document.querySelectorAll('video,audio').forEach(v=>v.muted=false)");
             }else{
                 string js;
                 switch(op){
@@ -117,7 +124,7 @@ sealed class PocketPlayer : Form {
                   case "pause":js="v.pause()";break;
                   default:return;
                 }
-                await core.ExecuteScriptAsync("(()=>{const v=document.querySelector('video');if(v){"+js+"}})()");
+                await core.ExecuteScriptAsync("(()=>{const v=document.querySelector('video,audio');if(v){"+js+"}})()");
             }
             Sample();
         }catch{if(!closing)Report(new {error="runtime"});}
@@ -132,18 +139,20 @@ sealed class PocketPlayer : Form {
         if(core==null||busy||closing)return;
         busy=true;
         try{
-            string raw=await core.ExecuteScriptAsync(@"(()=>{const v=document.querySelector('video');if(!v)return null;
-              return {seconds:v.currentTime,duration:Number.isFinite(v.duration)?v.duration:0,title:document.title.slice(0,120),width:v.videoWidth,height:v.videoHeight,
-                frames:v.getVideoPlaybackQuality().totalVideoFrames,paused:v.paused,muted:v.muted,volume:v.volume,ended:v.ended}})()");
+            string raw=await core.ExecuteScriptAsync(@"(()=>{const v=document.querySelector('video,audio');if(!v)return null;if(v.error)return {width:-1};
+              return {seconds:v.currentTime,duration:Number.isFinite(v.duration)?v.duration:0,title:document.title.slice(0,120),width:v.videoWidth||(v.readyState>=2?1:0),height:v.videoHeight||0,
+                frames:v.getVideoPlaybackQuality?.().totalVideoFrames||0,paused:v.paused,muted:v.muted,volume:v.volume,ended:v.ended}})()");
             if(closing)return;
             var m=json.Deserialize<Media>(raw);
+            if(m!=null&&m.width<0){clock.Stop();Report(new {error="no-media"});return;}
             if(m==null||m.width==0){
                 if((DateTime.UtcNow-opened).TotalSeconds>12){Report(new {error="no-media"});}
                 return;
             }
+            if(direct&&!local&&m.duration>0&&m.duration<=35){clock.Stop();Report(new {error="no-media"});return;}
             if(!observed){
                 observed=true;
-                await core.ExecuteScriptAsync("document.querySelectorAll('video').forEach(v=>{v.volume="+volume+"/100;v.muted=false})");
+                await core.ExecuteScriptAsync("document.querySelectorAll('video,audio').forEach(v=>{v.volume="+volume+"/100;v.muted=false})");
                 if(closing)return;
             }
             bool audio=core.IsDocumentPlayingAudio&&!core.IsMuted&&!m.muted&&m.volume>0;

@@ -27,7 +27,8 @@ sealed partial class PocketPhone : Form {
         if(m.type=="edge-control"){if(browser!=null)browser.Control(m.ticket);return;}
         if(m.type=="edge-stop"){LeaveBrowser(false);return;}
         if(m.type=="edge-cancel"){if(browser!=null)browser.Cancel(m.ticket);return;}
-        if(m.type=="edge-mode"){if(browser!=null)browser.SetMode(m.enabled);return;}
+        if(m.type=="edge-invite"){if(browser!=null)browser.Invite();return;}
+        if(m.type=="edge-mode"){if(browser!=null)browser.SetMode(m.mode??(m.enabled?"together":"quiet"));return;}
         if(m.type=="edge-saved"){if(browser!=null)browser.Saved(m.error);return;}
         if(m.type=="edge-star"){if(browser!=null)browser.SetStar(m.saved,m.error);return;}
         if(m.type!="edge"||m.action==null)return;

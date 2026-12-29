@@ -17,8 +17,10 @@ const packet=z.union([
 ])
 type Message=z.output<typeof packet>
 const input=z.discriminatedUnion('op',[
-  z.strictObject({op:z.enum(['state','leave'])}),
-  z.strictObject({op:z.enum(['host','stage','solo']),game}),
+  z.strictObject({op:z.enum(['state','leave','replay'])}),
+  z.strictObject({op:z.literal('mini'),game:z.string().max(24)}),
+  z.strictObject({op:z.literal('pick'),session,version,cell:z.int().min(0).max(35)}),
+  z.strictObject({op:z.enum(['host','stage','solo','versus']),game}),
   z.strictObject({op:z.literal('join'),code:z.string().trim().max(48)}),
   z.strictObject({op:z.literal('act'),session,version,action})
 ])
@@ -26,7 +28,8 @@ export class Arcade {
   private link=new PairLink('arcade',packet,()=>this.ready(),p=>this.receive(p),()=>this.offline())
   private board?:Board
   private seat:Seat=1
-  private mode:'idle'|'solo'|'waiting'|'online'|'lost'='idle'
+  private mode:'idle'|'solo'|'versus'|'waiting'|'online'|'lost'='idle'
+  private petGame=false
   private code?:string
   private id=''
   private pending?:Action
@@ -35,15 +38,16 @@ export class Arcade {
   private epoch=0
   private busy=false
   constructor(private s:PocketSession){}
-  get playing(){return this.mode==='waiting'||(this.mode==='online'||this.mode==='solo')&&this.board?.result===undefined}
+  get playing(){return this.s.games.playing||this.mode==='waiting'||!!this.board&&this.mode!=='lost'&&this.board.result===undefined}
+  get activity(){return this.board}
   private state(){
-    return {mode:this.mode,seat:this.seat,session:this.id,board:this.board,code:this.code,choice:this.choice}
+    return {petSolo:this.mode==='solo'&&this.petGame,games:this.s.games.list(),mini:this.s.games.state(),mode:this.mode,seat:this.seat,session:this.id,board:this.board,code:this.code,choice:this.choice}
   }
   private notify(){
     this.s.send({type:'arcade'})
   }
   stop(){
-    this.epoch++;this.link.close();clearTimeout(this.timer)
+    this.epoch++;this.s.games.clear();this.link.close();clearTimeout(this.timer);this.petGame=false;this.auto=false
     this.mode='idle';this.pending=undefined;this.code=undefined;this.board=undefined;this.id='';this.choice=undefined;this.seat=1
   }
   private offline(){
@@ -79,44 +83,78 @@ export class Arcade {
     }
   }
   private commit(seat:Seat,action:Action){
-    const b=this.board!,solo=this.mode==='solo'
+    const b=this.board!,solo=this.mode==='solo'||this.mode==='versus'
     const next=advance(b,seat,action,solo)
     if(!next)return false
     if(this.link.isHost)this.link.send({type:'state',session:this.id,seat,action,version:b.version})
     this.board=next
     if(next.result!==undefined&&b.result===undefined){
-      const result=next.result===0?'平':next.result===this.seat?'胜':'负'
-      this.s.record('game',(next.game==='four'?'四子棋':'五子棋')+' · '+(solo?'单机':'联机')+' · '+result)
+      const result=next.result===0?'平':next.result===(this.mode==='versus'?2:this.seat)?'胜':'负'
+      const name=next.game==='four'?'四子棋':'五子棋'
+      const summary=name+' · '+(this.mode==='versus'?'同屏':solo?'单机':'联机')+' · '+result
+      this.s.record('game',summary)
+      this.s.rhythm?.interests.learn('game',name)
+      if(this.petGame||this.mode==='versus')this.s.rhythm?.share('game',summary)
     }
     this.notify()
-    if(solo&&next.turn===2&&next.result===undefined){
+    clearTimeout(this.timer)
+    if(solo&&next.result===undefined&&(next.turn===2||this.auto)){
       this.timer=setTimeout(()=>{
-        if(this.board===next&&this.mode==='solo')this.commit(2,{op:'move',cell:robot(next)})
-      },360).unref()
+        if(this.board===next&&(this.mode==='solo'||this.mode==='versus')&&(next.turn===2||this.auto))
+          this.commit(next.turn,{op:'move',cell:robot(next)})
+      },this.mode==='versus'?1700:this.auto?470:360).unref()
     }
     return true
   }
-  async panel(raw:unknown){
+  private auto=false
+  async stroll(game:Game){
+    const state=await this.panel({op:'solo',game},true)
+    if(this.board!==state.board||!this.board)return
+    this.auto=true
+    this.commit(1,{op:'move',cell:robot(this.board)})
+  }
+  takeOver(){this.auto=false}
+  finishStroll(){if(this.auto){this.stop();this.notify()}}
+  async panel(raw:unknown,pet=false){
     const a=input.parse(raw)
     if(a.op==='state')return this.state()
+    if(pet&&(this.mode!=='idle'||this.s.games.state())&&!this.petGame&&this.mode!=='versus')throw Error('请保留主人当前对局')
     if(a.op==='leave'){this.stop();this.notify();return this.state()}
+    if(a.op==='mini'||a.op==='pick'||a.op==='replay'){
+      if(this.mode!=='idle'||this.busy)throw Error('请先离开上一局')
+      if(a.op==='pick'){
+        this.s.games.move(a.cell,a.version,a.session)
+        const m=this.s.games.state()
+        if(this.petGame&&m?.result)this.s.rhythm?.share('game',m.name+' · 单机 · '+m.result)
+      }
+      else{
+        const id=a.op==='mini'?a.game:this.s.games.state()?.id
+        if(!id)throw Error('请先开局')
+        this.s.games.start(id);this.petGame=pet
+      }
+      this.notify();return this.state()
+    }
+    if(this.s.games.state())throw Error('请先回到大厅')
     if(a.op==='act'){
       const b=this.board
-      if(!b||!['solo','online'].includes(this.mode)||a.session!==this.id||b.version!==a.version||
-        !advance(b,this.seat,a.action,this.mode==='solo'))throw Error('回合已变化，请核对棋盘')
+      const seat=pet&&this.mode==='versus'?2:this.seat
+      if(!b||!['solo','versus','online'].includes(this.mode)||a.session!==this.id||b.version!==a.version||
+        !advance(b,seat,a.action,this.mode!=='online'))throw Error('回合已变化，请核对棋盘')
+      if(!pet&&this.mode==='solo')this.petGame=false
+      this.takeOver()
       if(this.mode==='online'&&this.seat===2){
         if(this.pending)throw Error('等待主位确认')
         this.pending=a.action
         this.link.send({type:'request',session:this.id,version:b.version,action:a.action})
-      }else this.commit(this.seat,a.action)
+      }else this.commit(seat,a.action)
       return this.state()
     }
     if(this.busy||this.mode!=='idle')throw Error('请先离开上一局')
     this.busy=true
     const epoch=this.epoch
     try{
-      if(a.op==='solo'){
-        this.mode='solo';this.id=randomUUID();this.board=start(a.game)
+      if(a.op==='solo'||a.op==='versus'){
+        this.mode=a.op;this.id=randomUUID();this.board=start(a.game);this.petGame=pet;this.auto=false
       }else{
         const stage=a.op==='stage'?await this.s.native.stage(this.s.life!.signal):undefined
         if(epoch!==this.epoch||a.op==='stage'&&!stage)throw Error('请先连接双宠舞台')

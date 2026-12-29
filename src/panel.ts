@@ -1,3 +1,4 @@
+import {liveActivity} from './feedback.ts'
 import {z} from 'zod'
 import {readImage} from './album.ts'
 import {biliHome} from './bookmarks.ts'
@@ -45,7 +46,8 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
       if(!session.apps.has('cinema'))throw Error('请先安装小电视')
       return session.cinema.panel(arg)
     }
-    case 'state':return {standalone:session.standalone,name:db.name,apps:session.apps.list(),rev:db.rev,phone:session.phone.state(),undo:db.canUndo,video:session.player.state(),progress:session.progress(),
+    case 'interests':return session.rhythm!.interests.panel(arg)
+    case 'state':return {activity:liveActivity(session),standalone:session.standalone,name:db.name,apps:session.apps.list(),rev:db.rev,phone:session.phone.state(),undo:db.canUndo,video:session.player.state(),progress:session.progress(),
       desktop:session.desktop?.state(),windowNotice:session.desktop?.notice||undefined,cowatch:session.together.state(),framesRequested:session.frameCount,display:session.lastDisplay,
       qq:session.preview(session.qq.state()),unread:session.inbox.unread,badge:session.badge}
     case 'badge-dismiss':session.clearBadge();return true
@@ -107,7 +109,16 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
     case 'alarms':return session.cinema.dates.clocks()
     case 'window':session.desktop?.command(z.enum(['fold','unfold','scale','rotate','portrait','landscape','theater']).parse(arg.command));session.phone.touch();return true
     case 'music':{
-      if(['play','resume','next','prev'].includes(String(arg.op))&&session.phone.state().phase==='rest')session.present('music')
+      if(arg.op==='import'){
+        if(!session.apps.has('music'))throw Error('请先安装听歌')
+        return {url:session.cinema.audioImport(z.string().max(255).parse(arg.name),z.int().positive().max(200*1024*1024).parse(arg.size))}
+      }
+      if(arg.op==='official'){
+        const id=z.string().regex(/^ne:[1-9]\d{0,14}$/).parse(arg.bvid)
+        if(!session.apps.has('music')||!session.apps.has('browser'))throw Error('请先安装浏览器和听歌')
+        return session.cinema.site('https://music.163.com/song?id='+id.slice(3),'browser')
+      }
+      if(['play','playlist','resume','next','prev'].includes(String(arg.op))&&session.phone.state().phase==='rest')session.present('music')
       return session.music!.run(arg,session.life!.signal)
     }
     case 'capture':return session.capture(session.life!.signal,true)

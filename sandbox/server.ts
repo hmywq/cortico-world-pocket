@@ -95,6 +95,7 @@ const fixed:Record<string,string>={
   '/shell.js':'web/shell.js','/shell.css':'web/shell.css','/home.js':'web/home.js','/customize.js':'web/customize.js',
   '/dates.js':'web/dates.js','/reels.js':'web/reels.js','/cinema.js':'web/cinema.js','/cinema.css':'web/cinema.css','/controls.js':'web/controls.js',
   '/hls.js':'node_modules/hls.js/dist/hls.mjs', '/scenery.js':'web/scenery.js',
+  '/songbook.js':'web/songbook.js','/interests.js':'web/interests.js','/watch.js':'web/watch.js',
   '/life.js':'web/life.js','/life.css':'web/life.css',
   '/browser.js':'web/browser.js','/qq.js':'web/qq.js','/sticker-image.js':'web/sticker-image.js',
   '/stickers.js':'web/stickers.js','/sticker-tools.js':'web/sticker-tools.js',
@@ -206,7 +207,7 @@ if(smoke){
   try{
     const home=await fetch(origin)
     assert.equal(home.status,200)
-    for(const path of ['/phone.js','/notes.js','/buddy.js','/study.css','/arcade.js','/arcade.css','/browser.js','/life.js','/memory.js','/stickers.js','/qq.js','/sticker-image.js','/phone.css','/life.css','/home.js','/shell.js','/customize.js','/cinema.js','/dates.js','/reels.js','/controls.js','/scenery.js','/shell.css','/cinema.css','/glass.css','/hls.js','/xingli.webp']){
+    for(const path of ['/phone.js','/songbook.js','/watch.js','/interests.js','/notes.js','/buddy.js','/study.css','/arcade.js','/arcade.css','/browser.js','/life.js','/memory.js','/stickers.js','/qq.js','/sticker-image.js','/phone.css','/life.css','/home.js','/shell.js','/customize.js','/cinema.js','/dates.js','/reels.js','/controls.js','/scenery.js','/shell.css','/cinema.css','/glass.css','/hls.js','/xingli.webp']){
       const asset=await fetch(origin+path)
       assert.equal(asset.status,200,path)
       assert.equal(asset.headers.get('content-type'),mime[extname(path)],path)

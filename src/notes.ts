@@ -50,10 +50,18 @@ export class Notes {
       CREATE TRIGGER IF NOT EXISTS note_delete AFTER DELETE ON notes BEGIN
         DELETE FROM search WHERE rowid=old.id; END;`)
   }
-  favorites(){return this.db.prepare('SELECT * FROM favorites ORDER BY rowid DESC').all() as Track[]}
+  favorites(){
+    const extra=this.shelf.read<Record<string,Partial<Track>>>('favorite_info',{})
+    return (this.db.prepare('SELECT * FROM favorites ORDER BY rowid DESC').all() as unknown as Track[]).map(t=>({...extra[t.bvid],...t}))
+  }
   favorite(t:Track){
-    if(this.db.prepare('DELETE FROM favorites WHERE bvid=?').run(t.bvid).changes)return
+    const extra=this.shelf.read<Record<string,Partial<Track>>>('favorite_info',{})
+    if(this.db.prepare('DELETE FROM favorites WHERE bvid=?').run(t.bvid).changes){
+      if(extra[t.bvid]){delete extra[t.bvid];this.shelf.save('favorite_info',extra)}
+      return
+    }
     if(this.favorites().length>=100)throw Error('歌单已满，请先移除一首')
+    if(t.bvid.startsWith('ne:'))this.shelf.save('favorite_info',{...extra,[t.bvid]:{artwork:t.artwork,restricted:t.restricted}})
     this.db.prepare('INSERT INTO favorites VALUES(?,?,?,?)').run(t.bvid,t.title,t.author,t.duration)
   }
   theme(input:unknown={}){return theme(this.db,input)}

@@ -39,7 +39,7 @@ export function safeTitle(value:string){
   if(!s||s.length>120||/\bBV[a-zA-Z0-9]{10}\b|\bExternal Player\b/i.test(s)||/[\p{Cc}\p{Cf}@#\\/:=%?]|www|https?|\.[a-z]|[。．][a-z]|验证码|地址|密钥|私聊|电话|账号|密码|token|password|secret|cookie|登录|(?:\p{N}|[零〇一二三四五六七八九幺]){3}/iu.test(s.replace(/[\s().+_-]/g,''))||/[\p{L}\p{N}][.。．][a-z]{2}|[a-z\d_-]{28}/iu.test(s))return ''
   return [...s].slice(0,32).join('')
 }
-const summary=/^(?:(?:番茄钟|自由专注) · \d+ (?:分钟|秒)|(?:五子棋|四子棋) · (?:单机|联机) · (?:胜|负|平))$/
+const summary=/^(?:(?:番茄钟|自由专注) · \d+ (?:分钟|秒)|(?:[\p{L}\p{N} ·]{1,12}) · (?:单机|联机|同屏) · (?:胜|负|平))$/u
 const titleOf=(kind:Activity,title:string,hidden:boolean)=>kind==='focus'||kind==='game'?summary.test(title)?title:'':
   hidden||!['video','music','browser'].includes(kind)?'':safeTitle(title)
 const day=(offset:number)=>{

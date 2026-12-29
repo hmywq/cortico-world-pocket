@@ -22,15 +22,18 @@ export function arcadeView(ui){
      else toast('暂时无法开局，请回大厅重试')
    }
  }
- function lobby(){
+ function lobby(d={}){
    const cards=Object.keys(names).map(id=>'<article class="gameCover '+id+'">'+artwork(id)+
      '<div><small>'+(id==='four'?'07 × 06　重力棋盘':'11 × 11　自由落子')+'</small><h3>'+names[id]+'</h3><p>'+rules[id]+'</p>'+
-     '<button data-solo="'+id+'">'+icon('play')+' 单机</button><button data-host="'+id+'">'+icon('link')+' 联机</button></div></article>').join('')
-   scene('口袋游乐厅','<section class="arcade">'+cards+
+     '<button data-solo="'+id+'">单机</button><button data-versus="'+id+'">和她下</button><button data-host="'+id+'">联机</button></div></article>').join('')
+   const minis=(d.games||[]).map((x,i)=>'<button class="miniCard glass" data-mini="'+i+'"><strong>'+esc(x.name)+'</strong><small>'+esc(x.help)+'</small></button>').join('')
+   scene('口袋游乐厅','<section class="arcade">'+cards+'<div class="miniCards">'+minis+'</div>'+
     '<section class="pairing glass"><strong>'+icon('smartphone')+' 加入伙伴的对局</strong>'+
     '<div class="row"><input id="joinCode" type="password" autocomplete="off" spellcheck="false" aria-label="一次性配对码" maxlength="48" placeholder="粘贴一次性配对码"><button class="primary" id="join">加入</button></div>'+
     '<button id="arcadeStage">'+icon('sparkles')+' 双宠舞台自动配对</button><small>两台手机须在同一台电脑上。舞台配对先点主位，再点副位。</small></section></section>',0)
+   for(const el of view.querySelectorAll('[data-mini]'))bind(el,()=>perform('mini',{game:d.games[el.dataset.mini].id}))
    for(const el of view.querySelectorAll('[data-solo]'))bind(el,()=>perform('solo',{game:el.dataset.solo}))
+   for(const el of view.querySelectorAll('[data-versus]'))bind(el,()=>perform('versus',{game:el.dataset.versus}))
    for(const el of view.querySelectorAll('[data-host]'))bind(el,()=>host(el.dataset.host))
    bind('#join',()=>{
      const code=$('#joinCode').value.trim()
@@ -49,7 +52,7 @@ export function arcadeView(ui){
     '<button id="lobby">返回大厅</button></section>')
    for(const el of view.querySelectorAll('[data-choice]'))bind(el,()=>host(el.dataset.choice,stage))
    bind('#createRoom',()=>perform(stage?'stage':'host',{game}))
-   bind('#lobby',lobby)
+   bind('#lobby',()=>perform('state'))
  }
  function waiting(d){
    scene('口袋游乐厅','<div class="pairing glass"><strong>'+icon('link')+' '+(names[d.choice]||'正在加入')+' · 等待伙伴</strong>'+
@@ -66,14 +69,15 @@ export function arcadeView(ui){
  function game(d){
    const {board:b,seat,mode,session}=d
    const lost=mode==='lost',solo=mode==='solo',done=b.result!==undefined,turn=b.turn===seat
-   const partner=solo?'本机棋手':'伙伴'
-   const result=b.result===0?'平局':b.result===seat?'你赢了':'本局落败'
-   const message=done?result+(b.resigned?' · '+(b.resigned===seat?'你':partner)+'认输':''):lost?'连接已断开':turn?'轮到你了':partner+'思考中'
+   const partner=mode==='versus'?'桌宠':solo?'本机棋手':'伙伴'
+   const self=d.petSolo?'她':'你'
+   const result=b.result===0?'平局':b.result===seat?self+'赢了':self+'输了'
+   const message=done?result+(b.resigned?' · '+(b.resigned===seat?self:partner)+'认输':''):lost?'连接已断开':turn?'轮到'+self+'了':partner+'思考中'
    const status=lost?'已保留棋盘，可回大厅开单机局':done?b.again===seat?'已邀请，等伙伴同意':b.again?'伙伴想再来一局':'本局已记入今日足迹':rules[b.game]
    const four=b.game==='four',cols=b.width
    function cell(n,i){
      const row=Math.floor(i/cols),col=i%cols
-     const piece=n===0?'空位':n===seat?'你的棋子':partner+'的棋子'
+     const piece=n===0?'空位':n===seat?self+'的棋子':partner+'的棋子'
      const disabled=lost||done||!turn||(four?b.cells[col]:n)
      const label=four?'投到第 '+(col+1)+' 列':(row+1)+' 行 '+(col+1)+' 列，'+piece
      return '<button class="point'+(i===b.last?' last':'')+(b.line.includes(i)?' winner':'')+'" data-cell="'+(four?col:i)+'" data-piece="'+n+'" aria-label="'+label+'" '+
@@ -83,7 +87,7 @@ export function arcadeView(ui){
    const scroll=view.scrollTop
    const previous=$('.match')?.dataset.version
    scene(names[b.game],'<section class="match '+b.game+'" data-version="'+b.version+'">'+
-    '<div class="scoreline"><span><i data-piece="'+seat+'"></i>你</span><small>'+(solo?'单机':'双人')+' · 第 '+b.round+' 局</small><span>'+partner+' <i data-piece="'+(3-seat)+'"></i></span></div>'+
+    '<div class="scoreline"><span><i data-piece="'+seat+'"></i>'+self+'</span><small>'+(solo?'单机':'双人')+' · 第 '+b.round+' 局</small><span>'+partner+' <i data-piece="'+(3-seat)+'"></i></span></div>'+
     '<div class="board" role="group" aria-label="'+names[b.game]+'棋盘" style="--cols:'+cols+'">'+b.cells.map(cell).join('')+'</div>'+
     '<div class="matchInfo" aria-live="polite"><div><strong>'+message+'</strong><small>'+status+'</small></div><span>'+b.moves+' 手</span></div>'+
     '<div class="matchActions"><button id="leaveRoom">'+icon('arrow-left')+back+'</button>'+
@@ -111,10 +115,18 @@ export function arcadeView(ui){
    bind('#soloAfter',async()=>{await perform('leave');if(active())await perform('solo',{game:b.game})})
  }
  function render(d){
-   if(d.board)game(d)
+   if(d.mini){
+     const m=d.mini
+     const cells=m.cells.map((s,i)=>'<button data-tile="'+i+'" aria-label="第 '+(i+1)+' 格 '+esc(s||'待选')+'" '+(m.result||m.disabled?.includes(i)?'disabled':'')+'>'+esc(s||(m.id==='pairs'?'✦':''))+'</button>').join('')
+     scene(m.name,'<section class="match"><b>'+esc(m.help)+'</b><div class="miniGrid" style="--cols:'+m.columns+'">'+cells+'</div><strong>'+
+       (m.result?'本局'+m.result+' · 已记入足迹':esc(m.status))+'</strong><div class="row"><button id="miniExit">回大厅</button>'+
+       (m.result?'<button class="primary" id="miniAgain">再来一局</button>':'')+'</div></section>')
+     for(const el of view.querySelectorAll('[data-tile]'))bind(el,()=>perform('pick',{cell:Number(el.dataset.tile),session:m.session,version:m.version}))
+     bind('#miniExit',()=>perform('leave'));bind('#miniAgain',()=>perform('replay'))
+   }else if(d.board)game(d)
    else if(d.mode==='waiting')waiting(d)
    else{
-     lobby()
+     lobby(d)
      if(d.mode==='lost'){toast('配对过期或伙伴已离线');void perform('leave')}
    }
  }

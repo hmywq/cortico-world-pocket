@@ -16,7 +16,8 @@ it('只按实际播放进度记歌，收藏与切歌独立于便签版本',async
  const db=new Notes(':memory:')
  const reader=new Reader()
  const next={...track,title:'晨雾 现场',bvid:'BV1234567891'}
- vi.spyOn(reader,'read').mockResolvedValue({items:[track,next]} as never)
+ vi.spyOn(reader.songs,'search').mockResolvedValue([])
+ vi.spyOn(reader,'musicVideos').mockResolvedValue([track,next] as never)
  vi.spyOn(reader,'lyrics').mockResolvedValue([{start:1,end:4,line:'风声'}])
  let pulse=()=>{},current:Video|null=null
  const play:Player={open:vi.fn(async bvid=>{current={bvid,page:1}}),state:()=>current,frame:vi.fn(),control:vi.fn(),close:vi.fn(async()=>{current=null}),listen(fn){pulse=fn}}
