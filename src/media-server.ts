@@ -9,6 +9,12 @@ import type {Library} from './library.ts'
 
 const denied=()=>Error('暂时无法播放此片源')
 const redirect=new Set([301,302,303,307,308])
+function checkKey(line:string){
+  // Quoted values can contain commas and text that looks like another attribute.
+  const attrs=line.slice(line.indexOf(':')+1).replace(/"[^"]*"/g,'_')
+  const methods=attrs.split(',').filter(a=>/^\s*METHOD\s*=/i.test(a))
+  if(attrs.includes('"')||methods.length!==1||!/^METHOD=NONE$/i.test(methods[0].trim()))throw denied()
+}
 // No ambient credentials or browser headers. Pin DNS for each hop, including HLS children.
 async function read(url:URL,signal:AbortSignal,range?:string,hops=0):Promise<{url:URL,body:IncomingMessage}>{
   if(hops>4)throw denied()
@@ -111,13 +117,15 @@ export class MediaServer {
         data+=chunk
         if(data.length>1024*1024)throw denied()
       }
+      data=data.replace(/^\uFEFF/,'')
       if(!data.startsWith('#EXTM3U')||!this.links.has(m[2]))throw denied()
       const child=(raw:string)=>this.remote(new URL(raw,url).href)
       const list=data.split(/\r?\n/).map(line=>{
-        if(!line.trim())return ''
-        if(!line.startsWith('#'))return child(line.trim())
-        if(/^#EXT-X-(?:KEY|SESSION-KEY):/.test(line)&&!line.includes('METHOD=NONE'))throw denied()
-        return line.replace(/URI="([^"]+)"/g,(_,ref)=>'URI="'+child(ref)+'"')
+        const trimmed=line.trim()
+        if(!trimmed)return ''
+        if(!trimmed.startsWith('#'))return child(trimmed)
+        if(/^#EXT-X-(?:KEY|SESSION-KEY):/i.test(trimmed))checkKey(trimmed)
+        return trimmed.replace(/URI="([^"]+)"/g,(_,ref)=>'URI="'+child(ref)+'"')
       }).join('\n')
       res.writeHead(200,{'Content-Type':'application/vnd.apple.mpegurl'}).end(list)
       return

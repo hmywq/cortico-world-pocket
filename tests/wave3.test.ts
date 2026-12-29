@@ -234,6 +234,31 @@ it('放映邀请两次确认间插入便签显示，仍按原场次发送并更�
    expect(send).toHaveBeenLastCalledWith({type:'edge-cinema',action:expect.objectContaining({op:'invitation',key,on:false})})
  }finally{desktop.mockRestore()}
 })
+it.each(['cinema','qq'])('卸载 %s 立即撤销约片邀请，重装后旧确认不能发送',async app=>{
+ const {w,s,dates,events,pushEvent,call}=await setup()
+ vi.spyOn(s.native,'qqRoster').mockResolvedValue({selfId:22001,groups:[],privates:[42001],convs:[]})
+ const friend=await s.inbox.panel({op:'refresh'})
+ await w.panel('qq-phone',{op:'select',id:friend.id})
+ const {key}=await call('play',items[0])
+ const {id}=await dates('add',{input:{items,at:Date.now()+900000,partner:'月亮'}})
+ expect(await dates('invite',{id})).toMatchObject({confirm:true})
+ await w.panel('catalog',{op:'install',id:app,on:false})
+ expect(s.cinema.activeKey).toBe(app==='cinema'?undefined:key)
+ expect(events).toContainEqual({type:'cinema-notice',message:'已取消邀请'})
+ await w.panel('catalog',{op:'install',id:app,on:true})
+ expect((await dates('invite',{id,confirm:true})).message).toContain('重新核对')
+ expect(pushEvent).not.toHaveBeenCalled()
+})
+it('从商店卸载小电视，没有切页事件也能退出残留的桌面播放视口',async()=>{
+ const {w,s}=await setup()
+ await w.panel('preview-app',{app:'store'})
+ const leave=vi.fn()
+ const desktop=vi.spyOn(s,'desktop','get').mockReturnValue({leave,webOpen:true,send(){},open(){}} as never)
+ try{
+   await w.panel('catalog',{op:'install',id:'cinema',on:false})
+   expect(leave).toHaveBeenCalledOnce()
+ }finally{desktop.mockRestore()}
+})
 it('QQ 邀请仅好友、需再确认，冷却与隐私在提交端守住，未连接时只显示气泡',async()=>{
  const {w,s,dates,pushEvent}=await setup()
  const {id}=await dates('add',{input:{at:Date.now()+900000,items,partner:'月亮'}})

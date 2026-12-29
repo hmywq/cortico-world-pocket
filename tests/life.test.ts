@@ -54,6 +54,19 @@ it('外部图只读，便签保留关联，确认码单次有效，目录链接�
    await expect(w.panel('photo-import',{image:png})).rejects.toThrow()
  }finally{await stop()}
 })
+it('卸载相册或便签后，旧照片不能写入便签，版本保持不变',async()=>{
+ const {world:w,stop}=await setup()
+ try{
+   const {id}=await w.panel('photo-import',{image:png}) as {id:string}
+   for(const app of ['album','notes']){
+     await w.panel('catalog',{op:'install',id:app,on:false})
+     const save=w.panel('photo-note',{id,caption:'海风',requestId:crypto.randomUUID()})
+     await expect(save,app).rejects.toThrow('请先安装相册和便签')
+     await w.panel('catalog',{op:'install',id:app,on:true})
+   }
+   expect(await w.panel('notes')).toMatchObject({rev:0,items:[]})
+ }finally{await stop()}
+})
 it('旁路只留活动类型，录屏隐藏私聊，无模型回执或切页',async()=>{
  const {world:w,stop}=await setup(true)
  const events:unknown[]=[]

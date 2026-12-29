@@ -68,7 +68,7 @@ export class Album{
   private files=new Map<string,Entry>()
   constructor(private root:string,private gallery?:string){}
   private async folder(external:boolean,create=false){
-    const parts=external?this.gallery?.split('/')??[]:['pocket','album']
+    const parts=external?this.gallery?.split(/[\\/]/)??[]:['pocket','album']
     if(external&&parts[0]?.toLowerCase()==='pocket'||!parts.length||parts.length>4||parts.some(p=>!/^[-_\p{L}\p{N}]{1,72}$/u.test(p)))throw invalid()
     if(!(await lstat(this.root)).isDirectory())throw invalid()
     let path=await realpath(this.root)
@@ -130,8 +130,8 @@ export class Album{
     try{
       const s=await file.stat()
       if(!s.isFile()||s.nlink!==1||[s.dev,s.ino,s.size,s.mtimeMs,s.ctimeMs].join('-')!==f.stamp||await realpath(path)!==path)throw invalid()
-      const data=Buffer.alloc(s.size)
-      if((await file.read(data)).bytesRead!==data.length)throw invalid()
+      const data=await file.readFile()
+      if(data.length!==s.size)throw invalid()
       return {...publicPhoto(f),image:'data:image/'+f.format+';base64,'+checkImage(data,f.format).toString('base64')}
     }finally{await file.close()}
   }

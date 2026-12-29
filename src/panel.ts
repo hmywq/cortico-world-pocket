@@ -29,10 +29,14 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
         session.apps.install(id,on)
         if(!on){
           if(id==='arcade')session.arcade.stop()
+          if(id==='cinema'||id==='qq')session.cinema.dates.clearInvite()
           if(id==='qq')session.qq.clear()
           if(id==='music')await session.music?.close()
           if(id==='browser'&&session.phone.state().app==='video')session.endVideo()
-          if(id==='cinema')session.cinema.end()
+          if(id==='cinema'){
+            session.desktop?.leave()
+            session.cinema.end()
+          }
         }
       }else if(arg.op==='add')session.apps.add(arg.app)
       else if(arg.op==='launch'){
@@ -69,6 +73,7 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
     case 'photo-cancel':session.album.cancel();return true
     case 'photo-delete':return session.album.remove(arg)
     case 'photo-note':{
+      if(!session.apps.has('album')||!session.apps.has('notes'))throw Error('请先安装相册和便签')
       const a=z.strictObject({id:z.string(),caption:z.string().trim().max(240),requestId:z.string().uuid()}).parse(arg)
       const photo=await session.album.photo(a.id)
       const saved=db.mutate({op:'save',rev:db.rev,requestId:a.requestId,category:'相册',
@@ -109,13 +114,13 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
     case 'alarms':return session.cinema.dates.clocks()
     case 'window':session.desktop?.command(z.enum(['fold','unfold','scale','rotate','portrait','landscape','theater']).parse(arg.command));session.phone.touch();return true
     case 'music':{
+      if(!session.apps.has('music'))throw Error('请先安装听歌')
       if(arg.op==='import'){
-        if(!session.apps.has('music'))throw Error('请先安装听歌')
         return {url:session.cinema.audioImport(z.string().max(255).parse(arg.name),z.int().positive().max(200*1024*1024).parse(arg.size))}
       }
       if(arg.op==='official'){
         const id=z.string().regex(/^ne:[1-9]\d{0,14}$/).parse(arg.bvid)
-        if(!session.apps.has('music')||!session.apps.has('browser'))throw Error('请先安装浏览器和听歌')
+        if(!session.apps.has('browser'))throw Error('请先安装浏览器和听歌')
         return session.cinema.site('https://music.163.com/song?id='+id.slice(3),'browser')
       }
       if(['play','playlist','resume','next','prev'].includes(String(arg.op))&&session.phone.state().phase==='rest')session.present('music')
