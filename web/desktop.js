@@ -16,7 +16,7 @@ const invoke=(method,[arg={}]=[])=>new Promise((resolve,reject)=>{
 let last=0
 for(const name of ['pointerdown','keydown','wheel','input'])addEventListener(name,()=>{
   const now=Date.now()
-  if(now-last>700){last=now;pipe.postMessage({type:'touch'})}
+  if(now-last>700){last=now;pipe.postMessage({type:'user-touch'})}
 },{passive:true})
 mount({desktop:true,root:document.querySelector('main'),invoke,stream:({message})=>{receive=message}})
   .catch(()=>{document.querySelector('main').textContent='手机暂未连接，请收起后重新打开。'})

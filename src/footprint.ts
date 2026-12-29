@@ -2,7 +2,7 @@ import type {DatabaseSync} from 'node:sqlite'
 import {z} from 'zod'
 
 export const labels={
-  notes:'记下便签',organize:'整理便签',memory:'编辑记忆',clock:'调整闹钟',browser:'浏览网页',video:'看视频',music:'听歌',
+  focus:'专注陪伴',game:'游戏陪伴',notes:'记下便签',organize:'整理便签',memory:'编辑记忆',clock:'调整闹钟',browser:'浏览网页',video:'看视频',music:'听歌',
   album:'抓拍了一帧',collect:'收藏图片',qq:'QQ 互动',star:'打开星邮',private:'星邮 · 私聊',group:'星邮 · 群聊',bottle:'星邮 · 漂流瓶',
   moment:'星邮 · 动态',square:'星邮 · 广场',wolf:'星邮 · 狼人杀',meal:'用餐时光',rest:'作息调整',daily:'日常节律'
 }
@@ -39,6 +39,9 @@ export function safeTitle(value:string){
   if(!s||s.length>120||/\bBV[a-zA-Z0-9]{10}\b|\bExternal Player\b/i.test(s)||/[\p{Cc}\p{Cf}@#\\/:=%?]|www|https?|\.[a-z]|[。．][a-z]|验证码|地址|密钥|私聊|电话|账号|密码|token|password|secret|cookie|登录|(?:\p{N}|[零〇一二三四五六七八九幺]){3}/iu.test(s.replace(/[\s().+_-]/g,''))||/[\p{L}\p{N}][.。．][a-z]{2}|[a-z\d_-]{28}/iu.test(s))return ''
   return [...s].slice(0,32).join('')
 }
+const summary=/^(?:(?:番茄钟|自由专注) · \d+ (?:分钟|秒)|(?:五子棋|四子棋) · (?:单机|联机) · (?:胜|负|平))$/
+const titleOf=(kind:Activity,title:string,hidden:boolean)=>kind==='focus'||kind==='game'?summary.test(title)?title:'':
+  hidden||!['video','music','browser'].includes(kind)?'':safeTitle(title)
 const day=(offset:number)=>{
  const d=new Date();d.setDate(d.getDate()-offset)
  return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')
@@ -51,11 +54,11 @@ export class Footprint{
   private prune(){this.db.prepare('DELETE FROM footprint WHERE day<?').run(day(29))}
   add(kind:Activity,title='',hidden=false){
     if(hidden&&(kind==='private'||kind==='qq'||kind==='star'))return false
-    const name=hidden||!['video','music','browser'].includes(kind)?'':safeTitle(title)
+    const name=titleOf(kind,title,hidden)
     const now=Date.now()
     const last=this.db.prepare('SELECT * FROM footprint ORDER BY rowid DESC LIMIT 1').get()
     if(last&&last.day!==day(0))this.prune()
-    if(last?.kind===kind&&last.title===name&&last.day===day(0)&&now-Number(last.at)<3000&&kind!=='album')return false
+    if(last?.kind===kind&&last.title===name&&last.day===day(0)&&now-Number(last.at)<3000&&!['album','focus','game'].includes(kind))return false
     this.db.prepare('INSERT INTO footprint VALUES(?,?,?,?)').run(now,day(0),kind,name)
     return true
   }
@@ -66,7 +69,7 @@ export class Footprint{
     const items=rows.flatMap(row=>{
       const kind=row.kind as Activity
       if(!Object.hasOwn(labels,kind)||hidden&&['private','qq','star'].includes(kind))return []
-      return [{kind,at:Number(row.at),label:labels[kind],title:hidden?'':safeTitle(String(row.title))}]
+      return [{kind,at:Number(row.at),label:labels[kind],title:titleOf(kind,String(row.title),hidden)}]
     })
     return {date,offset,items}
   }

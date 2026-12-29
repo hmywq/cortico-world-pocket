@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>口袋手机 · 本地沙盒</title><link rel="icon" href="data:,">
-<link rel="stylesheet" href="/lab.css"><link rel="stylesheet" href="/phone.css"><link rel="stylesheet" href="/life.css"><script defer src="/icons.js"></script>
+<link rel="stylesheet" href="/lab.css"><link rel="stylesheet" href="/phone.css"><link rel="stylesheet" href="/life.css"><link rel="stylesheet" href="/shell.css"><link rel="stylesheet" href="/cinema.css"><link rel="stylesheet" href="/glass.css"><link rel="stylesheet" href="/social.css"><link rel="stylesheet" href="/study.css"><link rel="stylesheet" href="/arcade.css"><script defer src="/icons.js"></script>
 <script type="module" src="/app.js"></script>
 </head>
 <body>
@@ -40,20 +40,20 @@
  <section class="right">
   <div class="phone">
     <div class="screen">
-      <div class="status"><time id="time"></time><button class="modelName" id="device" aria-label="关于本机"></button><span><i data-lucide="signal"></i><i data-lucide="wifi"></i><i data-lucide="battery-full"></i></span></div>
+      <div class="status"><time id="time"></time><button class="modelName" id="device" aria-label="关于本机"></button><span><i data-lucide="signal"></i><b>5G</b><i data-lucide="battery-full"></i></span></div>
       <div class="appbar"><button class="bare" id="up" hidden aria-label="返回"><i data-lucide="chevron-left"></i></button><h2 id="title">我的手机</h2><button id="pin" class="bare" aria-pressed="false" title="固定详情，不跟随收起"><i data-lucide="pin"></i><span>固定</span></button></div>
       <div id="view" tabindex="-1"></div>
       <p id="toast" role="status" hidden></p>
       <nav aria-label="手机应用"></nav>
-      <div class="gesture"></div>
+      <button class="gesture" aria-label="回到主屏幕"></button>
     </div>
   </div>
-  <div class="detailActions"><button id="float"><i data-lucide="panels-top-left"></i>独立详情窗</button><span id="source">隔离沙盒</span></div>
+  <div class="detailActions"><button id="float">专注模式</button><span id="source">隔离沙盒</span></div>
  </section>
 </main>
 <dialog id="guide"><h2>在沙盒里试试看</h2>
 <p>点「掏出手机」，等星璃站稳，她会低头拿出手机。点「走一走」或拖动角色，观察手机收起。也可以在「通用气泡」中对比效果。</p>
 <p>右边是真正能操作的手机。便签保存在本地，打开详情可编辑、置顶和查看历史。点「固定」后，桌宠自动演示不会切走你正在看的内容。</p>
-<p>闹钟演示写入隔离样本，不会真的叫醒你。记忆改动只影响隔离样本。浏览器能打开 B 站独立播放窗，模型只收文字。诊断数据只涵盖手机，角色动作单独绘制。</p>
+<p>闹钟演示写入隔离样本，不会真的叫醒你。记忆改动只影响隔离样本。小电视可在手机内播放，模型只收文字。诊断数据只涵盖手机，角色动作单独绘制。</p>
 <form method="dialog"><button class="primary">知道了</button></form></dialog>
 </body></html>

@@ -28,7 +28,7 @@
  color:#fff;position:relative;isolation:isolate;overflow:hidden;width:100%;border-radius:24px;border:0;
  box-shadow:0 12px 26px -12px #4d44867d
 }
-.appgrid{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px 4px;margin:17px 0 8px}
+.appgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px 4px;margin:17px 0 8px}
 #view .appgrid button{flex-direction:column;min-width:0;padding:4px 0;gap:7px;background:none;border:0;font-size:13px}
 .appgrid strong{max-width:100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:550}
 .tone0{--tone:#ef7256;--hi:#ffb17d;--inkTone:#ae422d}

@@ -9,11 +9,10 @@ using System.Web.Script.Serialization;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.WinForms;
 
-sealed class PocketPhone : Form {
+sealed partial class PocketPhone : Form {
     WebView2 view=new WebView2();
     readonly Panel web=new Panel {Dock=DockStyle.Fill,Visible=false};
     EdgeBrowser browser;
-    bool dark;
     Task webDrained=Task.FromResult(true);
     void LeaveBrowser(bool tell){
         var old=browser;
@@ -24,6 +23,8 @@ sealed class PocketPhone : Form {
         if(tell)Report(new {type="edge-close"});
     }
     async void BrowserCommand(EdgeBrowser.Message m){
+        if(m.type=="edge-cinema"){if(browser!=null)browser.ApplyCinema(m.action);return;}
+        if(m.type=="edge-control"){if(browser!=null)browser.Control(m.ticket);return;}
         if(m.type=="edge-stop"){LeaveBrowser(false);return;}
         if(m.type=="edge-cancel"){if(browser!=null)browser.Cancel(m.ticket);return;}
         if(m.type=="edge-mode"){if(browser!=null)browser.SetMode(m.enabled);return;}
@@ -40,8 +41,7 @@ sealed class PocketPhone : Form {
                 if(m.action.kind!="go"&&!visual)throw new InvalidOperationException();
                 await webDrained;
                 if(closing||folded||browser!=null)throw new InvalidOperationException();
-                browser=new EdgeBrowser(this,web,storage,visual,Report,()=>LeaveBrowser(true));
-                browser.Theme(dark);
+                browser=new EdgeBrowser(this,web,storage,visual,Report,()=>LeaveBrowser(true),ChangeShape);
             }
             target=browser;
             data=await target.Run(m);
@@ -64,30 +64,31 @@ sealed class PocketPhone : Form {
     int scale=1;
     Point anchor,offset;
     readonly string[] names={"紧凑","标准","放大"};
-    readonly int[] widths={330,382,444};
-    readonly int[] heights={504,656,766};
+    readonly int[] widths={344,400,448};
+    readonly int[] heights={602,700,784};
     protected override bool ShowWithoutActivation {get{return true;}}
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     static extern bool SetProcessDPIAware();
     [STAThread] static void Main(string[] args){
         double x;
-        if(args.Length!=2||!Path.IsPathRooted(args[0])||!double.TryParse(args[1],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out x)||!(x>=0&&x<=1))return;
-        SetProcessDPIAware();
+        if(args.Length!=3||!System.Text.RegularExpressions.Regex.IsMatch(args[2],@"\A[1-9]\d{0,4}\z")||!Path.IsPathRooted(args[0])||!double.TryParse(args[1],System.Globalization.NumberStyles.Float,System.Globalization.CultureInfo.InvariantCulture,out x)||!(x>=0&&x<=1))return;
+        try{if(!SetProcessDpiAwarenessContext(new IntPtr(-4)))SetProcessDPIAware();}catch(EntryPointNotFoundException){SetProcessDPIAware();}
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
         Console.SetIn(new StreamReader(Console.OpenStandardInput(),Encoding.UTF8));
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new PocketPhone(args[0],x));
+        Application.Run(new PocketPhone(args[0],x,args[2]));
     }
     void AddButton(Button b,string text,int width,Action action){
-        b.Dock=DockStyle.Right;b.Text=text;b.Width=width;b.Cursor=Cursors.Hand;b.TabStop=false;
+        b.Dock=DockStyle.Right;b.Text=text;b.Width=width;b.Cursor=Cursors.Hand;b.AccessibleName=text;b.TabStop=true;
         b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=0;
         b.ForeColor=Color.White;b.BackColor=bar.BackColor;
         b.FlatAppearance.MouseOverBackColor=Color.FromArgb(95,79,155);
-        b.Click+=delegate{action();};
+        b.Click+=delegate{Report(new {type="user-touch"});action();};
         bar.Controls.Add(b);
     }
-    PocketPhone(string path,double pet){
+    PocketPhone(string path,double pet,string port){
+        page="http://127.0.0.1:"+port+"/";
         storage=path;position=Path.Combine(path,"window.json");
         Text="口袋手机";StartPosition=FormStartPosition.Manual;
         FormBorderStyle=FormBorderStyle.None;TopMost=true;
@@ -98,8 +99,9 @@ sealed class PocketPhone : Form {
         try{
             if(File.Exists(position)){
                 var saved=json.Deserialize<int[]>(File.ReadAllText(position));
-                if(saved.Length==3&&saved[2]>=0&&saved[2]<=2){
+                if(saved.Length>=3&&saved[2]>=0&&saved[2]<=2){
                     anchor=new Point(saved[0],saved[1]);scale=saved[2];
+                    if(saved.Length>=4)Shape=shapes[Clamp(saved[3],0,2)];
                 }
             }
         }catch{}
@@ -110,6 +112,7 @@ sealed class PocketPhone : Form {
         grip.MouseMove+=(s,e)=>{if(moving)Location=new Point(Left+e.X-offset.X,Top+e.Y-offset.Y);};
         grip.MouseUp+=(s,e)=>{if(moving){grip.Capture=moving=false;anchor=Location;Arrange(true);}};
         bar.Controls.Add(grip);
+        AddButton(shapeButton,"横屏",52,()=>ChangeShape("rotate"));
         AddButton(sizeButton,"标准",60,()=>{scale=(scale+1)%3;Arrange(true);});
         AddButton(new Button(),"贴边",47,()=>Fold(true));
         AddButton(new Button(),"收起",53,Close);
@@ -126,22 +129,27 @@ sealed class PocketPhone : Form {
     static int Clamp(int n,int lo,int hi){return Math.Max(lo,Math.Min(hi,n));}
     void Arrange(bool save){
         var a=Screen.FromPoint(anchor).WorkingArea;
-        int w=Math.Min(a.Width,widths[scale]),h=Math.Min(a.Height,heights[scale]);
-        anchor=new Point(Clamp(anchor.X,a.Left,a.Right-w),Clamp(anchor.Y,a.Top,a.Bottom-h));
-        var big=new Rectangle(anchor,new Size(w,h));
-        Bounds=folded?new Rectangle(big.Left+w/2<a.Left+a.Width/2?a.Left:a.Right-48,Clamp(big.Top+72,a.Top,a.Bottom-54),48,54):big;
-        sizeButton.Text=names[scale];
+        var fitted=Fit(a);
+        int w=fitted.Width,h=fitted.Height;
+        var big=WindowFit.Place(a,anchor,fitted);
+        anchor=big.Location;
+        Bounds=folded?WindowFit.Fold(a,big,dpi):big;
+        sizeButton.Text=names[scale];sizeButton.Visible=!folded&&Shape=="portrait";
+        shapeButton.Text=Shape=="portrait"?"横屏":Shape=="landscape"?"影院":"竖屏";
+        shapeButton.AccessibleName="切到"+shapeButton.Text+" (Ctrl+R)";
+        if(browser!=null)browser.LayoutBars(dpi);
         var old=Region;
         using(var curve=new GraphicsPath()){
-            int d=folded?38:34;
+            int d=folded?38:Math.Min(Width,Height)/7;
             curve.AddArc(0,0,d,d,180,90);curve.AddArc(Width-d,0,d,d,270,90);
             curve.AddArc(Width-d,Height-d,d,d,0,90);curve.AddArc(0,Height-d,d,d,90,90);curve.CloseFigure();
             Region=new Region(curve);
         }
         if(old!=null)old.Dispose();
-        if(save)try{File.WriteAllText(position,json.Serialize(new[]{anchor.X,anchor.Y,scale}));}catch{}
-        if(core!=null)view.ZoomFactor=scale==0?.9:scale==2?1.10:1;
-        Report(new {type="bounds",x=Left,y=Top,w=Width,h=Height,scale=scale,folded=folded,browser=core==null?0:core.BrowserProcessId});
+        FitSeat();
+        if(save)try{File.WriteAllText(position,json.Serialize(new[]{anchor.X,anchor.Y,scale,Array.IndexOf(shapes,Shape)}));}catch{}
+        if(core!=null)view.ZoomFactor=Zoom(w);
+        Report(new {type="bounds",shape=Shape,x=Left,y=Top,w=Width,h=Height,scale=scale,folded=folded,browser=core==null?0:core.BrowserProcessId});
     }
     async void Fold(bool next){
         if(next==folded||closing)return;
@@ -153,7 +161,7 @@ sealed class PocketPhone : Form {
             if(core!=null&&ready){
                 bool editing=true;
                 try{
-                    editing=await core.ExecuteScriptAsync("Boolean(document.querySelector('main>div')?.shadowRoot?.querySelector('#edit,#memoryDraft,.curtain,.stickerHead.selecting,#rename input:focus'))")!="false";
+                    editing=await core.ExecuteScriptAsync("Boolean(document.querySelector('main>div')?.shadowRoot?.querySelector('#edit,#memoryDraft,.curtain,.stickerHead.selecting,#rename input:focus,.cinema input:focus,.customize input:focus,.store input:focus,.inbox,.visits,.batchPlan:not([hidden])'))")!="false";
                 }catch{}
                 if(closing||!folded)return;
                 if(!editing){
@@ -183,19 +191,16 @@ sealed class PocketPhone : Form {
                 var data=await Task.Run(()=>Console.ReadLine());
                 if(closing)return;
                 if(data==null||data=="close"){Close();return;}
-                if(data=="night"||data=="day"){
-                    dark=data=="night";
-                    if(browser!=null)browser.Theme(dark);
-                    continue;
-                }
+                if(data=="night"||data=="day")continue;
                 if(data=="unfold"){if(folded)Fold(false);continue;}
                 if(data=="fold"){Fold(true);continue;}
+                if(data=="rotate"||Array.IndexOf(shapes,data)>=0){ChangeShape(data);continue;}
                 if(data=="scale"){scale=(scale+1)%3;Arrange(true);continue;}
                 if(data.StartsWith("{\"type\":\"edge")){
                     BrowserCommand(json.Deserialize<EdgeBrowser.Message>(data));
                     continue;
                 }
-                if(ready&&data.Length<7000000)core.PostWebMessageAsJson(data);
+                if(ready&&data.Length<8500000)core.PostWebMessageAsJson(data);
             }
         }catch{if(!closing)Close();}
     }
@@ -219,10 +224,13 @@ sealed class PocketPhone : Form {
             };
             core.NewWindowRequested+=(s,e)=>e.Handled=true;
             core.PermissionRequested+=(s,e)=>e.State=CoreWebView2PermissionState.Deny;
-            const string page="https://phone.pocket.invalid/";
+            view.AllowExternalDrop=true;
             var html=File.ReadAllBytes(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"phone.html"));
             core.AddWebResourceRequestedFilter("*",CoreWebView2WebResourceContext.All);
             core.WebResourceRequested+=(s,e)=>{
+                if(e.Request.Uri.StartsWith(page+"media/",StringComparison.Ordinal) &&
+                    (e.Request.Method=="GET"||e.Request.Method=="HEAD"||e.Request.Method=="POST"))return;
+                if(e.Request.Uri.StartsWith("blob:",StringComparison.Ordinal))return;
                 e.Response=e.Request.Uri==page
                     ?env.CreateWebResourceResponse(new MemoryStream(html),200,"OK","Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store")
                     :env.CreateWebResourceResponse(null,403,"Blocked","");};
@@ -232,7 +240,8 @@ sealed class PocketPhone : Form {
             core.WebMessageReceived+=(s,e)=>{
                 if(closing||core==null||s!=core||e.Source!=page)return;
                 var data=e.WebMessageAsJson;
-                if(data.Length>7000000)return;
+                if(data.Length>8500000)return;
+                if(data=="{\"type\":\"pick-movies\"}"){ChooseMovies();return;}
                 ready=true;
                 Console.WriteLine(data);Console.Out.Flush();
             };

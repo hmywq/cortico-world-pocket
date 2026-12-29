@@ -6,10 +6,11 @@ import type {DatabaseSync} from 'node:sqlite'
 import {z} from 'zod'
 
 const limit=4*1024*1024
-const invalid=()=>Error('请选择 4 MiB 以内的 PNG、JPEG 或 WebP 普通图片')
-function checkImage(bytes:Buffer,format:string){
+const wallLimit=6*1024*1024
+const invalid=()=>Error('请选择符合大小限制的 PNG、JPEG 或 WebP 普通图片')
+export function checkImage(bytes:Buffer,format:string,max=limit,animated=false){
   const n=bytes.length
-  if(n<32||n>limit)throw invalid()
+  if(n<32||n>max)throw invalid()
   let w=0,h=0
   if(format==='png'&&bytes.subarray(0,16).toString('hex')==='89504e470d0a1a0a0000000d49484452'&&
     bytes.subarray(-12).toString('hex')==='0000000049454e44ae426082'&&bytes.includes('IDAT')){
@@ -26,30 +27,30 @@ function checkImage(bytes:Buffer,format:string){
     }
   }else if(format==='webp'&&bytes.toString('ascii',0,4)==='RIFF'&&bytes.readUInt32LE(4)===n-8&&bytes.toString('ascii',8,12)==='WEBP'){
     const type=bytes.toString('ascii',12,16)
-    if(type==='VP8X'&&!(bytes[20]&2)){w=bytes.readUIntLE(24,3)+1;h=bytes.readUIntLE(27,3)+1}
+    if(type==='VP8X'&&(animated||!(bytes[20]&2))){w=bytes.readUIntLE(24,3)+1;h=bytes.readUIntLE(27,3)+1}
     if(type==='VP8 '&&bytes.readUIntLE(23,3)===0x2a019d){w=bytes.readUInt16LE(26)&16383;h=bytes.readUInt16LE(28)&16383}
     if(type==='VP8L'&&bytes[20]===47){w=(bytes.readUInt32LE(21)&16383)+1;h=((bytes.readUInt32LE(21)>>>14)&16383)+1}
   }
   if(!w||!h||w*h>24000000||Math.max(w,h)>8192)throw invalid()
   return bytes
 }
-export function readImage(input:string){
-  if(input.length>Math.ceil(limit/3)*4+24)throw invalid()
+export function readImage(input:string,max=limit){
+  if(input.length>Math.ceil(max/3)*4+24)throw invalid()
   const m=/^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(input)
   if(!m)throw invalid()
   const bytes=Buffer.from(m[2],'base64')
   if(bytes.toString('base64')!==m[2])throw invalid()
-  return {bytes:checkImage(bytes,m[1]),format:m[1]}
+  return {bytes:checkImage(bytes,m[1],max),format:m[1]}
 }
-const wall=z.enum(['mist','aurora','sunset','dust'])
+const wall=z.enum(['xingli','mist','aurora','sunset','dust'])
 const mode=z.enum(['light','dark'])
 export function theme(db:DatabaseSync,input:unknown){
   const a=z.strictObject({mode:mode.optional(),wall:wall.optional(),image:z.string().optional()}).parse(input)
   const old=db.prepare('SELECT mode,wall,image FROM appearance LIMIT 1').get()
-  const next={mode:a.mode??old?.mode??'light',wall:a.wall??old?.wall??'mist',image:a.wall?undefined:old?.image??undefined}
+  const next={mode:a.mode??old?.mode??'light',wall:a.wall??old?.wall??'xingli',image:a.wall?undefined:old?.image??undefined}
   if(a.image!==undefined){
     if(a.wall)throw invalid()
-    readImage(a.image)
+    readImage(a.image,wallLimit)
     next.wall='custom';next.image=a.image
   }
   if(Object.keys(a).length)db.prepare('INSERT OR REPLACE INTO appearance VALUES(1,?,?,?)').run(next.mode,next.wall,next.image??null)

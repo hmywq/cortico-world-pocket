@@ -1,10 +1,10 @@
 {
   "name": "cortico-world-pocket",
-  "version": "0.7.0",
+  "version": "1.0.0",
   "type": "module",
   "license": "MIT",
   "author": "hmywq",
-  "description": "给 Coopanion 桌宠一台独立小手机。一起看 B 站、听歌、收集画面，也能翻便签和今日足迹。无需其他扩展即可使用基础功能。",
+  "description": "给 Coopanion 桌宠一台独立小手机。一起看视频、听歌、写便签、静音专注，或在游乐厅与本地棋手、另一台手机对弈。无需其他扩展即可使用。",
   "repository": {
     "type": "git",
     "url": "git+https://github.com/hmywq/cortico-world-pocket.git"
@@ -30,11 +30,11 @@
     "locales": {
       "zh": {
         "displayName": "口袋手机",
-        "description": "给 Coopanion 桌宠一台独立小手机。一起看 B 站、听歌、收集画面，也能翻便签和今日足迹。无需其他扩展即可使用基础功能。"
+        "description": "给 Coopanion 桌宠一台独立小手机。一起看视频、听歌、写便签、静音专注，或在游乐厅与本地棋手、另一台手机对弈。无需其他扩展即可使用。"
       },
       "en": {
         "displayName": "Pocket Phone",
-        "description": "A little phone for your Coopanion pet on Windows. Watch public videos together, play songs, save moments and revisit today's notes and activities. Core features work without other extensions."
+        "description": "A little phone for your Coopanion pet on Windows. Watch videos, listen to music, take notes, focus quietly and play Gomoku or Four in a Row against the computer or another phone on the same PC. Core features work without other extensions."
       }
     },
     "tags": ["companion", "browser", "internet", "video", "memory", "im", "qq"],
@@ -80,16 +80,21 @@
   },
   "dependencies": {
     "@mozilla/readability": "0.6.0",
+    "@napi-rs/canvas": "0.1.100",
     "ipaddr.js": "2.5.0",
     "jsdom": "27.4.0",
     "pdfjs-dist": "5.4.296",
+    "yauzl": "3.4.0",
     "zod": "4.3.6"
   },
   "devDependencies": {
     "@types/jsdom": "27.0.0",
     "@types/node": "24.19.5",
+    "@types/yauzl": "3.4.0",
     "cortico": "0.2.22",
     "esbuild": "0.28.2",
+    "fflate": "0.8.3",
+    "hls.js": "1.6.15",
     "lucide": "0.562.0",
     "tsx": "4.21.0",
     "typescript": "5.9.3",

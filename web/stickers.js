@@ -1,7 +1,8 @@
 import {loadImage} from './sticker-image.js'
+import {stickerBar} from './sticker-tools.js'
 export {qqView} from './qq.js'
 
-const moods=['未知','开心','可爱','撒娇','摸鱼','生气','疑惑','傲娇','伤心','得意','吃瓜']
+const legacy=['可爱','撒娇','摸鱼','疑惑','傲娇','伤心','得意','吃瓜']
 const title=i=>i.label||i.tag||i.summary||'未命名'
 export function stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,current,highlight}){
  let mood='全部',q='',observer
@@ -16,17 +17,14 @@ export function stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toa
    for(const img of base.querySelectorAll('img'))observer?observer.observe(img):load(img)
  }
  async function open(key,picks){
-   let {rev,items}=await api('stickers')
+   let {rev,items,moods:primary=['开心','生气',...legacy],policy}=await api('stickers')
+   const moods=['未知',...primary]
    if(!current(key))return
-   if(!items.length){
-     scene('表情包库','<div class="emptyStickers">'+icon('smile')+'<h3>还没有表情</h3><p>有本地图库就能独立整理。请在数据目录放好 sticker-index.json 和对应的 emoji 图片，或使用 QQ 插件收藏第一张。</p></div>')
-     return
-   }
    const selected=new Set()
-   const groups=[...new Set([...moods,...items.map(i=>i.emotion)])]
+   const groups=[...new Set([...moods,...legacy,...items.map(i=>i.emotion)])]
    if(picks){mood='全部';q=''}
    let multi=false,rows=[],saving=false
-   scene('表情包库','<div class="stickerHead"><div class="row"><div class="searchBar">'+icon('search')+
+   scene('表情包库','<section class="stickerBar"></section><div class="stickerHead"><div class="row"><div class="searchBar">'+icon('search')+
     '<input id="stickerQ" type="search" maxlength="40" autocomplete="off" placeholder="搜别名、标签或用途" aria-label="搜索表情" value="'+esc(q)+'"></div>'+
     '<button id="multi">多选</button></div><div class="moodStrip"></div><div class="stickerCount" aria-live="polite"></div></div><div class="stickerGrid"></div>'+
     '<div class="fastMoods" hidden role="group" aria-label="点击情绪立即保存">'+moods.slice(1).map(m=>'<button data-fast="'+m+'">'+m+'</button>').join('')+'</div>')
@@ -58,6 +56,10 @@ export function stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toa
      await open(key)
      if(current(key))toast(msg)
    }
+   stickerBar({$,api,bind,esc,icon,drawIcons,toast},{moods:primary,policy,reload,choose:choice=>{
+     mood=choice;picks=undefined;render()
+     strip.querySelector('[aria-pressed=true]')?.scrollIntoView?.({block:'nearest',inline:'nearest'})
+   }})
    function sheet(content){
      const pane=view.ownerDocument.createElement('div')
      pane.className='curtain'
@@ -114,12 +116,17 @@ export function stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toa
      const one=chosen.length===1?chosen[0]:null
      let choice=one?.emotion
      const commit=sheet('<div class="row"><h3 id="sheetTitle">'+(one?'编辑表情':'整理 '+chosen.length+' 张表情')+'</h3><button class="bare" id="cancelSheet">取消</button></div>'+
-       previews(chosen)+'<div class="choiceGrid">'+groups.map(g=>'<button data-choice="'+esc(g)+'" aria-pressed="'+(choice===g)+'">'+esc(g)+'</button>').join('')+'</div>'+
+       previews(chosen)+(one?'<button id="duel">桌面斗图</button>':'')+'<div class="choiceGrid">'+groups.map(g=>'<button data-choice="'+esc(g)+'" aria-pressed="'+(choice===g)+'">'+esc(g)+'</button>').join('')+'</div>'+
        '<label>短别名<input id="alias" maxlength="16" placeholder="'+(one?'例如，抱抱':'填入后自动编号，如抱抱1、抱抱2')+'" value="'+esc(one?.label)+'"></label>'+
        '<label>短标签<input id="stickerTag" maxlength="24" placeholder="例如，贴贴" value="'+esc(one?.tag)+'"></label>'+
        '<small class="muted">未修改的项目保持原样，原文件名不变。</small><p role="alert" class="sheetError"></p>'+
        '<div class="docButtons"><button id="discardStickers">'+icon('trash-2')+' 删除</button><button id="saveStickers" class="primary">'+icon('check')+' 保存</button></div>')
      fillPreviews()
+     bind('#duel',async()=>{
+       const result=await api('sticker-duel',{file:one.file})
+       if(result.reason){$('.sheetError').textContent=result.reason;return}
+       $('#cancelSheet').click();await reload('桌面已展示这张表情')
+     })
      for(const b of screen.querySelectorAll('[data-choice]'))b.onclick=()=>{
        choice=b.dataset.choice===choice&&!one?undefined:b.dataset.choice
        for(const el of b.parentElement.children)el.setAttribute('aria-pressed',String(el.dataset.choice===choice))
@@ -164,13 +171,13 @@ export function stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toa
    function render(){
      disconnect();selected.clear()
      const word=q.trim().toLowerCase()
-     rows=items.filter(i=>(mood==='全部'||mood===i.emotion)&&[i.emotion,i.tag,i.label,i.summary,i.usage].some(v=>v?.toLowerCase().includes(word)))
+     rows=items.filter(i=>(mood==='全部'||mood===i.emotion||mood===i.category)&&[i.emotion,i.category,i.tag,i.label,i.alias,i.summary,i.usage].some(v=>v?.toLowerCase().includes(word)))
      if(picks)rows=picks.map(f=>items.find(i=>i.file===f)).filter(Boolean)
      for(const b of strip.children)b.setAttribute('aria-pressed',String(!picks&&b.dataset.mood===mood))
      grid.innerHTML=rows.map(i=>'<button class="stickerTile" data-file="'+esc(i.file)+'" aria-label="'+esc(title(i)+'，'+i.emotion)+'">'+
        '<span><img loading="lazy" decoding="async" alt="" data-file="'+esc(i.file)+'"></span><strong>'+esc(title(i))+'</strong>'+
        '<small class="'+(i.emotion==='未知'?'unsorted':'')+'">'+esc(i.emotion==='未知'?'待分类':i.emotion)+'</small></button>').join('')||
-       '<p class="muted">没找到，换个词或情绪试试。</p>'
+       (items.length?'<p class="muted">没找到，换个词或情绪试试。</p>':'<div class="emptyStickers"><b>还没有表情</b><p>点上方批量导入，可选多张图片或 ZIP。</p></div>')
      for(const b of grid.querySelectorAll('button'))b.onclick=()=>{
        if(!multi)return editor([rows.find(i=>i.file===b.dataset.file)])
        if(selected.has(b.dataset.file))selected.delete(b.dataset.file)

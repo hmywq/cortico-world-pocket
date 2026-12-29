@@ -57,9 +57,9 @@ export function mountGallery(world: PocketWorld) {
 {"op":"find","app":"gallery","args":{"q":"月光"}}
 ```
 
-### M6 双宠小游戏预留
+### 独立扩展游戏示例
 
-以下示例用于展示回合。联机、配对和回合校验留给游戏插件。
+内置游乐厅使用独立的 `arcade`。`duo-game` 仍供其他插件演示回合。下面的示例不访问内置游戏连接，第三方插件自行管理配对与回合。
 
 ```ts
 let turn = '等待另一只桌宠'
@@ -82,3 +82,18 @@ const uninstall = world.apps.register({
 2. 应用名、标题、按钮和输入提示均为 1～16 字符。最多六个动作。声明 input 时只接受 1～180 字符的 q，否则只接受空参数。显式传 app，避免动作重名。
 3. render 只读，返回最多 500 字符的纯文本。模型也能读到，勿放私人数据。短回执按估算 200 Token 限制，重要信息放在最前。run 自行鉴权，处理取消。两者都可异步。
 4. 测试安装、调用、取消、卸载和再次启动。禁止向宿主添加额外模型工具。执行 `pnpm check:all`，再执行 `pnpm build:player`。
+
+## v0.8 手机应用商店注册协议
+
+已有的 `world.apps.register(app)` 保持即装即用。新扩展建议改用 `const dispose = world.apps.offer(app)`，参数沿用上面完整的 PhoneApp 例子。首次上架只显示在商店，用户安装后桌面和唯一的 `pocket_use` 才会显示该项。按 id 记录选择，扩展重启重新上架时沿用。扩展退出调用 `dispose()` 注销提供方，扩展持有的数据自行保留。禁用时停止旁路映射和模型分发。宿主内的可信代码才能注册回调，网页应用只能提交名称、公开入口和图标。
+
+- 安装变化通过 `apps` 消息刷新。旁路演出仍用 `link`、`present`，安装前不绑定。扩展图标可在手机设置中更换。UI 在 `.screen` 接收 `pocket:badge`，detail 为 `{app:'qq',count:3}`，0 清除。QQ 专用扩展可接管内置 qq 槽位，撤销后退回原生临时演出。
+- 小电视 `CinemaState` 在约片放映时带 `cinemaSession` 与 `coWatchSync`。后者含从 0 开始的序号、播放秒数、暂停状态与单调递增版本。退出合屏即移除这两个字段。外部联动继续使用 `onActivity` 获取轻量活动，禁止转发整份播放对象或媒体地址。
+
+`world.onActivity(({app,action,sequence})=>{})` 只提供应用 id、动作和序号。返回值为取消订阅的函数。接收端可按序号去重。保留 `slots.studio` 和 `slots.experience`。已有书房扩展可通过 `slots.study` 接管内置书房入口，注销后还原；便签和原生记忆仍有独立入口。
+
+## v1.0.0 本机陪伴
+
+- 手机自己的 `companion`、`mood` 和 `arcade` 面板操作只供界面使用。订阅者只收到状态变化通知，配对码、棋局和记忆正文不进通知。不要通过 `onActivity` 拼装这些面板的私有操作。
+- 与 QAQ 的《情绪与记忆 1.7》联动以宿主激活状态为准。读取本机公开面板后只投影六轴。向同进程已注册的 `cortico.worlds.emotionMemory.v1` 调用 `applyLifeEvent`，发送预定义分类及固定短语，变化量为空。缺少任何接口都不会加载外部源码、启动额外服务或向模型发消息。
+- 没有情绪扩展时使用手机自身的专注状态、游戏状态与足迹。游戏待配对或进行中、专注计时期间暂停主动逛手机。结束后沿用既有冷却和勿扰设置。

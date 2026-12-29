@@ -176,3 +176,14 @@ it('pocket_use 发现挑图，情绪、关键词与别名精确检索，只给�
  expect((await call('pick',{q:'火锅'})).items).toEqual([])
  expect((await call('pick',{file:'../../bad'})).ok).toBe(false)
 })
+
+it('单张表情 4 MiB 上限，超一字节不读入',async()=>{
+ const {panel,media}=await setup()
+ const target=join(media,files[0])
+ const size=4*1024*1024
+ const payload=Buffer.concat([png,Buffer.alloc(size-png.length)])
+ writeFileSync(target,payload)
+ expect((await panel('sticker-picture',{file:files[0]})).length).toBeGreaterThan(size)
+ writeFileSync(target,Buffer.concat([payload,Buffer.alloc(1)]))
+ await expect(panel('sticker-picture',{file:files[0]})).rejects.toThrow()
+})

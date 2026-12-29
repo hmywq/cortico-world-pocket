@@ -124,6 +124,25 @@ export class Native {
       return Array.isArray(data?.worlds)&&data.worlds.some((w:{id:string,status:string})=>w.id==='desktop-pet'&&w.status==='active')
     }catch{return false}
   }
+  async emotion(signal:AbortSignal):Promise<unknown>{
+    if(!this.origin)return
+    try{
+      const limit=AbortSignal.any([signal,AbortSignal.timeout(1500)])
+      const active=await this.rpc('/api/worlds',undefined,limit)
+      if(!active?.worlds?.some((w:{id:string,status:string})=>w.id==='emotion-memory'&&w.status==='active'))return
+      return await this.rpc('/api/webui/providers/world:emotion-memory/panels/console/state',undefined,limit)
+    }catch{return}
+  }
+  async stage(signal:AbortSignal){
+    if(!this.origin)return
+    try{
+      const active=await this.rpc('/api/worlds',undefined,signal)
+      if(!active?.worlds?.some((w:{id:string,status:string})=>w.id==='duo-stage'&&w.status==='active'))return
+      const status=await this.rpc('/api/webui/providers/world:duo-stage/panels/stage/status',[],signal)
+      if(!status?.connected||status.solo||status.portalStowed)return
+      return z.object({role:z.enum(['host','guest']),stagePort:z.int().min(1).max(65535)}).parse(status)
+    }catch{return}
+  }
   async qqRoster(signal:AbortSignal):Promise<unknown>{
     return this.rpc('/api/webui/providers/world:qqbot/panels/roster/getRoster',[],AbortSignal.any([signal,AbortSignal.timeout(1200)]))
   }

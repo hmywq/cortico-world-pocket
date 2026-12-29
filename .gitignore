@@ -15,6 +15,7 @@ coverage/
 *.jpg
 *.jpeg
 *.webp
+!assets/wallpapers/xingli.webp
 .env*
 *.sqlite*
 *.db*

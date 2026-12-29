@@ -4,6 +4,7 @@ import {z} from 'zod'
 import type {Track} from './music.ts'
 import {Footprint} from './footprint.ts'
 import {theme} from './album.ts'
+import {Shelf} from './shelf.ts'
 import {Bookmarks} from './bookmarks.ts'
 
 const base={rev:z.number().int().nonnegative(),requestId:z.string().min(1).max(100)}
@@ -22,10 +23,12 @@ type Receipt={rev:number,changed:number,id?:number}
 
 export class Notes {
   private db:DatabaseSync
+  readonly shelf:Shelf
   readonly footprint:Footprint
   readonly bookmarks:Bookmarks
   constructor(file:string) {
     this.db=new DatabaseSync(file)
+    this.shelf=new Shelf(this.db)
     this.footprint=new Footprint(this.db)
     this.bookmarks=new Bookmarks(this.db)
     this.db.exec(`PRAGMA busy_timeout=2000;

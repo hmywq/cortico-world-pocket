@@ -4,10 +4,15 @@ import {existsSync,mkdirSync} from 'node:fs'
 import {dirname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {z} from 'zod'
+import {Companion} from './companion.ts'
+import {Arcade} from './arcade.ts'
+import {Cinema} from './cinema.ts'
 import {Desktop} from './desktop.ts'
 import {viewer,type Inspect} from './vision.ts'
-import {VideoWindow,type Player} from './player.ts'
+import {MusicPlayer,ShellPlayer,type Player} from './player.ts'
 import {qqTool} from './qq.ts'
+import {QqPhone} from './qq-phone.ts'
+import {Rhythm} from './rhythm.ts'
 import {ecology} from './footprint.ts'
 import {Music} from './music.ts'
 import {Album} from './album.ts'
@@ -39,7 +44,7 @@ export class PocketWorld implements World {
   private seq=0
 
   constructor(ctx:Context,reader=new Reader(),createPlayer:(root:string,closed:()=>void)=>Player=
-    (root,closed)=>new VideoWindow(root,closed),inspect?:Inspect){
+    ()=>new ShellPlayer(()=>this.desktop,()=>this.session.life!.signal),inspect?:Inspect){
     this.session=new PocketSession(ctx,reader,createPlayer,inspect,()=>this.desktop,event=>this.send(event))
     this.apps=this.session.apps
     this.phone=this.session.phone
@@ -50,34 +55,47 @@ export class PocketWorld implements World {
     if(session.life)return
     session.host=_host
     session.inspect??=viewer(session.ctx.botDir,_host)
+    const path=join(session.ctx.dataDir,'pocket')
+    mkdirSync(path,{recursive:true})
+    const dbFile=join(path,'notes.sqlite')
+    const upgrade=existsSync(dbFile)
+    session.db=new Notes(dbFile)
+    session.apps.attach(session.db.shelf,upgrade)
+    session.cinema=new Cinema(path,session.db.shelf,session)
+    const mediaPort=await session.cinema.start()
     if(_host.modelFacts&&process.platform==='win32'){
       this.desktop=new Desktop(session.ctx.botDir,session.ctx.dataDir,(method,arg)=>this.panel(method,arg),
         ()=>{
           session.clearBadge();session.qq.clear();this.phone.close();session.watchJob?.abort()
           void session.player.close().catch(()=>session.host?.log.warn('播放窗未及时退出'))
         },
-        position=>{session.player.dock?.(position);if(position.folded)session.together.set(false)},
+        position=>{if(position.folded){session.together.set(false);session.endVideo()}},
         ()=>this.phone.touch(),session.onMedia,session.toggle,session.bookmarksChanged,
         title=>{if(!/^B 站 · BV/.test(title))session.record('browser',title)},
-        message=>{this.send({type:'window-error',message});_host.log?.warn(message)})
+        message=>{this.send({type:'window-error',message});_host.log?.warn(message)},
+        mediaPort,async folder=>{if(session.apps.has('cinema'))await session.cinema.mount(folder)},()=>session.endVideo(),()=>session.cinema.swap())
     }
-    const path=join(session.ctx.dataDir,'pocket')
-    mkdirSync(path,{recursive:true})
     session.album=new Album(session.ctx.dataDir,session.ctx.cfg.galleryDir)
-    session.db=new Notes(join(path,'notes.sqlite'))
-    session.music=new Music(new VideoWindow(session.ctx.dataDir,()=>session.music?.ended(),true),session.reader,session.db,data=>{
+    session.music=new Music(new MusicPlayer(session.ctx.dataDir,()=>session.music?.ended()),session.reader,session.db,data=>{
       if(!session.life)return
       if((data as Args).status==='playing')this.phone.touch()
       this.send({type:'music',data})
     },name=>session.record('music',name))
     session.stickers=new Stickers(session.ctx.dataDir,session.ctx.botDir,session.db)
     session.life=new AbortController()
+    session.inbox=new QqPhone(session)
+    session.arcade=new Arcade(session)
+    session.companion=new Companion(session)
+    session.rhythm=new Rhythm(session)
+    session.cinema.dates.arm()
     await session.checkPet(session.life)
   }
   async stop(){
     const session=this.session
     session.life?.abort(); session.life=undefined; this.seq++
     this.cues.clear();session.clearBadge();session.qq.stop()
+    session.arcade?.stop();session.companion?.stop()
+    session.inbox?.stop();session.rhythm?.stop();session.rhythm=undefined
     session.together.set(false);session.reader.clear()
     session.reading?.abort();session.reading=undefined;this.running=[];session.pendingPlan=undefined
     this.phone.reset();this.phone.pin(false);this.phone.pose('idle')
@@ -88,13 +106,14 @@ export class PocketWorld implements World {
     const stickers=session.stickers;session.stickers=undefined
     await stickers?.close()
     const music=session.music;session.music=undefined
+    session.cinema?.close()
     session.db?.close();session.db=undefined
     await Promise.all([session.player.close(),this.desktop?.close(),music?.close()])
     this.desktop=undefined;session.host=undefined
   }
 
   private stagesQq(name:string){
-    return qqTool(name)&&(name==='qq_reminder'||!this.apps.mapped(name))
+    return this.apps.has('qq')&&qqTool(name)&&(name==='qq_reminder'||!this.apps.mapped(name))
   }
   private ambient(name:string,raw:string,complete:boolean){
     if(this.apps.mapped(name)||name!=='starpost_use'&&!name.startsWith('feast_'))return
@@ -126,6 +145,10 @@ export class PocketWorld implements World {
       if(e.item.status==='completed')this.ambient(e.item.name,e.item.arguments,true)
       if(this.stagesQq(e.item.name)){
         if(e.item.status!=='completed')return session.qq.clearPending()
+        if(e.item.name==='qq_send'){
+          const inbox=session.inbox,raw=e.item.arguments
+          queueMicrotask(()=>inbox.outgoing(raw))
+        }
         return session.qq.capture(e.item.name,e.item.arguments,session.maskPrivate,e.item.id)
       }
       if(!['pet_say','pet_act'].includes(e.item.name))return
@@ -140,6 +163,13 @@ export class PocketWorld implements World {
     }}
   }
 
+  // Extensions can follow activity without receiving chat bodies, URLs or media.
+  onActivity(listener:(event:{app:string,action:string,sequence:number})=>void){
+    return this.subscribe(e=>{
+      if(e.type==='display'&&typeof e.app==='string'&&this.apps.has(e.app))
+        listener({app:e.app,action:String(e.action??'open'),sequence:Number(e.sequence)})
+    })
+  }
   subscribe(listener:(event:Payload)=>void){ this.listeners.add(listener);return ()=>this.listeners.delete(listener) }
   private send(event:Payload){
     this.desktop?.send(event)
@@ -150,6 +180,7 @@ export class PocketWorld implements World {
   onRunPhase(phase:RunPhase){
     const session=this.session
     if(!session.life)return
+    session.rhythm?.phase(phase.state!=='idle')
     if(['idle','delivering','backoff','handoff'].includes(phase.state))session.qq.clearPending()
     const previous=this.running.slice()
     this.running=[...phase.running]
@@ -190,7 +221,7 @@ export class PocketWorld implements World {
           if(seq!==this.seq||life.signal.aborted||this.phone.state().app!=='clock')return
           const count=items.filter(a=>a.verified).length
           this.phone.open('clock','已核对 '+count+' 项',!!session.player.state())
-          this.send({type:'alarms',items})
+          this.send({type:'alarms',items:session.cinema.dates.merge(items)})
         }catch{if(seq===this.seq&&!life.signal.aborted&&this.phone.state().app==='clock')this.phone.open('clock','未核实保存结果')}
       })
     }
@@ -204,8 +235,10 @@ export class PocketWorld implements World {
       if(!parsed.success)return invalid
       const {op,app,args={}}=parsed.data
       if(Object.hasOwn(args,'kind')||Object.hasOwn(args,'op')||Object.hasOwn(args,'app'))return invalid
-      const owner=op==='capture'&&app==='browser'?'browser':this.apps.owner(op)
-      const extension=app&&this.apps.has(app)&&app!=='home'&&!this.apps.builtin(app)
+      const owner=op==='capture'&&['browser','cinema'].includes(app??'')?app:this.apps.owner(op)
+      if((app&&!this.apps.has(app))||(!app&&owner&&!this.apps.has(owner)))return invalid
+      if((op==='cowatch'&&args.on!==false)||(op==='capture'&&!this.apps.has('album')))return invalid
+      const extension=app&&!this.apps.web(app)&&this.apps.has(app)&&app!=='home'&&!this.apps.builtin(app)
       if(op!=='open'&&op!=='state'&&op!=='close'&&!extension&&(!owner||app&&app!==owner))return invalid
       if(op==='open'&&Object.keys(args).length||['state','close'].includes(op)&&(app||Object.keys(args).length))return invalid
       let reply
@@ -228,6 +261,7 @@ export class PocketWorld implements World {
     const override=join(this.session.ctx.botDir,'prompts','worlds','pocket','ENV_PROMPT.md')
     return {label:'口袋手机',panels:[{id:'phone',title:'手机详情',getMethods:['state']}],
       config:[{id:'world:pocket:host',owner:'world:pocket',schema:{type:'object',title:'原生联动',properties:{
+        'worlds.pocket.localConsole':{type:'boolean',title:'连接本机原生控制台',default:true,description:'仅供闹钟、记忆与联动使用。关闭后不连接本机控制台，重新启用生效。'},
         'worlds.pocket.consoleUrl':{type:'string',title:'本机控制台地址',description:'auto 自动读取本机端口，留空关闭，重新启用后生效。'},
         'worlds.pocket.galleryDir':{type:'string',title:'只读生图库',description:'相对数据目录的子目录，如 imggen/images。留空不读取，重新启用生效。'},
         'worlds.pocket.showPrivatePreview':{type:'boolean',title:'允许 QQ 私聊预览',default:false,description:'默认隐藏私聊正文、联系人和图片。开启后仅演出经过脱敏的预览。'},
@@ -246,7 +280,9 @@ export class PocketWorld implements World {
   }
 }
 const definition:WorldDefinition<Config>={
-  id:'pocket',label:'口袋手机',defaults:()=>({enabled:false,consoleUrl:'auto',hidePrivate:false,showPrivatePreview:false,galleryDir:''}),
-  create:ctx=>new PocketWorld(ctx),describe:{tools:spec,events:[{type:'pocket.cowatch',description:'一起看时的关键帧、附近字幕或结束提醒',trigger:'debounce'}]}
+  id:'pocket',label:'口袋手机',defaults:()=>({enabled:false,consoleUrl:'auto',localConsole:true,hidePrivate:false,showPrivatePreview:false,galleryDir:''}),
+  create:ctx=>new PocketWorld(ctx),describe:{tools:spec,events:[
+    {type:'pocket.cowatch',description:'一起看时的关键帧、附近字幕或结束提醒',trigger:'debounce'},
+    {type:'pocket.qq-request',description:'用户在 QQ 会话中确认的单条发送请求',trigger:'flush'}]}
 }
 export default definition

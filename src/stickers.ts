@@ -1,8 +1,10 @@
 import {createHash,randomUUID} from 'node:crypto'
-import {lstat,open,readFile,realpath,rename,unlink,writeFile} from 'node:fs/promises'
+import {lstat,mkdir,open,readFile,realpath,rename,unlink,writeFile} from 'node:fs/promises'
 import {extname,isAbsolute,join,resolve} from 'node:path'
 import {z} from 'zod'
 import type {Notes} from './notes.ts'
+import {category,moods,StickerPolicy} from './sticker-policy.ts'
+import {ImportBatch,type Imported} from './sticker-import.ts'
 
 const file=z.string().regex(/^sticker-[a-f0-9]{16}\.(?:png|jpe?g|webp|gif)$/i)
 const batch=z.strictObject({files:z.array(file).min(1).max(100).refine(a=>new Set(a).size===a.length),rev:z.string().length(64)})
@@ -17,10 +19,10 @@ const missing=(e:unknown)=>(e as NodeJS.ErrnoException)?.code==='ENOENT'
 const changed=()=>Error('图库已变化，请重新打开后再操作')
 const unsafe=()=>Error('图片不存在或不安全')
 type Row=Record<string,unknown>&{file:string,hash:string}
-type Entry={hash:string,file:string,label:string,emotion:string,tag:string,summary:string,usage:string,stamp:string}
+type Entry={hash:string,file:string,label:string,alias:string,emotion:string,tag:string,summary:string,usage:string,stamp:string}
 type Source={dir:string,index:Record<string,Row>,rev:string}
 const hash=(data:string)=>createHash('sha256').update(data).digest('hex')
-const bytesLimit=5*1024*1024-1024
+const bytesLimit=4*1024*1024
 async function regular(path:string,limit=bytesLimit){
   const s=await lstat(path)
   if(!s.isFile()||s.nlink!==1||s.size<=0||s.size>limit||await realpath(path)!==path)throw unsafe()
@@ -51,14 +53,17 @@ function indexed(key:string,r:Row){
 }
 
 export class Stickers {
+  readonly policy:StickerPolicy
   private readonly data:string
   private readonly path:string
   private pending?:{token:string,until:number,rev:string,files:string[],stamps:string[]}
-  private writing?:Promise<{changed:number,rev:string}>
+  private writing?:Promise<unknown>
+  private batch=new ImportBatch()
   constructor(data:string,private bot:string,private db:Notes){
+    this.policy=new StickerPolicy(db.shelf)
     this.data=resolve(data);this.path=join(this.data,'sticker-index.json')
   }
-  private async directory(photo=false){
+  private async directory(photo=false,create=false){
     let dir=photo?'images':'emoji'
     try{
       const cfg=JSON.parse(await readFile(join(this.bot,'config.json'),'utf8')).worlds?.qqbot
@@ -66,6 +71,9 @@ export class Stickers {
     }catch(e){if(!missing(e))throw Error('请检查本地表情目录配置')}
     if(/^[\\/]{2}/.test(dir)||(!isAbsolute(dir)&&dir.split(/[\\/]/).includes('..')))throw unsafe()
     const path=resolve(this.data,dir)
+    if(create&&path===join(this.data,'emoji')&&await realpath(this.data)===this.data){
+      await mkdir(path).catch(e=>{if(e.code!=='EEXIST')throw e})
+    }
     if(await realpath(path)!==path)throw unsafe()
     return path
   }
@@ -77,6 +85,10 @@ export class Stickers {
       const raw=await readFile(path,'utf8')
       const index=JSON.parse(raw.replace(/^\uFEFF/,''))
       if(!index||typeof index!=='object'||Array.isArray(index))throw Error()
+      if(!photo){
+        const backup=this.db.shelf.read<Record<string,Row>>('sticker_imports',{})
+        for(const [key,row] of Object.entries(backup))if(!Object.hasOwn(index,key)&&indexed(key,row))index[key]=row
+      }
       return {dir,index,rev:hash(dir+'\0'+raw)}
     }catch(e){
       if(missing(e))return {dir:'',index:{},rev:''}
@@ -121,7 +133,7 @@ export class Stickers {
           if(clean(row[field])===was)row[field]=now
         }
         return {hash:key,file:row.file,stamp:info.stamp,emotion:clean(row.emotion)||'未知',
-          tag:clean(row.tag),label:clean(row.label)||clean(row.alias),summary:clean(row.summary,80),usage:clean(row.usage,80)}
+          tag:clean(row.tag),label:clean(row.label)||clean(row.alias),alias:clean(row.alias),summary:clean(row.summary,80),usage:clean(row.usage,80)}
       }))
       for(const row of group)if(row)entries.push(row)
     }
@@ -129,15 +141,52 @@ export class Stickers {
   }
   async list(){
     const {src,entries}=await this.read()
-    return {rev:src.rev,items:entries.map(({hash,stamp,...item})=>item)}
+    return {rev:src.rev,moods,policy:this.policy.state(),items:entries.map(({hash,stamp,...item})=>({...item,category:category(item.emotion)}))}
+  }
+  import(arg:unknown){
+    if(this.writing)return Promise.reject(changed())
+    return this.writing=this.batch.run(arg,items=>this.add(items)).finally(()=>{this.writing=undefined})
+  }
+  private async add(items:Imported[]){
+    const dir=await this.directory(false,true)
+    const src=await this.source()
+    const added:Record<string,Row>={}
+    const created:string[]=[],tmp=this.path+'.'+randomUUID()+'.tmp'
+    let committed=false
+    try{
+      const now=Date.now()
+      for(const {bytes,...item} of items){
+        if(Object.hasOwn(src.index,item.hash)||Object.hasOwn(added,item.hash))continue
+        if(await realpath(dir)!==dir)throw unsafe()
+        const path=join(dir,item.file)
+        const fd=await open(path,'wx',0o600)
+        created.push(path)
+        try{await fd.writeFile(bytes);await fd.sync()}finally{await fd.close()}
+        added[item.hash]={...item,tag:'',summary:'',usage:'',sources:[],count:1,firstSeen:now,lastSeen:now}
+      }
+      if(!created.length)return 0
+      const raw=JSON.stringify({...src.index,...added})
+      if(Buffer.byteLength(raw)>8*1024*1024)throw changed()
+      await writeFile(tmp,raw,{flag:'wx',mode:0o600,flush:true})
+      if((await this.source()).rev!==src.rev||await this.directory()!==dir)throw changed()
+      if(!src.rev&&await lstat(this.path).then(()=>true,e=>{if(!missing(e))throw e;return false}))throw changed()
+      await rename(tmp,this.path)
+      committed=true
+      this.db.shelf.save('sticker_imports',{...this.db.shelf.read('sticker_imports',{}),...added})
+      return created.length
+    }catch{
+      throw Error(committed?'图库已写入，请重新打开检查索引':'导入失败，请检查目录与索引版本')
+    }finally{
+      if(!committed)for(const path of [...created,tmp])await unlink(path).catch(()=>{})
+    }
   }
   async pick(arg:unknown){
     const parsed=pick.safeParse(arg)
     if(!parsed.success)throw Error('请用 emotion 或 q 挑表情')
     const q=parsed.data.q?.toLowerCase()??'',emotion=parsed.data.emotion
     const {items}=await this.list()
-    const matches=items.filter(i=>(!emotion||emotion==='全部'||emotion===i.emotion)&&
-      [i.label,i.emotion,i.tag,i.summary,i.usage].some(v=>v.toLowerCase().includes(q)))
+    const matches=items.filter(i=>(!emotion||emotion==='全部'||emotion===i.emotion||category(i.emotion)===emotion)&&
+      [i.label,i.alias,i.emotion,i.tag,i.summary,i.usage].some(v=>v.toLowerCase().includes(q)))
     if(q)matches.sort((a,b)=>Number(b.label.toLowerCase()===q)-Number(a.label.toLowerCase()===q))
     const selected=matches.slice(0,6)
     return {files:selected.map(i=>i.file),items:selected.map(i=>(i.label||i.tag||i.summary||'表情').slice(0,12)+' · '+i.emotion.slice(0,8)+' [表情包:'+i.file+']')}
@@ -160,7 +209,7 @@ export class Stickers {
     return {token,count:files.length}
   }
   async close(){
-    this.cancel()
+    this.cancel();this.batch.cancel()
     await this.writing?.catch(()=>{}) // The original caller receives any failure.
   }
   change(arg:unknown,remove=false){
@@ -218,6 +267,11 @@ export class Stickers {
       await rename(tmp,this.path)
       committed=true
       this.db.saveStickerEdits(records.map(item=>item.hash),edits)
+      if(remove){
+        const backup=this.db.shelf.read<Record<string,Row>>('sticker_imports',{})
+        for(const item of records)delete backup[item.hash]
+        this.db.shelf.save('sticker_imports',backup)
+      }
       for(const moved of staged.keys())await unlink(moved)
       return {changed:records.length,rev:hash(src.dir+'\0'+raw)}
     }catch(e){

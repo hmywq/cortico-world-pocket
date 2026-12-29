@@ -1,4 +1,7 @@
 import type {WorldHost} from 'cortico/core/types.ts'
+import type {Arcade} from './arcade.ts'
+import type {Companion} from './companion.ts'
+import type {Cinema} from './cinema.ts'
 import {Cowatch,type Progress} from './cowatch.ts'
 import {decodeShot,type Media} from './edge.ts'
 import {deployment,type Desktop} from './desktop.ts'
@@ -7,6 +10,8 @@ import {Gesture} from './gesture.ts'
 import type {Player} from './player.ts'
 import {PhoneApps} from './apps.ts'
 import {QqStage} from './qq.ts'
+import type {QqPhone} from './qq-phone.ts'
+import type {Rhythm} from './rhythm.ts'
 import type {Music} from './music.ts'
 import {labels,type Activity} from './footprint.ts'
 import type {Album} from './album.ts'
@@ -17,7 +22,7 @@ import {Native} from './native.ts'
 import type {Reader} from './reader.ts'
 import {createPhone} from '../integrations/figure-shared/pocket-prop.js'
 
-export interface Config {enabled:boolean,consoleUrl:string,hidePrivate?:boolean,showPrivatePreview?:boolean,galleryDir?:string}
+export interface Config {enabled:boolean,consoleUrl:string,localConsole?:boolean,hidePrivate?:boolean,showPrivatePreview?:boolean,galleryDir?:string}
 export type Context={cfg:Config,dataDir:string,botDir:string}
 export type Args=Record<string,unknown>
 export type Payload=Record<string,unknown>
@@ -28,8 +33,13 @@ export class PocketSession {
   life?:AbortController
   db?:Notes
   album!:Album
+  cinema!:Cinema
+  companion!:Companion
+  arcade!:Arcade
   music?:Music
   stickers?:Stickers
+  inbox!:QqPhone
+  rhythm?:Rhythm
   readonly native:Native
   inspect?:Inspect
   readonly player:Player
@@ -44,7 +54,7 @@ export class PocketSession {
   article?:Page
   lastDisplay?:Payload
   private sequence=0
-  badge?:{kind:Activity,label:string,until:number,star:boolean}
+  badge?:{kind:Activity,label:string,until:number,star:boolean,detail?:string}
   private badgeTimer?:NodeJS.Timeout
   mobile?:Media
   title=''
@@ -56,7 +66,7 @@ export class PocketSession {
   constructor(readonly ctx:Context,readonly reader:Reader,createPlayer:(root:string,closed:()=>void)=>Player,
     inspect:Inspect|undefined,private getDesktop:()=>Desktop|undefined,readonly send:(event:Payload)=>void){
     this.inspect=inspect
-    const configured=ctx.cfg.consoleUrl??'auto'
+    const configured=ctx.cfg.localConsole===false?'':ctx.cfg.consoleUrl??'auto'
     const port=deployment(ctx.botDir).port
     this.native=new Native(configured==='auto'?(port?'http://127.0.0.1:'+port:''):configured,ctx.botDir)
     this.gesture=new Gesture(ctx.dataDir)
@@ -69,8 +79,21 @@ export class PocketSession {
     })
     this.player.listen?.(this.sample,this.toggle,()=>this.capture(this.life!.signal))
   }
+  endVideo(){
+    this.cinema?.end()
+    if(this.player.state()&&this.phone.state().app==='video'){
+      void this.player.close()
+      this.send({type:'video',open:false})
+      this.present(this.apps.has('browser')?'browser':'home')
+    }
+  }
   get desktop(){return this.getDesktop()}
-  get maskPrivate(){return this.ctx.cfg.hidePrivate===true||this.ctx.cfg.showPrivatePreview!==true}
+  get maskPrivate(){return this.inbox?.privacy||this.ctx.cfg.hidePrivate===true||this.ctx.cfg.showPrivatePreview!==true}
+  preview(show:ReturnType<QqStage['state']>|null):ReturnType<QqStage['state']>|null{
+    if(!show||!this.inbox?.privacy)return show
+    const {at,until,app,done,draft,kind}=show
+    return {at,until,app,done,draft,kind,text:'内容已隐藏'}
+  }
   get store(){if(!this.db)throw Error('手机未启动');return this.db}
 
   readonly apps=new PhoneApps((app,action)=>{
@@ -91,7 +114,10 @@ export class PocketSession {
   }
   record(kind:Activity,title=''){
     try{
-      if(this.db?.footprint.add(kind,title,this.ctx.cfg.hidePrivate)&&kind!=='qq')this.send({type:'footprint'})
+      if(this.db?.footprint.add(kind,title,this.ctx.cfg.hidePrivate)&&kind!=='qq'){
+        this.send({type:'footprint'})
+        void this.companion?.share(kind).catch(()=>{})
+      }
     }catch{/* Optional local history must never interrupt another tool. */}
   }
 
@@ -103,11 +129,11 @@ export class PocketSession {
     this.syncGesture()
     if(!this.qq.state()&&this.phone.state().phase==='rest')void this.desktop?.close()
   }
-  showBadge(kind:Activity,star:boolean){
+  showBadge(kind:Activity,star:boolean,detail?:string){
     const {phase,pinned,mode}=this.phone.state()
     if(phase==='putting'||pinned||this.player.state()||this.mobile||this.desktop?.webOpen||['sleep','hidden','drag'].includes(mode))return
     if(!star&&this.badge?.star)return
-    this.badge={kind,label:labels[kind],until:Date.now()+(star?12500:60000),star}
+    this.badge={kind,label:detail?'小电视 · 约片提醒':labels[kind],until:Date.now()+(star?12500:60000),star,detail}
     if(star&&!this.qq.state()){this.desktop?.open();this.desktop?.command('unfold')}
     this.syncGesture()
     this.send({type:'badge',badge:this.badge})
@@ -126,7 +152,7 @@ export class PocketSession {
       this.desktop?.command('unfold')
     }
     this.syncGesture()
-    this.send({type:'qq',show})
+    this.send({type:'qq',show:this.preview(show)})
     if(!show&&phase==='rest'&&!this.badge?.star)void this.desktop?.close()
   },signal=>this.native.qqRoster(signal),()=>this.host)
 
@@ -168,14 +194,15 @@ export class PocketSession {
     }
     if(!this.watchJob&&!this.capturing)this.together.pulse(this.progress())
   }
-  readonly onMedia=(media?:Media)=>{
+  readonly onMedia=(media?:Media,key?:string)=>{
+    if(key&&!this.cinema?.matches(key,media))return
     if(this.mobile&&!media){
       this.watchJob?.abort()
       this.together.set(false)
     }
     if(!media&&this.mobile)this.seenVideo=''
     this.mobile=media
-    if(media)this.sample()
+    if(media){this.cinema?.sample(media);this.sample()}
   }
   progress():Progress|null{
     if(this.mobile){
@@ -189,6 +216,7 @@ export class PocketSession {
     return {bvid,page,title:this.title||m?.title||bvid,currentTime:m?.seconds,duration:m?.duration,paused:m?.paused,ended:m?.ended,frames:m?.frames}
   }
   private async frame(signal:AbortSignal,auto=false){
+    if(this.cinema?.inline)return this.cinema.frame(signal,auto)
     if(!this.mobile||!this.desktop)return this.player.frame(signal,auto)
     return decodeShot(await this.desktop.edge({kind:'frame',on:auto},signal))
   }
@@ -204,6 +232,7 @@ export class PocketSession {
       try{
         signal.throwIfAborted()
         const photo=await this.album.add(frame.jpeg,'jpeg',!page)
+        this.cinema?.associate(photo.id,frame.seconds)
         this.record(page?'collect':'album')
         this.send({type:'captured'})
         return {ok:true,album:true,at:photo.at}
@@ -218,7 +247,7 @@ export class PocketSession {
     const job=this.watchJob=new AbortController()
     const signal=AbortSignal.any([job.signal,parent,AbortSignal.timeout(34000)])
     try{
-      this.display('browser',{action:'watch',label:'正在看这一帧'})
+      if(this.phone.state().app!=='cinema')this.display('browser',{action:'watch',label:'正在看这一帧'})
       const shot=await this.frame(signal)
       this.frameCount++
       try{
@@ -235,8 +264,14 @@ export class PocketSession {
 
   readonly phone=createPhone((state:{phase:string,app:string,owned:boolean,mode:string})=>{
     const active=state.phase!=='rest'&&state.phase!=='putting'
+    this.rhythm?.phone(active)
     this.syncGesture()
-    if(!active||state.app!=='browser'){
+    if(!active||state.app!=='cinema')this.cinema?.end()
+    if(active&&state.app!=='video'&&this.player.state()&&this.desktop?.webOpen){
+      void this.player.close()
+      this.send({type:'video',open:false})
+    }
+    if(!active||!['browser','video','cinema'].includes(state.app)&&!this.apps.web(state.app)){
       this.browsing?.abort()
       this.desktop?.leave()
       if((!active||state.app!=='video')&&this.together.state().enabled)this.together.set(false)
@@ -258,7 +293,7 @@ export class PocketSession {
   })
   private syncGesture(){
     const {phase,app}=this.phone.state()
-    const visible=phase==='rest'?this.qq.state()?.app??(this.badge?.star?'starpost':''):phase==='putting'?'':app
+    const visible=phase==='rest'?this.qq.state()?.app??(this.badge?.star?this.badge.kind==='clock'?'clock':'starpost':''):phase==='putting'?'':app
     const target=this.life&&!this.standalone?visible:''
     this.gesture.sync(target,!!target)
     if(!visible||!this.life){

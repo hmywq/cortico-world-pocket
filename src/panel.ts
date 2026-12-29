@@ -10,8 +10,44 @@ type Dispatch=(api:Api,args:Args)=>ReturnType<typeof execute>
 export async function invokePanel(session:PocketSession,method:string,arg:Args,dispatch:Dispatch):Promise<unknown>{
   const db=session.store
   switch(method){
+    case 'companion':return session.companion.panel(arg)
+    case 'mood':return session.companion.mood()
+    case 'arcade':{
+      if(!session.apps.has('arcade'))throw Error('请先安装口袋游乐厅')
+      return session.arcade.panel(arg)
+    }
+    case 'layout':{
+      if(!arg.value)return db.shelf.layout()
+      const profile=db.shelf.layout(arg.value)
+      session.send({type:'layout'})
+      return profile
+    }
+    case 'catalog':{
+      if(arg.op==='install'){
+        const {id,on}=z.strictObject({op:z.literal('install'),id:z.string(),on:z.boolean()}).parse(arg)
+        session.apps.install(id,on)
+        if(!on){
+          if(id==='arcade')session.arcade.stop()
+          if(id==='qq')session.qq.clear()
+          if(id==='music')await session.music?.close()
+          if(id==='browser'&&session.phone.state().app==='video')session.endVideo()
+          if(id==='cinema')session.cinema.end()
+        }
+      }else if(arg.op==='add')session.apps.add(arg.app)
+      else if(arg.op==='launch'){
+        const entry=session.apps.web(String(arg.id))
+        if(!entry)throw Error('该应用未安装')
+        return session.cinema.site(entry.url,entry.id)
+      }
+      return session.apps.catalog()
+    }
+    case 'cinema':{
+      if(!session.apps.has('cinema'))throw Error('请先安装小电视')
+      return session.cinema.panel(arg)
+    }
     case 'state':return {standalone:session.standalone,name:db.name,apps:session.apps.list(),rev:db.rev,phone:session.phone.state(),undo:db.canUndo,video:session.player.state(),progress:session.progress(),
-      desktop:session.desktop?.state(),windowNotice:session.desktop?.notice||undefined,cowatch:session.together.state(),framesRequested:session.frameCount,display:session.lastDisplay,qq:session.qq.state(),badge:session.badge}
+      desktop:session.desktop?.state(),windowNotice:session.desktop?.notice||undefined,cowatch:session.together.state(),framesRequested:session.frameCount,display:session.lastDisplay,
+      qq:session.preview(session.qq.state()),unread:session.inbox.unread,badge:session.badge}
     case 'badge-dismiss':session.clearBadge();return true
     case 'footprint':return db.footprint.list(arg,session.ctx.cfg.hidePrivate)
     case 'theme':{
@@ -21,7 +57,7 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
       return value
     }
     case 'album':return session.album.list(arg)
-    case 'photo':return session.album.photo(arg.id)
+    case 'photo':return {...await session.album.photo(arg.id),film:session.cinema.photo(String(arg.id))}
     case 'photo-import':{
       const {bytes,format}=readImage(z.strictObject({image:z.string()}).parse(arg).image)
       const item=await session.album.add(bytes,format,false)
@@ -39,20 +75,37 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
       return saved
     }
     case 'qq-dismiss':session.qq.clear();return true
-    case 'qq-tray':return session.stickers!.tray(session.qq.state()?.sticker)
+    case 'qq-phone':return session.inbox.panel(arg)
+    case 'rhythm':return session.rhythm!.state(arg.value)
+    case 'qq-tray':return session.stickers!.tray(session.preview(session.qq.state())?.sticker)
     case 'bookmarks':{
       const page=session.currentPage
       return {items:[biliHome,...db.bookmarks.list()],current:page?.title,saved:page&&db.bookmarks.find(page.url)}
     }
     case 'stickers':return session.stickers!.list()
-    case 'sticker-picture':return session.stickers!.picture(arg,session.qq.state()?.sticker)
+    case 'sticker-picture':return session.stickers!.picture(arg,session.preview(session.qq.state())?.sticker)
+    case 'sticker-policy':return session.stickers!.policy.state(arg.value)
+    case 'sticker-import':{
+      if(!session.apps.has('stickers'))throw Error('请安装表情包库')
+      return session.stickers!.import(arg)
+    }
+    case 'sticker-duel':{
+      if(!session.apps.has('stickers'))throw Error('请安装表情包库')
+      const {file}=z.strictObject({file:z.string()}).parse(arg)
+      await session.stickers!.picture({file})
+      const reason=session.stickers!.policy.allow(false)
+      if(reason)return {reason}
+      session.stickers!.policy.reserve(false)
+      session.send({type:'duel',file})
+      return {ok:true}
+    }
     case 'sticker-edit':return session.stickers!.change(arg)
     case 'sticker-prepare':return session.stickers!.prepare(arg)
     case 'sticker-cancel':session.stickers!.cancel();return true
     case 'sticker-delete':return session.stickers!.change(arg,true)
-    case 'touch':session.phone.touch();return true
-    case 'alarms':return session.native.alarms(session.life!.signal)
-    case 'window':session.desktop?.command(z.enum(['fold','unfold','scale']).parse(arg.command));session.phone.touch();return true
+    case 'touch':session.rhythm?.touch();session.phone.touch();return true
+    case 'alarms':return session.cinema.dates.clocks()
+    case 'window':session.desktop?.command(z.enum(['fold','unfold','scale','rotate','portrait','landscape','theater']).parse(arg.command));session.phone.touch();return true
     case 'music':{
       if(['play','resume','next','prev'].includes(String(arg.op))&&session.phone.state().phase==='rest')session.present('music')
       return session.music!.run(arg,session.life!.signal)
@@ -83,7 +136,7 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
     case 'memory-excerpts':return session.native.excerpts(arg,session.life!.signal)
     case 'memory-prepare':return session.native.prepare(arg)
     case 'memory-cancel':session.native.cancel(String(arg.token));return true
-    case 'memory-confirm':{const saved=await session.native.confirm(arg,session.life!.signal);session.record('memory');return saved}
+    case 'memory-confirm':{const saved=await session.native.confirm(arg,session.life!.signal);if(saved.ok)session.record('memory');return saved}
     case 'memory':return session.native.memory(arg.path===undefined?undefined:String(arg.path),session.life!.signal)
     case 'picture':return session.reader.picture(String(arg.pageRef))
     case 'read':case 'act':{

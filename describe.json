@@ -34,6 +34,11 @@
       "type": "pocket.cowatch",
       "description": "一起看时的关键帧、附近字幕或结束提醒",
       "trigger": "debounce"
+    },
+    {
+      "type": "pocket.qq-request",
+      "description": "用户在 QQ 会话中确认的单条发送请求",
+      "trigger": "flush"
     }
   ],
   "prompts": [

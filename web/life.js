@@ -1,4 +1,4 @@
-const walls={mist:'星海浅雾',aurora:'暗夜极光',sunset:'暖光午后',dust:'深空星尘'}
+const walls={xingli:'星璃 · 傍晚咖啡馆',aurora:'液态极光',sunset:'柔光',dust:'暗夜星云',mist:'鲸海'}
 const night=()=>new Date().getHours()<6||new Date().getHours()>=19
 const period=()=>['夜深了','早上好','上午好','下午好','傍晚好','晚上好'][[6,9,12,17,19,24].findIndex(h=>new Date().getHours()<h)]
 const hhmm=ms=>new Date(ms).toTimeString().slice(0,5)
@@ -30,8 +30,8 @@ function band(items){
  for(const row of items)hours[new Date(row.at).getHours()]++
  return '<div class="dayBars" aria-hidden="true">'+hours.map((n,h)=>'<i class="'+(n?'used ':'')+(h>=6&&h<18?'day':'')+'" style="--h:'+Math.min(100,22+n*17)+'%"></i>').join('')+'</div>'
 }
-function fileData(file){
- if(!file||file.size>4194304||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('请选择 4 MiB 以内的 PNG、JPEG 或 WebP 图片')
+export function fileData(file,mb=4){
+ if(!file||file.size>mb*1024*1024||!['image/jpeg','image/png','image/webp'].includes(file.type))throw Error('请选择 '+mb+' MiB 以内的 PNG、JPEG 或 WebP 图片')
  return new Promise((ok,fail)=>{
    const r=new FileReader()
    r.onerror=()=>fail(Error('图片读取失败'))
@@ -41,7 +41,7 @@ function fileData(file){
 }
 export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,openTab,current,animate}){
  const make=tag=>view.ownerDocument.createElement(tag)
- let theme={mode:'light',wall:'mist'},badge,song={},foot=[],offset=0,albumOffset=0,source='favorites'
+ let theme={mode:'light',wall:'xingli'},badge,song={},foot=[],offset=0,albumOffset=0,source='favorites'
  const toggle=make('button')
  toggle.className='bare';toggle.id='light'
  $('#pin').before(toggle)
@@ -65,20 +65,20 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
  }
  async function setTheme(t){look(await api('theme',t))}
  bind('#light',()=>setTheme({mode:dark()?'light':'dark'}))
- function choose(input,fn){
+ function choose(input,fn,limit){
    input.onchange=async()=>{
      if(!input.files?.length)return
-     try{await fn(await fileData(input.files[0]))}catch(e){toast(e.message)}finally{input.value=''}
+     try{await fn(await fileData(input.files[0],limit))}catch(e){toast(e.message)}finally{input.value=''}
    }
  }
  const input='<input type="file" accept="image/png,image/jpeg,image/webp" hidden>'
  function wallpaper(){
    const area=$('#walls')
    area.innerHTML='<div class="row"><strong>桌面壁纸</strong><button id="localWall" type="button">'+icon('image')+' 本地图片</button>'+input+'</div>'+
-    '<div class="swatches">'+Object.entries(walls).map(([id,name])=>'<button type="button" data-wall="'+id+'" aria-pressed="'+(id===theme.wall)+'"><i></i>'+name+'</button>').join('')+'</div>'
+    '<div class="swatches">'+Object.entries(walls).map(([id,name])=>'<button type="button" data-wall="'+id+'" aria-pressed="'+(id===theme.wall)+'" title="'+name+'" aria-label="'+name+'"><i></i>'+(id==='xingli'?'星璃':name)+'</button>').join('')+'</div>'
    for(const b of area.querySelectorAll('[data-wall]'))bind('[data-wall="'+b.dataset.wall+'"]',()=>setTheme({wall:b.dataset.wall,mode:['aurora','dust'].includes(b.dataset.wall)?'dark':'light'}),area)
    bind('#localWall',()=>area.querySelector('input').click())
-   choose(area.querySelector('input'),async image=>{await setTheme({image});toast('已设为桌面壁纸')})
+   choose(area.querySelector('input'),async image=>{await setTheme({image});toast('已设为桌面壁纸')},6)
    drawIcons()
  }
  function clock(){
@@ -94,7 +94,8 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
    post.hidden=!value?.star
    if(post.hidden)return
    const text={group:'正在看群里的新消息',private:'正在翻看私信',moment:'正在翻看动态',bottle:'海面上飘来一只瓶子',wolf:'正在参与一局狼人杀',square:'正在逛星邮广场'}
-   post.innerHTML='<button id="postHide" aria-label="收起星邮">'+icon('x')+'</button><span class="postIcon">'+icon(value.kind==='bottle'?'waves':'mail')+'</span><div><b>'+esc(value.label)+'</b><small>'+esc(text[value.kind]||'正在查看星邮')+'</small></div><i></i>'
+   const glyph=value.kind==='clock'?'alarm-clock':value.kind==='bottle'?'waves':'mail'
+   post.innerHTML='<button id="postHide" aria-label="收起提醒">'+icon('x')+'</button><span class="postIcon">'+icon(glyph)+'</span><div><b>'+esc(value.label)+'</b><small>'+esc(value.detail||text[value.kind]||'正在查看星邮')+'</small></div><i></i>'
    bind('#postHide',()=>api('badge-dismiss'));drawIcons()
    animate(post,[{transform:'translateY(-12px)',opacity:.2},{transform:'none',opacity:1}],185)
  }
@@ -105,11 +106,11 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
  const controls=()=>button(playing()?'pause':'resume',playing()?'pause':'play',playing()?'暂停':'播放')+button('next','skip-forward','下一首')
  const mini=()=>'<button data-open="music" class="songLink">'+art()+'<span><b>'+esc(song.track?.title||'听歌')+'</b><small>'+esc(line())+'</small></span></button><div class="deck">'+wave+(song.track?controls():button('pick','play','选一首'))+'</div>'
  const trail=()=>'<span>'+icon('footprints')+' 今日足迹</span><b>'+foot.length+'<em> 次</em></b>'+band(foot)+'<small>'+esc(foot[0]?.label||'新的一天')+'</small>'
- function home(){
+ function home(has=()=>true){
    return '<button class="sky" data-open="about">'+panorama+'<span id="today"></span><strong data-name></strong><small><i></i><span id="mood"></span></small></button>'+
-   '<div class="widgets"><div id="mini" class="glass">'+mini()+'</div><button class="glass" id="trail" data-open="footprint">'+trail()+'</button></div>'
+   '<div class="widgets">'+(has('music')?'<div id="mini" class="glass">'+mini()+'</div>':'')+(has('footprint')?'<button class="glass" id="trail" data-open="footprint">'+trail()+'</button>':'')+'</div>'
  }
- function bindHome(){clock();bindMusic($('#mini'));void refreshFoot()}
+ function bindHome(){clock();if($('#mini'))bindMusic($('#mini'));void refreshFoot()}
  async function refreshFoot(){
    if(!$('#trail')&&!$('#timeline'))return
    const target=$('#trail'),page=offset
@@ -124,7 +125,7 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
    const body=$('#timeline')
    body.innerHTML='<div class="row dateNav"><button id="older" aria-label="上一天" '+(offset===29?'disabled':'')+'>'+icon('chevron-left')+'</button><b>'+(offset?date:'今天 · '+date.slice(5))+'</b><button id="newer" aria-label="下一天" '+(offset?'':'disabled')+'>'+icon('chevron-right')+'</button></div>'+
      '<div class="glass dayCard"><div class="row"><b>'+items.length+' 次足迹</b>'+icon('sun')+'</div>'+band(items)+'<div class="row"><small>00</small><small>06</small><small>12</small><small>18</small><small>24</small></div></div>'+
-     (items.map(i=>'<div class="step"><time>'+hhmm(i.at)+'</time><span>'+icon(({notes:'notebook-pen',memory:'library',qq:'message-circle',clock:'alarm-clock',album:'camera',collect:'image',music:'music-2',browser:'globe-2',video:'play',meal:'coffee',rest:'moon',daily:'sun'})[i.kind]||'mail')+'</span><div><b>'+esc(i.label)+'</b>'+(i.title?'<small>'+esc(i.title)+'</small>':'')+'</div></div>').join('')||'<p class="emptyStickers">这天还没有足迹</p>')
+     (items.map(i=>'<div class="step"><time>'+hhmm(i.at)+'</time><span>'+icon(({focus:'moon',game:'gamepad-2',notes:'notebook-pen',memory:'library',qq:'message-circle',clock:'alarm-clock',album:'camera',collect:'image',music:'music-2',browser:'globe-2',video:'play',meal:'coffee',rest:'moon',daily:'sun'})[i.kind]||'mail')+'</span><div><b>'+esc(i.label)+'</b>'+(i.title?'<small>'+esc(i.title)+'</small>':'')+'</div></div>').join('')||'<p class="emptyStickers">这天还没有足迹</p>')
    bind('#older',()=>{offset++;return refreshFoot()});bind('#newer',()=>{offset--;return refreshFoot()});drawIcons()
  }
  async function footprint(){offset=0;scene('今日足迹','<div id="timeline"></div>');await refreshFoot()}
@@ -206,10 +207,11 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
    if(!origin?.isConnected||$('.curtain'))return
    const pane=make('div')
    pane.className='curtain lightbox'
-   pane.innerHTML='<div class="row"><button id="backPhoto" aria-label="返回">'+icon('chevron-left')+'</button><b>'+esc(photo.source)+'</b><small>'+esc(new Date(photo.at).toLocaleString('zh-CN'))+'</small></div><img alt="照片"><input id="caption" maxlength="240" placeholder="写一句配文…" aria-label="照片配文"><div class="row"><button class="primary" id="keepNote">'+icon('notebook-pen')+' 存入便签</button>'+(photo.source==='生图'?'<small>外部图库只读</small>':'<button id="removePhoto">'+icon('trash-2')+' 删除</button>')+'</div>'
+   pane.innerHTML='<div class="row"><button id="backPhoto" aria-label="返回">'+icon('chevron-left')+'</button><b>'+esc(photo.source)+'</b><small>'+esc(new Date(photo.at).toLocaleString('zh-CN'))+'</small></div><img alt="照片"><button id="asWall">设为桌面壁纸</button><small>'+esc(photo.film?.title||'')+'</small><input id="caption" maxlength="240" placeholder="写一句配文…" aria-label="照片配文"><div class="row"><button class="primary" id="keepNote">'+icon('notebook-pen')+' 存入便签</button>'+(photo.source==='生图'?'<small>外部图库只读</small>':'<button id="removePhoto">'+icon('trash-2')+' 删除</button>')+'</div>'
    pane.querySelector('img').src=photo.image
    screen.append(pane);drawIcons()
    let token
+   bind('#asWall',async()=>{await setTheme({image:photo.image});if(token)await api('photo-cancel');pane.remove();toast('壁纸已更新')})
    bind('#backPhoto',()=>{pane.remove();if(token)return api('photo-cancel')})
    bind('#keepNote',async()=>{
      await api('photo-note',{id,caption:$('#caption').value,requestId:crypto.randomUUID()})
@@ -266,5 +268,5 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
    if(e.type==='footprint'||e.type==='qq'&&(!e.show||e.show.done))void refreshFoot()
    if(e.type==='captured'){toast('已存入相册');if($('.photos')&&!$('.curtain'))void openTab('album',false)}
  }
- return {init,event,home,bindHome,wallpaper,album,music,footprint,preview,pageChange,clock}
+ return {init,event,setTheme,home,bindHome,wallpaper,album,music,footprint,preview,pageChange,clock}
 }

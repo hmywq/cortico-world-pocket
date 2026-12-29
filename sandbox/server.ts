@@ -45,7 +45,7 @@ function json(res:ServerResponse,data:unknown,status=200){
 async function readArgs(req:IncomingMessage) {
   let body=''
   req.setEncoding('utf8')
-  for await(const part of req){body+=part;if(body.length>7000000)throw Error('内容太长')}
+  for await(const part of req){body+=part;if(body.length>8500000)throw Error('内容太长')}
   const value=JSON.parse(body||'{}')
   if(!value||typeof value!=='object'||Array.isArray(value))throw Error('请求无效')
   return value as Record<string,unknown>
@@ -91,23 +91,30 @@ async function demoAlarm(a:Record<string,unknown>){
   return world.panel('read',{kind:'alarms'})
 }
 const fixed:Record<string,string>={
+  '/xingli.webp':'assets/wallpapers/xingli.webp','/glass.css':'web/glass.css',
+  '/shell.js':'web/shell.js','/shell.css':'web/shell.css','/home.js':'web/home.js','/customize.js':'web/customize.js',
+  '/dates.js':'web/dates.js','/reels.js':'web/reels.js','/cinema.js':'web/cinema.js','/cinema.css':'web/cinema.css','/controls.js':'web/controls.js',
+  '/hls.js':'node_modules/hls.js/dist/hls.mjs', '/scenery.js':'web/scenery.js',
   '/life.js':'web/life.js','/life.css':'web/life.css',
   '/browser.js':'web/browser.js','/qq.js':'web/qq.js','/sticker-image.js':'web/sticker-image.js',
-  '/stickers.js':'web/stickers.js',
+  '/stickers.js':'web/stickers.js','/sticker-tools.js':'web/sticker-tools.js',
+  '/social.css':'web/social.css','/inbox.js':'web/inbox.js','/rhythm.js':'web/rhythm.js',
   '/':'sandbox/index.html','/app.js':'sandbox/app.js','/lab.css':'sandbox/lab.css','/stage.js':'sandbox/stage.js',
   '/shape.js':'sandbox/shape.js','/pocket-prop.js':'integrations/figure-shared/pocket-prop.js',
   '/companion.js':'integrations/figure-shared/companion.js','/gemini.js':'integrations/figure-shared/gemini.js','/icons.js':'node_modules/lucide/dist/umd/lucide.min.js',
+  '/buddy.js':'web/buddy.js','/notes.js':'web/notes.js','/study.css':'web/study.css',
+  '/arcade.js':'web/arcade.js','/arcade.css':'web/arcade.css',
   '/memory.js':'web/memory.js','/phone.css':'web/phone.css','/panel.js':'dist/panel.js','/style.svg':'sandbox/style.svg','/phone.js':'web/phone.js',
   '/panel-test.js':'sandbox/panel-test.js','/panel-test':'sandbox/panel-test.html',
   '/figure-test':'sandbox/figure-test.html','/figure-test.js':'sandbox/figure-test.js',
   '/integrations/figure-shared/pocket-prop.js':'integrations/figure-shared/pocket-prop.js'
 }
-const mime:Record<string,string>={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.json':'application/json','.png':'image/png','.svg':'image/svg+xml'}
+const mime:Record<string,string>={'.html':'text/html; charset=utf-8','.css':'text/css; charset=utf-8','.js':'text/javascript; charset=utf-8','.mjs':'text/javascript; charset=utf-8','.json':'application/json','.webp':'image/webp','.png':'image/png','.svg':'image/svg+xml'}
 const lab=createServer(async(req,res)=>{
   res.setHeader('X-Content-Type-Options','nosniff')
   res.setHeader('Cache-Control','no-store')
   res.setHeader('Referrer-Policy','no-referrer')
-  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
+  res.setHeader('Content-Security-Policy',"default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self' http://127.0.0.1:* blob:; worker-src blob:; media-src 'self' http://127.0.0.1:* blob:; frame-src 'self' https:; frame-ancestors 'none'; object-src 'none'; base-uri 'none'")
   const path=(req.url??'').split('?')[0]
   try{
     const frameAsset=req.method==='GET'&&/^\/(?:web|packs)\//.test(path)
@@ -162,7 +169,8 @@ const lab=createServer(async(req,res)=>{
     if(!asset)return json(res,{error:'查无此页'},404)
     const data=await readFile(asset)
     if(path==='/'||path==='/panel-test')res.setHeader('Set-Cookie','pocket='+cookie+'; HttpOnly; SameSite=Strict; Path=/')
-    res.writeHead(200,{'content-type':mime[extname(asset)]});res.end(data)
+    res.writeHead(200,{'content-type':mime[extname(asset)]})
+    res.end(path==='/controls.js'?data.toString().replace("import('hls.js')","import('/hls.js')"):data)
   }catch(e){
     const msg=e instanceof Error?e.message:'请求未完成'
     json(res,{error:/ENOENT|[A-Z]:\\|SQLITE/.test(msg)?'资源不可用':msg.slice(0,160)},400)
@@ -198,11 +206,11 @@ if(smoke){
   try{
     const home=await fetch(origin)
     assert.equal(home.status,200)
-    for(const path of ['/phone.js','/browser.js','/life.js','/memory.js','/stickers.js','/qq.js','/sticker-image.js','/phone.css','/life.css']){
+    for(const path of ['/phone.js','/notes.js','/buddy.js','/study.css','/arcade.js','/arcade.css','/browser.js','/life.js','/memory.js','/stickers.js','/qq.js','/sticker-image.js','/phone.css','/life.css','/home.js','/shell.js','/customize.js','/cinema.js','/dates.js','/reels.js','/controls.js','/scenery.js','/shell.css','/cinema.css','/glass.css','/hls.js','/xingli.webp']){
       const asset=await fetch(origin+path)
       assert.equal(asset.status,200,path)
       assert.equal(asset.headers.get('content-type'),mime[extname(path)],path)
-      assert.ok((await asset.text()).length,path)
+      assert.ok((await asset.arrayBuffer()).byteLength,path)
     }
     const headers={cookie:home.headers.get('set-cookie')!.split(';')[0],origin,'content-type':'application/json'}
     const events=await fetch(origin+'/api/events',{headers})

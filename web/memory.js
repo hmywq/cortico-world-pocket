@@ -2,16 +2,24 @@ const groups=[
  ['核心人格准则','人格','fingerprint'],['主人档案','档案','user-round'],['交接文档','交接','layers'],
  ['日常日志','日志','calendar-days'],['长期记忆','其他','book-open']
 ]
-export function memoryView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,current}){
+export function memoryView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,current,companion}){
  let query='',filter='全部'
  async function directory(key){
-  const {rows}=await api('memory')
+  const result=await api('memory').catch(()=>null)
   if(!current(key))return
+  if(!result){
+    scene('记忆与交接','<p class="card">原生记忆暂未连接。本地便签和专注计时仍可使用。</p><button id="retryMemory">重新连接</button>')
+    companion.study('memory')
+    bind('#retryMemory',()=>directory(key))
+    return
+  }
+  const {rows}=result
   const priority=row=>groups.findIndex(g=>g[0]===row.category)
   rows.sort((a,b)=>priority(a)-priority(b)||b.path.localeCompare(a.path,'zh-CN',{numeric:true}))
   scene('记忆与交接','<div class="searchBar">'+icon('search')+'<input type="search" id="filterMemory" maxlength="100" aria-label="搜索记忆" placeholder="搜索记忆与交接" value="'+esc(query)+'"></div>'+
     '<div class="chips">'+[['全部','全部'],...groups].map(([group,label])=>'<button data-filter="'+group+'" aria-pressed="'+(group===filter)+'">'+label+'</button>').join('')+'</div>'+
     '<div class="caption line"><b>GitMem · 原生记忆</b><span id="count"></span></div><div id="memoryList"></div><button id="loadMore" hidden>再看一些</button>',-1)
+  companion.study('memory')
   const list=$('#memoryList'),more=$('#loadMore'),count=$('#count')
   let round=0,timer
   async function search(){
