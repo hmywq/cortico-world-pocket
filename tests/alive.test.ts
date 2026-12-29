@@ -18,6 +18,20 @@ async function setup(hidePrivate=false){
  }
  return {w,s,call,open:(app:string)=>call('open',{},app)}
 }
+it('同一个世界重启后，首次再进游乐厅仍广播一次灵动岛活动',async()=>{
+ const {w,open}=await setup()
+ const visit=async()=>{
+   const labels:unknown[]=[]
+   w.subscribe(e=>{if(e.type==='activity')labels.push(e.label)})
+   expect((await open('arcade')).app).toBe('arcade')
+   expect(labels).toEqual(['🎮 逛游乐厅'])
+ }
+ await visit()
+ await w.stop()
+ await w.start({} as never)
+ await visit()
+})
+
 it('只在应用内开放棋局、专注与安全足迹，保留原有棋手与回合校验',async()=>{
  const {w,s,call,open}=await setup()
  expect(w.tools().map(t=>t.name)).toEqual(['pocket_use'])
@@ -77,6 +91,20 @@ it('全部内置应用有屏幕动作，展示数据不含照片、路径、联�
  await open('store')
  expect((await call('library')).items.length).toBeGreaterThan(0)
  expect(s.store.rev).toBe(0)
+})
+
+it('小游戏中途 resign 回大厅不计分，桌宠不能替主人退出',async()=>{
+ const {w,open,call}=await setup()
+ await open('arcade')
+ const play=(args:object)=>call('arcade',args)
+ expect(await play({do:'solo',game:'pairs'})).toMatchObject({id:'pairs'})
+ expect(await play({do:'move',cell:0})).toMatchObject({moves:1})
+ expect(await play({do:'resign'})).toEqual({ok:true,mode:'idle'})
+ expect(await play({do:'state'})).toEqual({ok:true,mode:'idle'})
+ expect(await w.panel('footprint')).toMatchObject({items:[]})
+ await w.panel('arcade',{op:'mini',game:'three'})
+ expect((await play({do:'resign'})).ok).toBe(false)
+ expect(await play({do:'state'})).toMatchObject({id:'three',moves:0})
 })
 
 it('第三方一行注册自动上架、回执不暴露隐藏状态、结算一次，注销后恢复',async()=>{

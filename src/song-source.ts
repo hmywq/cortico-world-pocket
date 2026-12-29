@@ -46,6 +46,27 @@ export function parseSongs(q:string,input:unknown){
   }
   return [...out.values()].sort((a,b)=>Number(words.includes(normal(b.title)))-Number(words.includes(normal(a.title)))).slice(0,12)
 }
+export function parseLyrics(text:string){
+  const limit=500,lines:{start:number,line:string}[]=[]
+  for(const raw of text.split('\n',limit)){
+    let body=raw.trim()
+    const starts:number[]=[]
+    // 只展开行首连续的时间戳，展开后的总句数也受限。
+    while(body.startsWith('[')){
+      const m=/^\[(\d{1,3}):([0-5]?\d(?:\.\d+)?)\]\s*/.exec(body)
+      if(!m)break
+      if(lines.length+starts.length<limit)starts.push(Number(m[1])*60+Number(m[2]))
+      body=body.slice(m[0].length)
+    }
+    if(!starts.length||!body||/^(?:\[[a-z]+:[^\]]*\]\s*)+$/i.test(body))continue
+    const line=body.slice(0,90)
+    for(const start of starts)lines.push({start,line})
+    if(lines.length===limit)break
+  }
+  lines.sort((a,b)=>a.start-b.start)
+  return lines.map((l,i)=>({...l,end:lines[i+1]?.start??l.start+6}))
+}
+
 export class SongSource{
   constructor(private client=new PublicClient()){}
   private async json(path:string,signal:AbortSignal){
@@ -76,10 +97,6 @@ export class SongSource{
   async lyrics(id:string,signal:AbortSignal){
     if(!/^ne:[1-9]\d{0,14}$/.test(id))return []
     const data=await this.json('song/lyric?lv=1&tv=-1&kv=-1&id='+id.slice(3),signal)
-    const lines=String(data.lrc?.lyric??'').split('\n').slice(0,500).flatMap(l=>{
-      const m=/^\[(\d{1,3}):(\d{1,2}(?:\.\d+)?)\](.+)$/.exec(l)
-      return m?[{start:Number(m[1])*60+Number(m[2]),line:m[3].trim().slice(0,90)}]:[]
-    })
-    return lines.map((l,i)=>({...l,end:lines[i+1]?.start??l.start+6}))
+    return parseLyrics(String(data.lrc?.lyric??''))
   }
 }

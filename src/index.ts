@@ -103,6 +103,7 @@ export class PocketWorld implements World {
   async stop(){
     const session=this.session
     session.life?.abort(); session.life=undefined; this.seq++
+    this.lastActivity=''
     this.cues.clear();session.clearBadge();session.qq.stop()
     session.arcade?.stop();session.companion?.stop()
     session.inbox?.stop();session.rhythm?.stop();session.rhythm=undefined

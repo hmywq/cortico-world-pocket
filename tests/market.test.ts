@@ -1,5 +1,5 @@
 import {it,expect,vi} from 'vitest'
-import {mkdtempSync,writeFileSync,rmSync} from 'node:fs'
+import {mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs'
 import {join} from 'node:path'
 import {pathToFileURL} from 'node:url'
 import type {WorldHost} from 'cortico/core/types.ts'
@@ -10,6 +10,13 @@ import {Native} from '../src/native.ts'
 it('新装默认保护 QQ，只有一个模型入口',()=>{
  expect(definition.defaults()).toMatchObject({enabled:false,consoleUrl:'auto',showPrivatePreview:false})
  expect(definition.describe?.tools.map(t=>t.name)).toEqual(['pocket_use'])
+})
+it('提示词原文与自描述逐字一致，文件和 JSON 字符串都只用 LF 换行',()=>{
+ const env=readFileSync('ENV_PROMPT.md','utf8')
+ const raw=readFileSync('describe.json','utf8')
+ expect(env).not.toContain('\r')
+ expect(raw).not.toMatch(/\r|\\r/)
+ expect(JSON.parse(raw).prompts[0].content).toBe(env)
 })
 it.each(['PocketPhone','PocketPlayer'] as const)('源码和发布目录都从包内解析 %s',name=>{
  const root=join(process.cwd(),'模拟安装 空格#号','node_modules','cortico-world-pocket')

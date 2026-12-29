@@ -38,7 +38,7 @@ export async function lifeAction(s:PocketSession,{kind,...input}:Args){
   let data=await panel({op:'state'})
   if(a.do==='games')return {ok:true,boards:['gomoku','four'],items:data.games}
   if('game' in a)data=await panel({op:a.do==='solo'&&!['gomoku','four'].includes(a.game)?'mini':a.do,game:a.game})
-  else if(a.do==='leave')data=await panel({op:'leave'})
+  else if(a.do==='leave'||(data.mini&&a.do==='resign'))data=await panel({op:'leave'})
   else if(data.mini&&a.do==='move')data=await panel({op:'pick',cell:a.cell,session:data.mini.session,version:a.version??data.mini.version})
   else if(data.mini&&a.do==='again')data=await panel({op:'replay'})
   else if(a.do!=='state'){
