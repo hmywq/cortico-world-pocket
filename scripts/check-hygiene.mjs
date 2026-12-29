@@ -2,9 +2,17 @@ import {execFileSync} from 'node:child_process'
 import {existsSync,lstatSync,readdirSync,readFileSync} from 'node:fs'
 import {fileURLToPath} from 'node:url'
 import {resolve} from 'node:path'
+import {createHash} from 'node:crypto'
+// Only the three reviewed sandbox images are distributable. Renaming an arbitrary screenshot must not allow it in.
+const approvedArt=new Map([
+ ['assets/home.png','814053a9e66f0a0073a53f3dfab398a630f22dcb0d8a16809124ba8bdbd18796'],
+ ['assets/night.png','2153be7f004638495fb5bf0ca82870c5acfbeebcbc0b82308b3816fb9adf78a0'],
+ ['assets/album.png','83cec2210d15781537a5794ff5fde5e99091017ba34c5a9077c2e43dbeb84293']
+])
 const forbidden=/(^|\/)(?:node_modules|dist|coverage|profiles?|cookies?|test-results|artifacts|\.sandbox|\.cache|\.tmp|\.env[^/]*|\.DS_Store|Thumbs\.db)(?:\/|$)|(?:~|\.(?:bak\d*|tmp|temp|orig|rej|log|sqlite\w*|db|pem|p12|key|patch|zip|tgz|png|jpe?g|gif|webp|bmp|webm|mp4))$|(?:截图|screenshot|屏幕快照)/i
 const secret=/(?:-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----|\bgh[pousr]_[\w]{25,}|github_pat_[\w]{28,}|\bsk-[A-Za-z0-9_-]{22,}|\bAKIA[A-Z\d]{16}|\b(?:password|api[_-]?key|secret|access[_-]?token|cookie|authorization)\s*["']?\s*[:=]\s*["'][^"'\r\n]{12,}["']|\bBearer\s+[\w.-]{20,}|\bSESSDATA=[^;\s]{8,})/i
 export function inspect(name,bytes){
+ if(approvedArt.has(name))return createHash('sha256').update(bytes).digest('hex')===approvedArt.get(name)?undefined:'商城预览图未经核验'
  if(forbidden.test(name))return '禁止入库的名称'
  if(bytes.length>1024*1024)return '超过 1 MiB'
  if(bytes.includes(0))return '二进制文件'

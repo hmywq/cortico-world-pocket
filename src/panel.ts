@@ -11,7 +11,7 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
   const db=session.store
   switch(method){
     case 'state':return {standalone:session.standalone,name:db.name,apps:session.apps.list(),rev:db.rev,phone:session.phone.state(),undo:db.canUndo,video:session.player.state(),progress:session.progress(),
-      desktop:session.desktop?.state(),cowatch:session.together.state(),framesRequested:session.frameCount,display:session.lastDisplay,qq:session.qq.state(),badge:session.badge}
+      desktop:session.desktop?.state(),windowNotice:session.desktop?.notice||undefined,cowatch:session.together.state(),framesRequested:session.frameCount,display:session.lastDisplay,qq:session.qq.state(),badge:session.badge}
     case 'badge-dismiss':session.clearBadge();return true
     case 'footprint':return db.footprint.list(arg,session.ctx.cfg.hidePrivate)
     case 'theme':{

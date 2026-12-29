@@ -383,6 +383,7 @@ it('听歌切页保留封面，停止清除迷你条，壁纸和足迹可从桌�
  emit({type:'music',data:{status:'idle',track:null}})
  expect(get('#strip').hidden).toBe(true)
  await phone.openTab('home')
+ expect(get('.screen').querySelectorAll('#light')).toHaveLength(1)
  get('#light').click()
  expect(api).toHaveBeenCalledWith('theme',{mode:'dark'})
  get('[data-open="wallpaper"]').click()

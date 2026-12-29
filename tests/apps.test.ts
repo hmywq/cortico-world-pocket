@@ -76,11 +76,11 @@ it('扩展应用可挂载、演出、限定动作与卸载，旁路不调用处�
    expect(w.apps.mapped('qq_send')).toBeUndefined()
  }finally{await stop()}
 })
-it.each(['inactive','missing','offline'])('原生桌宠 %s 时不访问姿态和伴随包，仍可独立打开',async mode=>{
+it.each(['inactive','missing','offline','duo'])('原生桌宠 %s 时不访问姿态和伴随包，仍可独立打开',async mode=>{
  const {world:w,dir,call,stop}=lab('http://127.0.0.1:12345')
  const fetcher=vi.fn(async()=>{
    if(mode==='offline')throw Error('offline')
-   return Response.json({worlds:mode==='missing'?[]:[{id:'desktop-pet',status:mode}]})
+   return Response.json({worlds:mode==='missing'?[]:mode==='duo'?[{id:'desktop-pet',status:'inactive'},{id:'duo-stage',status:'active'}]:[{id:'desktop-pet',status:mode}]})
  })
  const pack=join(dir,'figures','gemini-pet-pocket')
  mkdirSync(pack,{recursive:true});writeFileSync(join(pack,'pocket-state.json'),'{}')

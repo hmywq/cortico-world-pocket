@@ -1,12 +1,22 @@
 {
   "name": "cortico-world-pocket",
-  "version": "0.7.0-alpha.1",
-  "private": true,
+  "version": "0.7.0",
   "type": "module",
   "license": "MIT",
-  "description": "星璃的口袋手机，提供独立桌面手机、原生闹钟与 GitMem、便签、竖屏浏览、主动陪看、QQ 与星邮演出、相册、听歌和本地足迹",
+  "author": "hmywq",
+  "description": "给 Coopanion 桌宠一台独立小手机。一起看 B 站、听歌、收集画面，也能翻便签和今日足迹。无需其他扩展即可使用基础功能。",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/hmywq/cortico-world-pocket.git"
+  },
+  "homepage": "https://github.com/hmywq/cortico-world-pocket#readme",
+  "bugs": {
+    "url": "https://github.com/hmywq/cortico-world-pocket/issues"
+  },
+  "os": ["win32"],
+  "cpu": ["x64"],
   "keywords": [
-    "cortico-world"
+    "cortico-world", "coopanion", "desktop-pet", "companion", "pocket"
   ],
   "engines": {
     "node": ">=24.12.0"
@@ -17,10 +27,27 @@
     "kind": "world",
     "api": 6,
     "displayName": "口袋手机",
+    "locales": {
+      "zh": {
+        "displayName": "口袋手机",
+        "description": "给 Coopanion 桌宠一台独立小手机。一起看 B 站、听歌、收集画面，也能翻便签和今日足迹。无需其他扩展即可使用基础功能。"
+      },
+      "en": {
+        "displayName": "Pocket Phone",
+        "description": "A little phone for your Coopanion pet on Windows. Watch public videos together, play songs, save moments and revisit today's notes and activities. Core features work without other extensions."
+      }
+    },
+    "tags": ["companion", "browser", "internet", "video", "memory", "im", "qq"],
+    "icon": "assets/icon.svg",
+    "screenshots": ["assets/home.png", "assets/night.png", "assets/album.png"],
     "describe": "describe.json",
     "webUiClient": "dist/panel.js"
   },
   "files": [
+    "assets/icon.svg",
+    "assets/home.png",
+    "assets/night.png",
+    "assets/album.png",
     "dist/src",
     "dist/integrations",
     "dist/panel.js",
@@ -36,6 +63,7 @@
     "src/surf/LICENSE"
   ],
   "scripts": {
+    "prepack": "node scripts/check-market.mjs",
     "typecheck": "tsc --noEmit",
     "test": "vitest run --testTimeout=15000",
     "build": "node scripts/clean-build.mjs && tsc -p tsconfig.build.json && node scripts/build-panel.mjs",

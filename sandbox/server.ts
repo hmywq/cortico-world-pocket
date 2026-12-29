@@ -12,9 +12,10 @@ import type {WorldHost} from 'cortico/core/types.ts'
 
 const root=fileURLToPath(new URL('../',import.meta.url))
 const source=process.env.POCKET_CORMINI
-const isolated=process.argv.includes('--smoke')||!!source||process.argv.includes('--desktop')
+const preview=process.argv.includes('--preview')
+const isolated=preview||process.argv.includes('--smoke')||!!source||process.argv.includes('--desktop')
 const local=join(root,'.sandbox',isolated?'lab-'+randomUUID():'lab')
-const base=resolve(process.env.POCKET_FIGURE??'.sandbox/xingli-pocket')
+const base=preview?join(local,'no-figure'):resolve(process.env.POCKET_FIGURE??'.sandbox/xingli-pocket')
 const kit=resolve(process.env.POCKET_KIT??'.sandbox/kit')
 const smoke=process.argv.includes('--smoke')
 let port=smoke?0:Number(process.env.POCKET_PORT??43127)
@@ -22,6 +23,13 @@ let origin=''
 const cookie=randomUUID()
 const file=join(local,'alarms.json')
 await mkdir(local,{recursive:true})
+if(preview){
+  const hash='9'.repeat(64)
+  const row={hash,file:'sticker-'+hash.slice(0,16)+'.png',emotion:'开心',label:'月光',tag:'星星',summary:'晚安'}
+  await mkdir(join(local,'emoji'))
+  await writeFile(join(local,'emoji',row.file),Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRfsAAAAASUVORK5CYII=','base64'))
+  await writeFile(join(local,'sticker-index.json'),JSON.stringify({[hash]:row}))
+}
 const invoke=await workspace(local,source)
 let alarmState:{next:number,alarms:Alarm[]}
 try {alarmState=JSON.parse(await readFile(file,'utf8'))}
@@ -116,6 +124,15 @@ const lab=createServer(async(req,res)=>{
       if(req.method!=='POST'||req.headers.origin!==origin||req.headers['content-type']!=='application/json')return json(res,{},403)
       const a=await readArgs(req)
       switch(path){
+        case '/api/demo-qq':{
+          if(!preview)return json(res,{},404)
+          const to=a.private?'private:1':'group:1'
+          const text=a.private?'测试私聊样本':'今晚一起去看流星吧！'
+          world.outputTap().onEvent({type:'response.output_item.done',item:{type:'function_call',name:'qq_send',
+            status:'completed',arguments:JSON.stringify({to,text})}} as never)
+          phase(['qq_send']);phase([])
+          return json(res,{ok:true})
+        }
         case '/api/demo-alarm':return json(res,await demoAlarm(a))
         case '/api/demo-write':phase(['append_file']);phase([]);return json(res,{ok:true})
         case '/api/pose':{
@@ -172,8 +189,8 @@ lab.listen(port,'127.0.0.1')
 await once(lab,'listening')
 port=(lab.address() as {port:number}).port
 origin='http://127.0.0.1:'+port
-console.log('星璃的口袋手机 · '+origin+' · 输入 q 回车退出')
-if(!smoke&&process.stdin.isTTY){
+console.log('口袋手机 · '+origin+' · 输入 q 回车退出')
+if(!smoke&&(process.stdin.isTTY||preview)){
   process.stdin.setEncoding('utf8')
   process.stdin.on('data',s=>{if(String(s).trim().toLowerCase()==='q')void stop()})
 }
@@ -196,7 +213,7 @@ if(smoke){
       return await r.json()
     }
     assert.equal((await call('state')).rev,0)
-    assert.equal((await call('stickers')).items.length,0)
+    assert.equal((await call('stickers')).items.length,preview?1:0)
     assert.equal((await fetch(origin+'/api/sticker-picture',{method:'POST'})).status,403)
     assert.equal((await call('demo-alarm')).data.items[0].verified,true)
     const rows=(await call('memory')).rows
@@ -231,6 +248,14 @@ if(smoke){
     console.log('读、预览不落盘、确认写入、过期版本写/删双拒绝、确认移除通过')
     assert.equal((await call('act',{op:'save',text:'高数',rev:0,requestId:'check'})).failed,false)
     assert.equal((await call('notes',{q:'高数'})).items.length,1)
+    if(preview){
+      const {checkPreview}=await import('./check-preview.ts')
+      await checkPreview(call,async(key,arg)=>{
+        const r=await fetch(origin+'/api/'+key,{method:'POST',headers,body:JSON.stringify(arg)})
+        await r.text()
+        return r.status
+      })
+    }
     assert.equal((await fetch(origin+'/api/state',{method:'POST'})).status,403)
     console.log('页面、推送、状态、闹钟、记忆、保存与检索 200，未授权请求 403')
   }finally{

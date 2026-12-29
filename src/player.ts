@@ -1,7 +1,7 @@
 import {spawn,type ChildProcessWithoutNullStreams} from 'node:child_process'
 import {existsSync,mkdirSync} from 'node:fs'
 import {join} from 'node:path'
-import {childEnv,executable,type Bounds} from './desktop.ts'
+import {childEnv,executable,webviewHelp,type Bounds} from './desktop.ts'
 import {createInterface} from 'node:readline'
 import {z} from 'zod'
 import {networkGuard} from './edge.ts'
@@ -56,6 +56,10 @@ export class VideoWindow implements Player {
       const env=childEnv()
       const guard=await networkGuard()
       const child=this.child=spawn(bin,[bvid,String(page),profile,guard.server,...this.music?['music']:[]],{env,stdio:'pipe',shell:false})
+      // Windows creating the process does not mean WebView2 could initialise.
+      let ready!:(ok:boolean)=>void
+      const started=new Promise<boolean>(resolve=>{ready=resolve})
+      child.once('error',()=>ready(false))
       this.video={bvid,page,pid:child.pid}
       child.stdin.on('error',()=>{})
       if(this.position)this.dock(this.position)
@@ -65,10 +69,13 @@ export class VideoWindow implements Player {
         if(line.includes('"request":')){this.reply?.(line);return}
         if(line.length>2048)return
         try{
-          const r=report.safeParse(JSON.parse(line))
+          const message=JSON.parse(line)
+          if(message.ready===true){ready(true);return}
+          if(message.error==='webview'){ready(false);return}
+          const r=report.safeParse(message)
           if(r.success){this.video.media=r.data;this.sample?.()}
           else {
-            const result=JSON.parse(line)
+            const result=message
             if(typeof result.cowatch==='boolean')this.toggle?.(result.cowatch)
             if(result.capture===true&&this.capture){
               const finish=(msg:string)=>{if(child.stdin.writable)child.stdin.write(msg+'\n')}
@@ -79,15 +86,19 @@ export class VideoWindow implements Player {
       })
       this.exited=new Promise(resolve=>{
         child.once('close',()=>{
+          ready(false)
           void guard.close()
           if(this.child===child){this.reply?.();this.child=undefined;this.video=null;if(!this.changing)this.closed()}
           resolve()
         })
       })
-      await new Promise<void>((ok,bad)=>{
-        child.once('spawn',ok)
-        child.once('error',()=>bad(Error('播放窗启动失败')))
-      })
+      const timer=setTimeout(()=>ready(false),15000)
+      try{
+        if(!await started||this.child!==child){
+          await this.close()
+          throw Error(webviewHelp)
+        }
+      }finally{clearTimeout(timer)}
     }finally{this.changing=false}
   }
   async frame(signal:AbortSignal,auto=false):Promise<Shot>{

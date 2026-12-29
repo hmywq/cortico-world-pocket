@@ -26,11 +26,18 @@ export function viewer(botDir:string,host:WorldHost):Inspect {
     if(!/^[a-z0-9-]+$/.test(entry.kind))throw Error('无法加载当前模型')
     const extensions=extensionsDir(repoRoot())
     const pkg='cortico-provider-'+entry.kind
-    const dir=readInstalled(extensions).some(p=>p.name===pkg)?join(extensions,'node_modules',pkg):join(process.cwd(),'node_modules','cortico-provider-coo')
-    const manifest=join(dir,'package.json')
-    const moduleUrl=existsSync(manifest)?pathToFileURL(resolveExtensionEntry(dir,readJsonObject(manifest))).href:undefined
+    // Resolve bundled modules from the host, even when the app was started from a shortcut.
+    const resolve=createRequire(RESOLVER_URL).resolve
+    let moduleUrl:string|undefined
+    if(readInstalled(extensions).some(p=>p.name===pkg)){
+      const dir=join(extensions,'node_modules',pkg)
+      const manifest=join(dir,'package.json')
+      if(existsSync(manifest))moduleUrl=pathToFileURL(resolveExtensionEntry(dir,readJsonObject(manifest))).href
+    }else{
+      try{moduleUrl=pathToFileURL(resolve('cortico-provider-coo')).href}
+      catch{ /* Plain Cortico installations may only have built-in providers. */ }
+    }
     const data=new Uint8Array(frame.jpeg)
-    const resolve=createRequire(join(process.cwd(),'package.json')).resolve
     const worker=new Worker(new URL('./watch-worker.js',import.meta.url),{execArgv:['--import',pathToFileURL(resolve('tsx')).href,'--import',RESOLVER_URL],
       workerData:{name,root,moduleUrl,expected:spec.model,bytes:data},transferList:[data.buffer]})
     const stop=()=>void worker.terminate()

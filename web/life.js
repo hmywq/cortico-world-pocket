@@ -9,11 +9,11 @@ const star='<path d="M0 -5Q.6 -.7 4 0Q.6 .7 0 5Q-.6 .7 -4 0Q-.6 -.7 0 -5" fill="
 const panorama='<svg aria-hidden="true" class="panorama" viewBox="0 0 360 134" preserveAspectRatio="xMidYMid slice"><defs>'+
  '<linearGradient id="haze" x2="0" y2="1"><stop stop-color="var(--zenith)"/><stop offset=".67" stop-color="var(--rim)"/><stop offset="1" stop-color="var(--far)"/></linearGradient>'+
  '<linearGradient id="surf" x2=".2" y2="1"><stop stop-color="var(--far)"/><stop offset="1" stop-color="var(--sea)"/></linearGradient>'+
- '<linearGradient id="light" x1=".4" x2=".55" y2="1"><stop stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="var(--ray)" stop-opacity=".86"/></linearGradient>'+
+ '<linearGradient id="sky-ray" x1=".4" x2=".55" y2="1"><stop stop-color="#fff" stop-opacity="0"/><stop offset="1" stop-color="var(--ray)" stop-opacity=".86"/></linearGradient>'+
  '<radialGradient id="glow"><stop stop-color="#fff9d6"/><stop offset=".34" stop-color="#ffedcd" stop-opacity=".57"/><stop offset="1" stop-color="#ffefcb" stop-opacity="0"/></radialGradient>'+
  '</defs><rect width="360" height="134" fill="url(#haze)"/>'+
- '<path d="M53 -20H330Q255 12 229 37T93 73C209 48 190 7 53 -20" fill="url(#light)" opacity=".72"/>'+
- '<path d="M217 -10H374V10Q315 6 262 37T126 68Q251 48 217 -10" fill="url(#light)" opacity=".63"/>'+
+ '<path d="M53 -20H330Q255 12 229 37T93 73C209 48 190 7 53 -20" fill="url(#sky-ray)" opacity=".72"/>'+
+ '<path d="M217 -10H374V10Q315 6 262 37T126 68Q251 48 217 -10" fill="url(#sky-ray)" opacity=".63"/>'+
  '<circle cx="270" cy="54" r="77" fill="url(#glow)"/><circle cx="270" cy="54" r="23" fill="#fff7d9"/>'+
  Array.from({length:48},(_,i)=>'<circle fill="white" cx="'+((i*83+32)%357)+'" cy="'+((i*i*19+11)%73)+'" r="'+(.35+i%5*.14)+'" opacity="'+(.4+i%4*.15)+'"/>').join('')+
  '<g transform="translate(175 27)">'+star+'</g><g transform="translate(319 18)scale(.72)">'+star+'</g><g transform="translate(226 56)scale(.5)">'+star+'</g>'+

@@ -17,7 +17,7 @@ import {Native} from './native.ts'
 import type {Reader} from './reader.ts'
 import {createPhone} from '../integrations/figure-shared/pocket-prop.js'
 
-export interface Config {enabled:boolean,consoleUrl:string,hidePrivate?:boolean,galleryDir?:string}
+export interface Config {enabled:boolean,consoleUrl:string,hidePrivate?:boolean,showPrivatePreview?:boolean,galleryDir?:string}
 export type Context={cfg:Config,dataDir:string,botDir:string}
 export type Args=Record<string,unknown>
 export type Payload=Record<string,unknown>
@@ -56,7 +56,9 @@ export class PocketSession {
   constructor(readonly ctx:Context,readonly reader:Reader,createPlayer:(root:string,closed:()=>void)=>Player,
     inspect:Inspect|undefined,private getDesktop:()=>Desktop|undefined,readonly send:(event:Payload)=>void){
     this.inspect=inspect
-    this.native=new Native(ctx.cfg.consoleUrl==='auto'?'http://127.0.0.1:'+deployment(ctx.botDir).port:ctx.cfg.consoleUrl,ctx.botDir)
+    const configured=ctx.cfg.consoleUrl??'auto'
+    const port=deployment(ctx.botDir).port
+    this.native=new Native(configured==='auto'?(port?'http://127.0.0.1:'+port:''):configured,ctx.botDir)
     this.gesture=new Gesture(ctx.dataDir)
     this.player=createPlayer(ctx.dataDir,()=>{
       this.watchJob?.abort()
@@ -68,6 +70,7 @@ export class PocketSession {
     this.player.listen?.(this.sample,this.toggle,()=>this.capture(this.life!.signal))
   }
   get desktop(){return this.getDesktop()}
+  get maskPrivate(){return this.ctx.cfg.hidePrivate===true||this.ctx.cfg.showPrivatePreview!==true}
   get store(){if(!this.db)throw Error('手机未启动');return this.db}
 
   readonly apps=new PhoneApps((app,action)=>{
