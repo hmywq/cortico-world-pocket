@@ -164,7 +164,7 @@ export function cinemaView(ui,shape){
        if(f.size>128000)throw Error()
        const {added}=await call('pack',{json:await f.text()})
        group='';await render();toast('已导入 '+added+' 部，重复网址已跳过')
-     }catch{toast('请选含 1 至 20 条公开网址的 JSON 片单')}
+     }catch{toast('请选含 1 至 20 条公开网址的 JSON 片单')}finally{e.target.value=''}
    }
    const form=$('#movieBook')
    for(const k of ['title','group','url'])form.elements[k].value=edit?.[k]||''

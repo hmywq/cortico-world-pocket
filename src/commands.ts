@@ -215,7 +215,7 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
       const data=await session.music!.run({op,...params},signal)
       session.send({type:'songs',search:op==='search',list:params.list??params.name})
       const selected=data.playlists.find(x=>x.name===params.list)
-      const rows=op==='search'?data.results:selected?.items??data.favorites
+      const rows=op==='search'?data.results:params.from==='local'?data.local:selected?.items??data.favorites
       cap=500
       result={ok:true,status:data.status,mode:data.mode,source:data.source,hint:data.hint,
         lists:data.playlists.map(l=>l.name),items:rows.filter(t=>!session.ctx.cfg.hidePrivate||!t.bvid.startsWith('local:')).map(({title,bvid,author,duration,restricted})=>

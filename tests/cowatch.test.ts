@@ -23,6 +23,7 @@ it('连续陪看只消费已播放的新帧，取消时撤回待交付内容并�
     pulse(3,true)
     expect(await deferred.render()).toBeNull()
     expect(frames[0].some(Boolean)).toBe(false)
+    expect(mode.state()).toMatchObject({pending:false,dropped:1})
     await vi.advanceTimersByTimeAsync(30000);pulse(3,true)
     expect(read).toHaveBeenCalledOnce()
     pulse(4);await vi.advanceTimersByTimeAsync(1)
@@ -81,23 +82,67 @@ it('公开弹幕只随已开启的陪看帧到达，并以不可信外部资料�
  mode.set(false)
 })
 
-it('她在看跨视频 150 秒至多一次，不拉弹幕，安静挂播撤回待发且不再采样',async()=>{
+it('她在看连续刷片保留 150 秒限频，切换模式撤回旧帧并重置冷却',async()=>{
  vi.useFakeTimers()
  try{
    const q:DeferredEventSpec[]=[]
    const host={modelFacts:{accepts:()=>true},pushDeferred:(e:DeferredEventSpec)=>q.push(e)} as unknown as WorldHost
-   const jpeg=Buffer.alloc(512,255);jpeg[1]=216
-   const frame=vi.fn(async()=>({jpeg,seconds:2,source:'player' as const})),sub=vi.fn(),comments=vi.fn()
+   const frame=vi.fn(async()=>{
+     const jpeg=Buffer.alloc(512,255);jpeg[1]=216
+     return {jpeg,seconds:2,source:'player' as const}
+   }),sub=vi.fn(),comments=vi.fn()
    const watch=new Cowatch(()=>host,frame,sub,()=>{},comments)
-   const play=(n:number)=>watch.pulse({bvid:'BV1234567890',page:1,title:'风景',currentTime:n,frames:n*25})
+   const play=(n:number,page=1)=>watch.pulse({bvid:'BV1234567890',page,title:'风景',currentTime:n,frames:n*25})
    watch.set('solo');play(1);play(2);await vi.advanceTimersByTimeAsync(1)
    expect(frame).toHaveBeenCalledOnce()
    expect(sub).not.toHaveBeenCalled();expect(comments).not.toHaveBeenCalled()
-   watch.set('quiet');expect(q[0].render()).toBeNull()
-   expect(jpeg.some(Boolean)).toBe(false)
-   await vi.advanceTimersByTimeAsync(22000);watch.set('solo');play(1);play(2)
+   await vi.advanceTimersByTimeAsync(30000);play(1,2);play(2,2)
    expect(frame).toHaveBeenCalledOnce()
+   await vi.advanceTimersByTimeAsync(120000);play(3,2);await vi.advanceTimersByTimeAsync(1)
+   expect(frame).toHaveBeenCalledTimes(2)
+   watch.set('quiet');expect(q[1].render()).toBeNull()
+   expect((await frame.mock.results[1].value).jpeg.some(Boolean)).toBe(false)
+   watch.set('solo');play(1);play(2)
+   expect(frame).toHaveBeenCalledTimes(3)
    watch.set(false);await vi.advanceTimersByTimeAsync(300000);play(30)
-   expect(frame).toHaveBeenCalledOnce()
+   expect(frame).toHaveBeenCalledTimes(3)
  }finally{vi.useRealTimers()}
+})
+
+it('抓取期限不影响已入队画面，旧帧替换、到期或重复回调都只结算一次',async()=>{
+ vi.useFakeTimers()
+ const deadlines:AbortController[]=[]
+ const timeout=vi.spyOn(AbortSignal,'timeout').mockImplementation(ms=>{
+   const deadline=new AbortController()
+   deadlines.push(deadline)
+   setTimeout(()=>deadline.abort(),ms)
+   return deadline.signal
+ })
+ try{
+   const queue:DeferredEventSpec[]=[],frames:Buffer[]=[]
+   const host={modelFacts:{accepts:()=>true},pushDeferred:(e:DeferredEventSpec)=>queue.push(e)} as unknown as WorldHost
+   const watch=new Cowatch(()=>host,async()=>{
+     const jpeg=Buffer.alloc(512,255);jpeg[1]=216;frames.push(jpeg)
+     return {jpeg,seconds:2,source:'video'}
+   },async()=>'',()=>{})
+   const pulse=(currentTime:number)=>watch.pulse({title:'短片',bvid:'',page:1,currentTime})
+   watch.set('together');pulse(1);pulse(2)
+   await vi.advanceTimersByTimeAsync(10000)
+   expect(deadlines[0].signal.aborted).toBe(true)
+   expect(await queue[0].render()).toMatchObject({blobs:[{bytes:expect.any(Uint8Array)}]})
+   expect(queue[0].render()).toBeNull()
+   expect(frames[0].some(Boolean)).toBe(false)
+   expect(watch.state()).toMatchObject({delivered:1,dropped:0,pending:false})
+   await vi.advanceTimersByTimeAsync(15000);pulse(27)
+   await vi.advanceTimersByTimeAsync(25000);pulse(52)
+   await vi.advanceTimersByTimeAsync(1)
+   expect(frames).toHaveLength(3)
+   expect(queue[1].render()).toBeNull()
+   expect(frames[1].some(Boolean)).toBe(false)
+   expect(watch.state()).toMatchObject({dropped:1,pending:true})
+   await vi.advanceTimersByTimeAsync(30000)
+   expect(frames[2].some(Boolean)).toBe(false)
+   expect(queue[2].render()).toBeNull()
+   expect(watch.state()).toMatchObject({delivered:1,dropped:2,pending:false})
+ }finally{timeout.mockRestore();vi.useRealTimers()}
 })

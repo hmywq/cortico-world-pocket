@@ -15,7 +15,7 @@ export function songbook({$,api,esc,icon,bind,toast,drawIcons},control){
      const key=el.dataset.shelf
      selected=lists[key]?.name||'';source=selected?'playlist':key;adding=null;render(song)
    })
-   $('#playShelf').hidden=!['favorites','playlist'].includes(source)||!items.length
+   $('#playShelf').hidden=!['favorites','playlist','local'].includes(source)||!items.length
    const holder=$('#pickList')
    holder.hidden=!adding
    holder.innerHTML=adding?'<strong>收进歌单 · '+esc(adding.title)+'</strong><div class="chips">'+
@@ -49,7 +49,7 @@ export function songbook({$,api,esc,icon,bind,toast,drawIcons},control){
    source=data.results.length||data.query?'results':'favorites'
    adding=null
    $('#order').onchange=e=>control({op:'mode',mode:e.target.value}).catch(e=>toast(e.message))
-   bind('#playShelf',()=>control({op:'playlist',...(source==='playlist'?{list:selected}:{})}))
+   bind('#playShelf',()=>control({op:'playlist',...(source==='playlist'?{list:selected}:source==='local'?{from:'local'}:{})}))
    bind('#makeList',()=>{$('#newList').hidden=!$('#newList').hidden;if(!$('#newList').hidden)$('#listName').focus()})
    $('#newList').onsubmit=async e=>{
      e.preventDefault()

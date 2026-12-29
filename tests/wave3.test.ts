@@ -65,6 +65,28 @@ it('公开流从阅读器取下一批，旧画面事件不触发切片，切换�
  expect(await call('chrome',{key:first.key,action:'prev'})).toBe(false)
  expect((await call('chrome',{key:second.key,action:'prev'})).seconds).toBe(0)
 })
+it.each(['solo','together','quiet'] as const)('竖屏切条保留 %s，不闪烁或重复推送，清空上一条进度',async mode=>{
+ const {s,call,events}=await setup()
+ const send=vi.fn(),pushDeferred=vi.fn()
+ Object.assign(s.host!,{modelFacts:{accepts:()=>true},pushDeferred})
+ vi.spyOn(s,'desktop','get').mockReturnValue({
+   open(){},leave:()=>s.onMedia(),close(){},command(){},send,webOpen:true,edge:async()=>({})
+ } as never)
+ s.present('cinema')
+ const first=await call('reels',{input:{source:'featured'}})
+ s.onMedia({...media,bvid:first.film.bvid},first.key)
+ s.mode(mode)
+ expect(s.progress()?.currentTime).toBe(10)
+ if(mode==='together')s.together.pulse({...s.progress()!,ended:true})
+ events.length=0;send.mockClear()
+ const next=await call('chrome',{key:first.key,action:'next'})
+ expect(next.reel.index).toBe(1)
+ expect(s.progress()).toBeNull()
+ expect(s.together.state().mode).toBe(mode)
+ expect(events.filter(e=>e.type==='cowatch')).toEqual([])
+ expect(send.mock.calls.filter(([e])=>e.type==='edge-mode')).toEqual([])
+ if(mode==='together')expect(pushDeferred.mock.calls[0][0].render()).toBeNull()
+})
 it('挂载仅按已授权的目录编号取片，上一条循环，播放结束自动下一条，原文件不变',async()=>{
  const {root,w,s,call}=await setup()
  const base=join(root,'films');mkdirSync(base)
@@ -80,6 +102,13 @@ it('挂载仅按已授权的目录编号取片，上一条循环，播放结束�
  await vi.waitFor(async()=>expect((await call('list')).now?.reel.index).toBe(0))
  expect(readFileSync(join(base,'a.mp4'),'utf8')).toBe('test')
  expect(await w.panel('state')).toMatchObject({framesRequested:0,cowatch:{enabled:false}})
+ const leave=vi.fn()
+ const desktop=vi.spyOn(s,'desktop','get').mockReturnValue({leave,open(){},close(){},send(){}} as never)
+ try{
+   await call('unmount',{id:folder})
+   expect(leave).toHaveBeenCalledOnce()
+   expect(await call('list')).toMatchObject({now:undefined,folders:[],films:[]})
+ }finally{desktop.mockRestore()}
 })
 it('空闲刷片需显式选择，遵守勿扰、冷却并在第三条停止，不唤醒模型',async()=>{
  const {s,w,pushEvent,root,call}=await setup()

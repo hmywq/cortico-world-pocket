@@ -7,7 +7,7 @@ const track=z.object({bvid:trackId,title:z.string().min(1).max(160),author:z.str
   artwork:z.string().max(400).optional(),restricted:z.boolean().optional()})
 export type Track=z.infer<typeof track>
 export const normal=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
-const terms=(q:string)=>q.split(/[\s·《》-]+/).map(normal).filter(Boolean)
+export const terms=(q:string)=>q.split(/[\s·《》-]+/).map(normal).filter(Boolean)
 const notSong=/教程|教学|翻弹|伴奏|纯人声提取|合集|串烧|盘点|解说|歌单|小时|鬼畜|二创|整活|串讲|混剪|剪辑|填词|恶搞|吐槽|游戏实况|reaction|访谈|翻译|考古|karaoke|playlist|instrumental|修复版?对比|故事背景|解析|扒谱|卡点|仿唱|时隔|爷青回|听说|变速|加速|慢速|remix|ai翻唱/
 export function rank(q:string,items:unknown[]){
   const words=terms(q)

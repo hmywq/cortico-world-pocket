@@ -80,16 +80,22 @@ export class Rhythm {
   private async music(signal:AbortSignal,turn:number){
     const m=this.s.music!,tag=this.interests.preferred('music')
     const page=await m.run({op:'list'},signal)
-    const saved=[...page.playlists.flatMap(l=>l.items),...page.favorites,...page.local]
-    const liked=tag?saved.filter(t=>(t.title+t.author).includes(tag)):[]
+    const saved=[
+      ...page.playlists.flatMap(l=>l.items.map(track=>({track,from:'playlist',list:l.name}))),
+      ...page.favorites.map(track=>({track,from:'favorites'})),
+      ...page.local.map(track=>({track,from:'local'}))
+    ]
+    const liked=tag?saved.filter(({track})=>(track.title+track.author).includes(tag)):[]
     const tracks=liked.length?liked:saved
-    let track=tracks[turn%tracks.length]
-    if(this.config.discover&&tag&&(!track||turn%3===2)){
+    let pick=tracks.length?tracks[turn%tracks.length]:undefined
+    if(this.config.discover&&tag&&(!pick||turn%3===2)){
       const d=await m.run({op:'search',q:tag,source:'netease'},signal)
-      track=d.results.find(t=>!t.restricted)??track
+      const track=d.results.find(t=>!t.restricted)
+      if(track)pick={track,from:'results'}
     }
-    if(!track)throw Error('暂无音乐')
-    if(!signal.aborted&&this.s.phone.state().app==='music')await m.run({op:'play',bvid:track.bvid},signal)
+    if(!pick)throw Error('暂无音乐')
+    const {track,...source}=pick
+    if(!signal.aborted&&this.s.phone.state().app==='music')await m.run({op:'play',bvid:track.bvid,...source},signal)
   }
   phase(busy:boolean){this.busy=busy;this.lastUse=Date.now()}
   phone(held:boolean){
@@ -145,7 +151,13 @@ export class Rhythm {
       if(target==='qq')s.inbox.focusUnread()
       s.present(target,'stroll')
     }
-    this.finish=setTimeout(()=>{if(this.visit===visit)this.finishVisit()},target==='games'?65000:30000).unref()
+    this.finish=setTimeout(()=>{
+      if(this.visit!==visit)return
+      // 正在听歌时由播放进度续期，勿扰、收起和停止播放仍走原来的退出逻辑。
+      if(target==='music'&&s.phone.state().app==='music'&&!this.quiet(Date.now())&&
+        ['playing','loading'].includes(s.music?.state().status??''))return
+      this.finishVisit()
+    },target==='games'?65000:30000).unref()
     return target
   }
 }

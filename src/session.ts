@@ -183,7 +183,6 @@ export class PocketSession {
   beginWatching(allowed=true,keep?:WatchMode){
     const mode=allowed&&!this.ctx.cfg.hidePrivate&&!this.rhythm?.muted?(keep??this.prefer):'quiet'
     this.together.set(mode)
-    this.desktop?.send({type:'edge-mode',mode:this.together.state().mode})
   }
   mode(enabled:boolean|WatchMode){
     const mode=typeof enabled==='boolean'?enabled?'together':'quiet':enabled
@@ -216,20 +215,25 @@ export class PocketSession {
     }
     if(!this.watchJob&&!this.capturing)this.together.pulse(this.progress())
   }
+  clearMedia(keepWatching=false){
+    this.watchJob?.abort()
+    if(keepWatching)this.together.resetMedia()
+    else this.together.set(false)
+    if(!this.mobile)return
+    this.seenVideo='';this.mobile=undefined
+    this.send({type:'progress'})
+  }
   readonly onMedia=(media?:Media,key?:string)=>{
     if(key&&!this.cinema?.matches(key,media))return
-    if(this.mobile&&!media){
-      this.watchJob?.abort()
-      this.together.set(false)
+    if(!media){
+      if(this.mobile)this.clearMedia()
+      return
     }
-    if(!media&&this.mobile)this.seenVideo=''
-    const changed=media?.paused!==this.mobile?.paused||media?.ended!==this.mobile?.ended
+    const changed=media.paused!==this.mobile?.paused||media.ended!==this.mobile?.ended
     this.mobile=media
     if(changed)this.send({type:'progress'})
-    if(media){
-      if(!key&&media.bvid&&media.frames&&!this.seenVideo&&!this.together.state().enabled)this.beginWatching()
-      this.cinema?.sample(media);this.sample()
-    }
+    if(!key&&media.bvid&&media.frames&&!this.seenVideo&&!this.together.state().enabled)this.beginWatching()
+    this.cinema?.sample(media);this.sample()
   }
   progress():Progress|null{
     if(this.mobile){
@@ -248,7 +252,7 @@ export class PocketSession {
     return decodeShot(await this.desktop.edge({kind:'frame',on:auto},signal))
   }
   async capture(signal:AbortSignal,manual=false){
-    if(!manual&&(this.ctx.cfg.hidePrivate||this.prefer==='quiet'))throw Error('已安静挂播，自动抓拍已停用')
+    if(!manual&&(this.ctx.cfg.hidePrivate||this.prefer==='quiet'||this.rhythm?.muted))throw Error('已安静挂播，自动抓拍已停用')
     if(this.capturing||this.watchJob)throw Error('正在读取画面')
     const page=manual&&this.desktop?.webOpen&&!this.mobile
     if(page&&(!this.desktop?.page||this.ctx.cfg.hidePrivate))throw Error('当前网页不允许抓拍')

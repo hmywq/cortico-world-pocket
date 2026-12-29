@@ -14,7 +14,7 @@ const installed=[
   {id:'memory',name:'记忆',icon:'library',actions:{journal:'核对原生记忆目录状态，读写用原生工具'}},
   {id:'stickers',name:'表情',icon:'smile',actions:{sticker_info:'查看数量与情绪分类',pick:'emotion? q? 按情绪或短别名挑图，复制标记给 QQ'}},
   {id:'album',name:'相册',icon:'images',actions:{photos:'do:list offset? / wallpaper id / caption id text requestId?',capture:'抓拍当前视频帧'}},
-  {id:'music',name:'听歌',icon:'music-2',actions:{song:'do:search q source?=auto|netease|bili|local / play 或 favorite bvid / create name / add 或 remove list bvid / list 或 playlist list? / mode mode=order|loop|one|shuffle / pause resume prev next stop。按心情挑歌'}},
+  {id:'music',name:'听歌',icon:'music-2',actions:{song:'do:search q source?=auto|netease|bili|local / play 或 favorite bvid / create name / add 或 remove list bvid / list list? / playlist list? from?=favorites|playlist|local / mode mode=order|loop|one|shuffle / pause resume prev next stop。按心情挑歌'}},
   {id:'footprint',name:'足迹',icon:'footprints',actions:{footprint:'do:today / recent 近七日，仅活动摘要'}},
   {id:'cinema',name:'小电视',icon:'tv-minimal-play',actions:{cinema:'do: reels q? 或 source=local / next / prev / list offset? / search q / play id 或 bvid / shape mode=portrait|landscape|theater / note text / frame / history / books / dates / pause / resume / stop / douyin / quiet / invite'}},
   {id:'qq',name:'QQ',icon:'message-circle',actions:{messages:'do:unread / refresh / focus 定位未读'}},

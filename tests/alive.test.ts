@@ -157,6 +157,17 @@ it('自主棋可完整结算，兴趣引导、轻分享冷却、即时勿扰和�
  expect(s.rhythm!.tick(Date.now()+7200000)).toBeUndefined()
 })
 
+it('本地刷刷空库按偏好或精选接着放，回执说明实际频道和回退原因',async()=>{
+ const {s,call,open}=await setup()
+ const read=vi.spyOn(s.reader,'read').mockResolvedValue({items:[{bvid:'BV1234567890',title:'猫咪',duration:'0:20'}]} as never)
+ await open('cinema')
+ const reels=()=>call('cinema',{do:'reels',source:'local'})
+ expect(await reels()).toMatchObject({ok:true,channel:'B 站 · 精选',hint:expect.stringContaining('本地')})
+ expect(read).not.toHaveBeenCalled()
+ s.rhythm!.interests.panel({op:'pin',kind:'video',label:'小猫'})
+ expect(await reels()).toMatchObject({ok:true,channel:'B 站 · 小猫 竖屏',title:'猫咪',hint:expect.stringContaining('本地')})
+ expect(read).toHaveBeenCalledOnce()
+})
 it('访客搜索不可用时自动切精选，空库无登录也能翻页，停止后不留旧的播放状态',async()=>{
  const {s,call,open}=await setup()
  vi.spyOn(s.reader,'read').mockRejectedValue(Error('搜索需要验证'))

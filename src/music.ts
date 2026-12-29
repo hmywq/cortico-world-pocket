@@ -3,7 +3,7 @@ import type {Notes} from './notes.ts'
 import type {Reader} from './reader.ts'
 import type {Player} from './player.ts'
 import type {Library} from './library.ts'
-import {normal,rank,trackId,type Track} from './song-source.ts'
+import {normal,rank,terms,trackId,type Track} from './song-source.ts'
 export {rank,type Track} from './song-source.ts'
 
 const list=z.string().trim().min(1).max(24).regex(/^[^\p{C}<>]+$/u)
@@ -15,7 +15,8 @@ const action=z.discriminatedUnion('op',[
   z.strictObject({op:z.literal('mode'),mode}),
   z.strictObject({op:z.literal('create'),name:list}),
   z.strictObject({op:z.enum(['add','remove']),list,bvid:trackId}),
-  z.strictObject({op:z.enum(['playlist','list']),list:list.optional()}),
+  z.strictObject({op:z.literal('playlist'),from:z.enum(['favorites','playlist','local']).optional(),list:list.optional()}),
+  z.strictObject({op:z.literal('list'),list:list.optional()}),
   z.strictObject({op:z.enum(['pause','resume','next','prev','refresh','stop'])})
 ])
 type Playlist={name:string,items:Track[]}
@@ -81,7 +82,8 @@ export class Music{
     }
     const status=m.paused?'paused':m.seconds>0?'playing':'loading'
     const position=Math.floor(m.seconds)
-    const line=this.lyrics.find(l=>l.start<=m.seconds&&l.end>=m.seconds)?.line??''
+    const line=this.lyrics.find((l,i)=>l.start<=m.seconds&&
+      (m.seconds<l.end||i===this.lyrics.length-1&&m.seconds===l.end))?.line??''
     if(status===this.status&&position===this.position&&this.line===line&&this.duration===m.duration)return
     this.status=status;this.position=position;this.duration=m.duration;this.line=line
     if(status==='playing'||status==='paused'&&m.seconds>0)clearTimeout(this.timer)
@@ -161,13 +163,15 @@ export class Music{
     else this.failed()
   }
   private async advance(step:number,ended=false){
+    if(ended&&this.mode==='one')return this.current?this.play(this.current):undefined
     const queue=this.queue.length?this.queue:this.db.favorites()
     if(!queue.length)throw Error('先选一首歌吧')
     const i=queue.findIndex(t=>t.bvid===this.current?.bvid)
     if(ended&&this.mode==='order'&&i===queue.length-1)return
     let index=i<0?0:(i+step+queue.length)%queue.length
-    if(this.mode==='one'&&ended)index=i
-    if(this.mode==='shuffle'&&queue.length>1)index=(i+1+Math.floor(Math.random()*(queue.length-1)))%queue.length
+    if(this.mode==='shuffle'&&queue.length>1){
+      index=i<0?Math.floor(Math.random()*queue.length):(i+1+Math.floor(Math.random()*(queue.length-1)))%queue.length
+    }
     await this.play(queue[index])
   }
   async run(input:unknown,signal?:AbortSignal){
@@ -181,7 +185,11 @@ export class Music{
       this.search?.abort()
       const job=this.search=new AbortController()
       const abort=AbortSignal.any([job.signal,signal??job.signal,AbortSignal.timeout(11000)])
-      const match=(t:Track)=>a.q.split(/\s+/).every(w=>normal(t.title+' '+t.author).includes(normal(w)))
+      const words=terms(a.q)
+      const match=(t:Track)=>{
+        const text=normal(t.title+' '+t.author)
+        return words.length>0&&words.every(w=>text.includes(w))
+      }
       const local=this.local.filter(match)
       let rows:Track[]=[],limited=false
       if(a.source==='auto'||a.source==='netease')rows=await this.reader.songs.search(a.q,abort).catch(()=>{limited=true;return []})
@@ -201,7 +209,7 @@ export class Music{
     }else if(a.op==='mode'){
       this.mode=this.db.shelf.save('playmode',a.mode);this.publish()
     }else if(a.op==='playlist'){
-      this.queue=(custom?.items??saved).slice()
+      this.queue=(a.from==='local'?this.local:a.from==='favorites'?saved:custom?.items??saved).slice()
       if(!this.queue.length)throw Error('歌单里还没有歌')
       await this.play(this.queue[0])
     }else if('bvid' in a){
