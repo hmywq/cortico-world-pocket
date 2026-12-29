@@ -39,7 +39,8 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
       return session.cinema.panel(arg)
     }
     case 'state':return {standalone:session.standalone,name:db.name,apps:session.apps.list(),rev:db.rev,phone:session.phone.state(),undo:db.canUndo,video:session.player.state(),progress:session.progress(),
-      desktop:session.desktop?.state(),windowNotice:session.desktop?.notice||undefined,cowatch:session.together.state(),framesRequested:session.frameCount,display:session.lastDisplay,qq:session.qq.state(),badge:session.badge}
+      desktop:session.desktop?.state(),windowNotice:session.desktop?.notice||undefined,cowatch:session.together.state(),framesRequested:session.frameCount,display:session.lastDisplay,
+      qq:session.preview(session.qq.state()),unread:session.inbox.unread,badge:session.badge}
     case 'badge-dismiss':session.clearBadge();return true
     case 'footprint':return db.footprint.list(arg,session.ctx.cfg.hidePrivate)
     case 'theme':{
@@ -67,18 +68,35 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
       return saved
     }
     case 'qq-dismiss':session.qq.clear();return true
-    case 'qq-tray':return session.stickers!.tray(session.qq.state()?.sticker)
+    case 'qq-phone':return session.inbox.panel(arg)
+    case 'rhythm':return session.rhythm!.state(arg.value)
+    case 'qq-tray':return session.stickers!.tray(session.preview(session.qq.state())?.sticker)
     case 'bookmarks':{
       const page=session.currentPage
       return {items:[biliHome,...db.bookmarks.list()],current:page?.title,saved:page&&db.bookmarks.find(page.url)}
     }
     case 'stickers':return session.stickers!.list()
-    case 'sticker-picture':return session.stickers!.picture(arg,session.qq.state()?.sticker)
+    case 'sticker-picture':return session.stickers!.picture(arg,session.preview(session.qq.state())?.sticker)
+    case 'sticker-policy':return session.stickers!.policy.state(arg.value)
+    case 'sticker-import':{
+      if(!session.apps.has('stickers'))throw Error('请安装表情包库')
+      return session.stickers!.import(arg)
+    }
+    case 'sticker-duel':{
+      if(!session.apps.has('stickers'))throw Error('请安装表情包库')
+      const {file}=z.strictObject({file:z.string()}).parse(arg)
+      await session.stickers!.picture({file})
+      const reason=session.stickers!.policy.allow(false)
+      if(reason)return {reason}
+      session.stickers!.policy.reserve(false)
+      session.send({type:'duel',file})
+      return {ok:true}
+    }
     case 'sticker-edit':return session.stickers!.change(arg)
     case 'sticker-prepare':return session.stickers!.prepare(arg)
     case 'sticker-cancel':session.stickers!.cancel();return true
     case 'sticker-delete':return session.stickers!.change(arg,true)
-    case 'touch':session.phone.touch();return true
+    case 'touch':session.rhythm?.touch();session.phone.touch();return true
     case 'alarms':return session.native.alarms(session.life!.signal)
     case 'window':session.desktop?.command(z.enum(['fold','unfold','scale','rotate','portrait','landscape','theater']).parse(arg.command));session.phone.touch();return true
     case 'music':{

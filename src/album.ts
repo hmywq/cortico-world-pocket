@@ -8,7 +8,7 @@ import {z} from 'zod'
 const limit=4*1024*1024
 const wallLimit=6*1024*1024
 const invalid=()=>Error('请选择符合大小限制的 PNG、JPEG 或 WebP 普通图片')
-function checkImage(bytes:Buffer,format:string,max=limit){
+export function checkImage(bytes:Buffer,format:string,max=limit,animated=false){
   const n=bytes.length
   if(n<32||n>max)throw invalid()
   let w=0,h=0
@@ -27,7 +27,7 @@ function checkImage(bytes:Buffer,format:string,max=limit){
     }
   }else if(format==='webp'&&bytes.toString('ascii',0,4)==='RIFF'&&bytes.readUInt32LE(4)===n-8&&bytes.toString('ascii',8,12)==='WEBP'){
     const type=bytes.toString('ascii',12,16)
-    if(type==='VP8X'&&!(bytes[20]&2)){w=bytes.readUIntLE(24,3)+1;h=bytes.readUIntLE(27,3)+1}
+    if(type==='VP8X'&&(animated||!(bytes[20]&2))){w=bytes.readUIntLE(24,3)+1;h=bytes.readUIntLE(27,3)+1}
     if(type==='VP8 '&&bytes.readUIntLE(23,3)===0x2a019d){w=bytes.readUInt16LE(26)&16383;h=bytes.readUInt16LE(28)&16383}
     if(type==='VP8L'&&bytes[20]===47){w=(bytes.readUInt32LE(21)&16383)+1;h=((bytes.readUInt32LE(21)>>>14)&16383)+1}
   }

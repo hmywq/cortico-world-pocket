@@ -64,7 +64,7 @@ export function homeScreen(ui){
    switchPage(0)
    for(const b of view.querySelectorAll('[data-launch],.sky,#trail,.emptyDock,#editHome'))bind(b,()=>{
      const id=b.dataset.open||'about'
-     badge(id,0)
+     if(id!=='qq'||!ui.unread?.())badge(id,0)
      return openTab(id==='wallpaper'?'about':id)
    })
    for(const [id,n] of badges)badge(id,n)

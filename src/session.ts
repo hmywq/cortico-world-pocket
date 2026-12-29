@@ -8,6 +8,8 @@ import {Gesture} from './gesture.ts'
 import type {Player} from './player.ts'
 import {PhoneApps} from './apps.ts'
 import {QqStage} from './qq.ts'
+import type {QqPhone} from './qq-phone.ts'
+import type {Rhythm} from './rhythm.ts'
 import type {Music} from './music.ts'
 import {labels,type Activity} from './footprint.ts'
 import type {Album} from './album.ts'
@@ -32,6 +34,8 @@ export class PocketSession {
   cinema!:Cinema
   music?:Music
   stickers?:Stickers
+  inbox!:QqPhone
+  rhythm?:Rhythm
   readonly native:Native
   inspect?:Inspect
   readonly player:Player
@@ -80,7 +84,12 @@ export class PocketSession {
     }
   }
   get desktop(){return this.getDesktop()}
-  get maskPrivate(){return this.ctx.cfg.hidePrivate===true||this.ctx.cfg.showPrivatePreview!==true}
+  get maskPrivate(){return this.inbox?.privacy||this.ctx.cfg.hidePrivate===true||this.ctx.cfg.showPrivatePreview!==true}
+  preview(show:ReturnType<QqStage['state']>|null):ReturnType<QqStage['state']>|null{
+    if(!show||!this.inbox?.privacy)return show
+    const {at,until,app,done,draft,kind}=show
+    return {at,until,app,done,draft,kind,text:'内容已隐藏'}
+  }
   get store(){if(!this.db)throw Error('手机未启动');return this.db}
 
   readonly apps=new PhoneApps((app,action)=>{
@@ -136,7 +145,7 @@ export class PocketSession {
       this.desktop?.command('unfold')
     }
     this.syncGesture()
-    this.send({type:'qq',show})
+    this.send({type:'qq',show:this.preview(show)})
     if(!show&&phase==='rest'&&!this.badge?.star)void this.desktop?.close()
   },signal=>this.native.qqRoster(signal),()=>this.host)
 
@@ -247,6 +256,7 @@ export class PocketSession {
 
   readonly phone=createPhone((state:{phase:string,app:string,owned:boolean,mode:string})=>{
     const active=state.phase!=='rest'&&state.phase!=='putting'
+    this.rhythm?.phone(active)
     this.syncGesture()
     if(!active||state.app!=='cinema')this.cinema?.end()
     if(active&&state.app!=='video'&&this.player.state()&&this.desktop?.webOpen){

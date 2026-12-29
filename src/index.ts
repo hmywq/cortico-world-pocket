@@ -9,6 +9,8 @@ import {Desktop} from './desktop.ts'
 import {viewer,type Inspect} from './vision.ts'
 import {MusicPlayer,ShellPlayer,type Player} from './player.ts'
 import {qqTool} from './qq.ts'
+import {QqPhone} from './qq-phone.ts'
+import {Rhythm} from './rhythm.ts'
 import {ecology} from './footprint.ts'
 import {Music} from './music.ts'
 import {Album} from './album.ts'
@@ -79,12 +81,15 @@ export class PocketWorld implements World {
     },name=>session.record('music',name))
     session.stickers=new Stickers(session.ctx.dataDir,session.ctx.botDir,session.db)
     session.life=new AbortController()
+    session.inbox=new QqPhone(session)
+    session.rhythm=new Rhythm(session)
     await session.checkPet(session.life)
   }
   async stop(){
     const session=this.session
     session.life?.abort(); session.life=undefined; this.seq++
     this.cues.clear();session.clearBadge();session.qq.stop()
+    session.inbox?.stop();session.rhythm?.stop();session.rhythm=undefined
     session.together.set(false);session.reader.clear()
     session.reading?.abort();session.reading=undefined;this.running=[];session.pendingPlan=undefined
     this.phone.reset();this.phone.pin(false);this.phone.pose('idle')
@@ -134,6 +139,10 @@ export class PocketWorld implements World {
       if(e.item.status==='completed')this.ambient(e.item.name,e.item.arguments,true)
       if(this.stagesQq(e.item.name)){
         if(e.item.status!=='completed')return session.qq.clearPending()
+        if(e.item.name==='qq_send'){
+          const inbox=session.inbox,raw=e.item.arguments
+          queueMicrotask(()=>inbox.outgoing(raw))
+        }
         return session.qq.capture(e.item.name,e.item.arguments,session.maskPrivate,e.item.id)
       }
       if(!['pet_say','pet_act'].includes(e.item.name))return
@@ -165,6 +174,7 @@ export class PocketWorld implements World {
   onRunPhase(phase:RunPhase){
     const session=this.session
     if(!session.life)return
+    session.rhythm?.phase(phase.state!=='idle')
     if(['idle','delivering','backoff','handoff'].includes(phase.state))session.qq.clearPending()
     const previous=this.running.slice()
     this.running=[...phase.running]
@@ -265,6 +275,8 @@ export class PocketWorld implements World {
 }
 const definition:WorldDefinition<Config>={
   id:'pocket',label:'口袋手机',defaults:()=>({enabled:false,consoleUrl:'auto',localConsole:true,hidePrivate:false,showPrivatePreview:false,galleryDir:''}),
-  create:ctx=>new PocketWorld(ctx),describe:{tools:spec,events:[{type:'pocket.cowatch',description:'一起看时的关键帧、附近字幕或结束提醒',trigger:'debounce'}]}
+  create:ctx=>new PocketWorld(ctx),describe:{tools:spec,events:[
+    {type:'pocket.cowatch',description:'一起看时的关键帧、附近字幕或结束提醒',trigger:'debounce'},
+    {type:'pocket.qq-request',description:'用户在 QQ 会话中确认的单条发送请求',trigger:'flush'}]}
 }
 export default definition

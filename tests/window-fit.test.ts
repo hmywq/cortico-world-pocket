@@ -28,7 +28,7 @@ it.runIf(process.platform==='win32')('直接跑外壳的 C# 排版，混合缩�
 it('抖音延迟出现登录墙时，暂停取帧、收藏和页面操作',async()=>{
  const dom=new JSDOM('<body></body>',{runScripts:'outside-only',url:'https://www.douyin.com/video/123'})
  try{
-   const inspect=dom.window.eval(readFileSync('integrations/windows/edge.js','utf8'))
+   const inspect=dom.window.eval(readFileSync('integrations/windows/edge.js','utf8')) as (arg:object)=>Promise<unknown>
    expect(await inspect({kind:'media'})).toBeNull()
    dom.window.document.body.innerText='登录后才能继续观看'
    for(const kind of ['media','bookmark','swipe'])expect(await inspect({kind})).toMatchObject({notice:expect.stringMatching(/验证/)})

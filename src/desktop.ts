@@ -30,7 +30,8 @@ export type Bounds=z.infer<typeof bounds>
 type Args=Record<string,unknown>
 const rpc=z.object({id:z.number().int(),method:z.enum(['state','notes','history','preview','organize','export','memory','memory-excerpts','memory-prepare','memory-cancel','memory-confirm','app-page','app-action','read','act','pin','preview-app','alarms','video','touch','picture',
   'cinema','catalog','layout','window','music','capture','badge-dismiss','footprint','theme','album','photo','photo-import','photo-prepare','photo-cancel','photo-delete','photo-note',
-  'bookmarks','qq-dismiss','qq-tray','stickers','sticker-picture','sticker-edit','sticker-prepare','sticker-cancel','sticker-delete']),arg:z.record(z.string(),z.unknown())})
+  'bookmarks','qq-dismiss','qq-tray','qq-phone','rhythm','stickers','sticker-policy','sticker-import','sticker-duel',
+  'sticker-picture','sticker-edit','sticker-prepare','sticker-cancel','sticker-delete']),arg:z.record(z.string(),z.unknown())})
 
 export class Desktop {
   page?:Page
@@ -160,6 +161,7 @@ export class Desktop {
       else if(event?.type==='cowatch')this.toggle(event.enabled===true)
       else if(event?.type==='dismiss'){this.wanted=false;this.dismiss()}
       else if(event?.type==='touch')this.activity()
+      else if(event?.type==='user-touch')void this.invoke('touch',{}).catch(()=>{})
       else if(event?.type==='ready')this.markReady()
       else{
         const request=rpc.safeParse(event)
@@ -169,7 +171,10 @@ export class Desktop {
         if(!['state','sticker-picture','qq-tray','photo','footprint','theme','layout'].includes(method))this.activity()
         this.invoke(method,arg).then(value=>{
           if(child===this.child)this.send({id,value})
-        },()=>{if(child===this.child)this.send({id,error:method==='memory-confirm'?'未核实写入结果，请重读文件后核对':'操作未完成，请检查内容与状态'})})
+        },err=>{
+          const safe=method==='qq-phone'&&/^发图冷却中，还需 \d+ 秒$/.test(err?.message)
+          if(child===this.child)this.send({id,error:safe?err.message:method==='memory-confirm'?'未核实写入结果，请重读文件后核对':'操作未完成，请检查内容与状态'})
+        })
       }
     })
     child.once('close',()=>{

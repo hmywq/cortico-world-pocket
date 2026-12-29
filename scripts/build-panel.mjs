@@ -6,7 +6,7 @@ if(!layout.includes('id="view"'))throw Error('未找到手机模板')
 const style=readFileSync('sandbox/lab.css','utf8').replace(':root',':host')
   .replaceAll("url('/style.svg')",'none')+
   '.panel{max-width:400px;margin:0 auto;padding:6px 10px}.panel>.muted{margin:4px 0}.screen{height:clamp(452px,calc(100dvh - 240px),660px)}@media(max-height:800px){.appbar{padding:6px 18px}.status{padding-block:9px 5px}.gesture{margin:4px auto}nav{padding-block:3px}.panel .row button{padding:8px 12px}.panel .hero{padding:10px 14px}}.panel pre{white-space:pre-wrap;overflow-wrap:anywhere}'
-const shared=style+readFileSync('web/phone.css','utf8')+['life','shell','cinema','glass'].map(n=>readFileSync('web/'+n+'.css','utf8')).join('\n')
+const shared=style+readFileSync('web/phone.css','utf8')+['life','shell','cinema','glass','social'].map(n=>readFileSync('web/'+n+'.css','utf8')).join('\n')
   .replaceAll('/xingli.webp','data:image/webp;base64,'+readFileSync('assets/wallpapers/xingli.webp').toString('base64'))
 const options={bundle:true,target:'es2022',minify:true,
   plugins:[{name:'pocket-skin',setup(b){

@@ -83,7 +83,7 @@ sealed partial class PocketPhone : Form {
         b.FlatStyle=FlatStyle.Flat;b.FlatAppearance.BorderSize=0;
         b.ForeColor=Color.White;b.BackColor=bar.BackColor;
         b.FlatAppearance.MouseOverBackColor=Color.FromArgb(95,79,155);
-        b.Click+=delegate{action();};
+        b.Click+=delegate{Report(new {type="user-touch"});action();};
         bar.Controls.Add(b);
     }
     PocketPhone(string path,double pet,string port){
@@ -159,7 +159,7 @@ sealed partial class PocketPhone : Form {
             if(core!=null&&ready){
                 bool editing=true;
                 try{
-                    editing=await core.ExecuteScriptAsync("Boolean(document.querySelector('main>div')?.shadowRoot?.querySelector('#edit,#memoryDraft,.curtain,.stickerHead.selecting,#rename input:focus,.cinema input:focus,.customize input:focus,.store input:focus'))")!="false";
+                    editing=await core.ExecuteScriptAsync("Boolean(document.querySelector('main>div')?.shadowRoot?.querySelector('#edit,#memoryDraft,.curtain,.stickerHead.selecting,#rename input:focus,.cinema input:focus,.customize input:focus,.store input:focus,.inbox,.visits,.batchPlan:not([hidden])'))")!="false";
                 }catch{}
                 if(closing||!folded)return;
                 if(!editing){

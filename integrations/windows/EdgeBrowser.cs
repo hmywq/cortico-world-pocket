@@ -54,6 +54,7 @@ sealed class EdgeBrowser : Panel {
         string host=new Uri(url).Host;
         douyin=host=="douyin.com"||host.EndsWith(".douyin.com",StringComparison.OrdinalIgnoreCase);
         player=host=="player.bilibili.com";
+        view.DefaultBackgroundColor=player||douyin?BackColor:Color.White;
         // The mobile Douyin homepage is only an app download page.
         core.Settings.UserAgent=player||host=="www.douyin.com"||host=="www.bilibili.com"&&swap.Visible?normalUA:mobileUA;
     }
@@ -64,10 +65,7 @@ sealed class EdgeBrowser : Panel {
         code=File.ReadAllText(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"edge.js"),System.Text.Encoding.UTF8);
         Dock=DockStyle.Fill;BackColor=Color.FromArgb(22,18,42);
         strip.Dock=DockStyle.Bottom;strip.Height=43;strip.WrapContents=false;
-        strip.SizeChanged+=delegate{
-            int unit=Math.Max(24,(strip.ClientSize.Width-10)/7);
-            foreach(Button b in strip.Controls)b.Width=b==mode?2*unit:unit;
-        };
+        strip.SizeChanged+=delegate{SizeButtons();};
         strip.Padding=new Padding(2,3,0,0);
         strip.Paint+=Glass;address.Paint+=Glass;
         Add("返回",42,()=>{if(core!=null&&core.CanGoBack)core.GoBack();else leave();});
@@ -97,7 +95,7 @@ sealed class EdgeBrowser : Panel {
         clock.Tick+=delegate{
             // A site may block script inspection or never finish a login redirect.
             if(douyin&&!hasMedia&&warning==null&&DateTime.UtcNow>=hintAt)
-                site.Text=warning="抖音暂未播放 · 可返回换片";
+                site.Text=warning="抖音未播放 · 返回看 B 站或本地片";
             Sample();
         };
         LayoutBars(owner.PhoneDpi);SetMode(false);NoVideo();
@@ -132,19 +130,20 @@ sealed class EdgeBrowser : Panel {
         var b=new Button {Text=label,Width=w,Height=32,FlatStyle=FlatStyle.Flat,Margin=new Padding(0,2,1,0),
           ForeColor=ink,TabStop=true};
         Frost(b);b.Paint+=Inactive;
-        b.FlatAppearance.BorderSize=0;b.Click+=delegate{if(!disposed){send(new {type="touch"});fn();}};
+        b.FlatAppearance.BorderSize=0;b.Click+=delegate{if(!disposed){send(new {type="user-touch"});fn();}};
         strip.Controls.Add(b);return b;
     }
     public async void Saved(bool error){
         if(disposed)return;
         snap.Text=error?"重试":"已存";
         await Task.Delay(1300);
-        if(!disposed){snap.Text="抓拍";snap.Enabled=true;}
+        if(!disposed){snap.Text="抓拍";snap.Enabled=warning==null;}
     }
     public void SetMode(bool on){
         active=on;mode.Text=on?"安静播放":"主动陪看";
         Frost(mode);if(on)mode.BackColor=violet;
         mode.Enabled=hasMedia||on;
+        VideoButtons();
     }
     public void SetStar(bool on,bool error){
         if(disposed||Visual)return;
@@ -201,9 +200,20 @@ sealed class EdgeBrowser : Panel {
         };
         if(!Visual)clock.Start();
     }
+    void SizeButtons(){
+        int units=hasMedia?7:active?5:3;
+        int unit=Math.Max(24,(strip.ClientSize.Width-10)/units);
+        foreach(Button b in strip.Controls)b.Width=b==mode?2*unit:unit;
+    }
+    void VideoButtons(){
+        play.Visible=sound.Visible=hasMedia;
+        mode.Visible=hasMedia||active;
+        SizeButtons();
+    }
     void NoVideo(){
         if(hasMedia)send(new {type="edge-media"});
         hasMedia=false;mode.Enabled=active;play.Enabled=sound.Enabled=false;
+        VideoButtons();
     }
     async Task Navigate(string url,CancellationToken token){
         if(!WebSurface.Public(url))throw new InvalidOperationException();
@@ -276,14 +286,14 @@ sealed class EdgeBrowser : Panel {
                 NoVideo();
                 if(m!=null){
                     if(star.Enabled)PageChanged(false);
-                    warning="需登录或验证 · 可返回或退出";
+                    warning=douyin?"抖音内嵌受限 · 返回看 B 站或本地片":"需登录或验证 · 可返回或退出";
                     snap.Enabled=false;
                 }
                 if(warning!=null)site.Text=warning;
                 return;
             }
             if(warning!=null){warning=null;snap.Enabled=true;PageChanged(true);site.Text=new Uri(core.Source).Host+"  ·  手机浏览";}
-            hasMedia=true;mode.Enabled=play.Enabled=sound.Enabled=true;
+            if(!hasMedia){hasMedia=true;mode.Enabled=play.Enabled=sound.Enabled=true;VideoButtons();}
             play.Text=(bool)m["paused"]?"播放":"暂停";
             if(phone.WindowState==FormWindowState.Minimized)m["paused"]=true;
             m["wide"]=phone.Shape!="portrait";m["browser"]=core.BrowserProcessId;
@@ -355,7 +365,7 @@ sealed class EdgeBrowser : Panel {
         }catch(Exception){
             if(!douyin||disposed||Visual||msg.action.kind!="go")throw;
             NoVideo();
-            site.Text=warning="抖音加载受限 · 可返回换片";
+            site.Text=warning="抖音内嵌受限 · 返回看 B 站或本地片";
             return new {notice=warning};
         }finally{busy=false;current=null;}
     }

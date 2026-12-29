@@ -1,4 +1,7 @@
 import {shell} from './shell.js'
+import {inboxView} from './inbox.js'
+import {rhythmView} from './rhythm.js'
+import {duel} from './sticker-tools.js'
 import {homeScreen} from './home.js'
 import {customization} from './customize.js'
 import {cinemaView} from './cinema.js'
@@ -171,16 +174,14 @@ function openTab(tab,manual=true,picks){
    if(key===screenKey)scene(title(tab),'<p class="card">'+esc(e.message)+'</p>')
  })
 }
-async function qqPage(){
- scene('QQ','<div class="glass deviceCard">'+icon('message-circle')+'<b>QQ 消息</b><small>桌宠收发消息时，会在这里短暂显示。</small></div><p class="boundary">沿用原有隐私设置，不在手机保存聊天记录。</p>')
-}
 async function aboutPage(){
  const models=['iPhone 17 Pro','小米 15 Ultra','红米 K90','iQOO 15','星海 Pro']
- scene('桌面与本机','<section class="glass" id="walls"></section><section id="personal" class="customize"></section><div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 · Windows</small></div>'+
+ scene('桌面与本机','<button id="visits">'+icon('moon')+' 主动逛手机与勿扰 '+icon('chevron-right')+'</button><section class="glass" id="walls"></section><section id="personal" class="customize"></section><div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 · Windows</small></div>'+
   '<form id="rename"><label>名称或型号<input name="name" maxlength="32" required value="'+esc(deviceName)+'"></label>'+
   '<div class="models" role="group" aria-label="快捷型号">'+models.map(name=>'<button type="button" data-model="'+name+'">'+name+'</button>').join('')+'</div>'+
   '<button class="primary" type="submit">'+icon('check')+' 保存名称</button></form>')
  life.wallpaper();custom.style()
+ bind('#visits',()=>rhythmView(ui,aboutPage))
  const form=$('#rename')
  const input=form.elements.name,presets=form.querySelectorAll('[data-model]')
  const mark=()=>{for(const b of presets)b.setAttribute('aria-pressed',String(input.value===b.dataset.model))}
@@ -305,6 +306,8 @@ const qq=qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate})
  const ui={$,root,api,view,desktop,life,screen,tool,esc,icon,drawIcons,scene,bind,toast,openTab,animate,
    current:k=>k===screenKey,apps:()=>installed,editor,revision:n=>version=n,rename:()=>setDevice(deviceName)}
  const shellUI=shell(ui,data),home=homeScreen(ui),custom=customization(ui,home)
+ const inbox=inboxView(ui),qqPage=inbox.open
+ if(data.unread)inbox.badge(data.unread)
  const cinema=cinemaView(ui,shellUI)
  await home.load()
  function navigation(){
@@ -331,7 +334,7 @@ if(desktop){
  animate(screen,[{transform:'translateY(24px) scale(.94)',opacity:.55},{transform:'none',opacity:1}],275,elastic)
  if(!data.qq&&!data.badge?.star)welcome()
 }
-const isEditing=()=>!!$('#edit, #memoryDetail, .curtain, .stickerHead.selecting, #rename input:focus,.store input:focus,.customize input:focus,.cinema input:focus')||!!$('#rename')&&$('#rename input').value!==deviceName
+const isEditing=()=>!!$('#edit, #memoryDetail, .curtain, .stickerHead.selecting, #rename input:focus,.store input:focus,.customize input:focus,.cinema input:focus,.visits,.inbox:focus-within')||!!$('#qqText')?.value||!!$('#rename')&&$('#rename input').value!==deviceName
 async function follow(e){
  if(!e||e.sequence<=latest||isEditing()||detached||pinned&&active!==e.app&&latest>0)return
  latest=e.sequence
@@ -355,14 +358,15 @@ listen(e=>{
   life.event(e)
   if(e.type==='shape')shellUI.apply(e.shape,e.scale)
   if(e.type==='layout')void home.load()
-  if(e.type==='qq'&&e.show)home.badge('qq')
+  inbox.event(e)
+  if(e.type==='duel')duel(ui,e.file)
   if(e.type==='music'||e.type==='cowatch'){
     const label=e.enabled?'正在陪看':e.data?.track?.title
     $('#device').title=label||deviceName
     $('#device').textContent=label?'♫ '+label:deviceName
   }
   cinema.event(e)
-  if(e.type==='qq'&&(!e.show||!isEditing()&&!pinned&&!detached))qq(e.show)
+  if(e.type==='qq'&&(!e.show||active!=='qq'&&!isEditing()&&!pinned&&!detached))qq(e.show)
   if(e.type==='put')animate(screen,[{transform:'none'},{transform:'translateY(19px) scale(.95)',opacity:.55}],165)
   if(e.type==='name')setDevice(e.name)
   browser.event(e)

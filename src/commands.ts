@@ -33,6 +33,8 @@ async function screen(session:PocketSession,signal:AbortSignal):Promise<Payload>
   const builtin=session.apps.builtin(id)
   if(session.apps.web(id))return {ok:true,app:id,mode:'手机内网页'}
   if(!builtin)return {ok:true,app:id,...await session.apps.page(id,signal)}
+  if(id==='qq')return {ok:true,app:id,actions:builtin.actions,unread:session.inbox.unread,
+    hint:'手机未读只计数。用 QQ 原生 qq_inbox 查收、qq_send 回复，无需重复发送。'}
   if(id==='memory')return {ok:true,app:id,mode:'主人面板查改，桌宠沿用原生记忆工具'}
   const video=id==='browser'?session.progress():null
   if(video)return {ok:true,app:id,video:{...video,title:video.title.slice(0,30)},cowatch:session.together.state().enabled,
@@ -108,6 +110,7 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
         if(parsed.data.op==='open'){
           const app=parsed.data.app??'home'
           if(!session.apps.has(app))throw Error('应用未安装')
+          if(app==='qq'&&session.apps.builtin('qq'))session.inbox.focusUnread()
           session.phone.open(app,'打开手机',!!session.player.state())
           session.desktop?.command('unfold')
           session.display(app,{action:'open'})
@@ -147,12 +150,15 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
       session.send({type:'theme'})
       result={ok:true,wall:a.wall}
     }else if(args.kind==='pick'){
-      const {items,files}=await session.stickers!.pick(args)
+      const hint=session.stickers!.policy.allow(true)
+      const {items,files}=hint?{items:[],files:[]}:await session.stickers!.pick(args)
       signal.throwIfAborted()
-      session.phone.open('stickers','正在挑表情包',!!session.player.state())
-      session.desktop?.command('unfold')
-      session.display('stickers',{action:'pick',files})
-      result={ok:true,items,...(!items.length?{hint:'没有匹配的表情，可换个词或不带条件试试'}:{})}
+      if(!hint){
+        session.phone.open('stickers','正在挑表情包',!!session.player.state())
+        session.desktop?.command('unfold')
+        session.display('stickers',{action:'pick',files})
+      }
+      result={ok:true,items,...(!items.length?{hint:hint||'没有匹配的表情，可换个词或不带条件试试'}:{})}
     }else if(args.kind==='cowatch'){
       const data=z.strictObject({kind:z.literal('cowatch'),on:z.boolean()}).parse(args)
       session.mode(data.on)
