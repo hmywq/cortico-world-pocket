@@ -137,14 +137,20 @@ function renderReading(data){
  }
  const turn=delta=>browse({kind:'page',pageRef:data.pageRef,page:data.page+delta,mode:data.format==='visual'?'visual':data.image?'auto':'text'})
  bind('#nextDoc',()=>turn(1));bind('#prevDoc',()=>turn(-1))
- bind('#moreComments',()=>browse({kind:'comments',bvid,sort:lastParams.sort,rpid:lastParams.rpid,cursor:data.more}))
+ bind('#moreComments',()=>browse({kind:'comments',bvid,sort:lastParams?.sort,rpid:lastParams?.rpid,cursor:data.more}))
  bind('#playNow',()=>watch(bvid,data.page||1))
  items.forEach((n,i)=>bind('#play'+i,()=>watch(n.bvid||bvid,n.page||1)))
  bind('#info',()=>browse({kind:'info',bvid}))
  bind('#cc',()=>browse({kind:'subtitles',bvid}))
  bind('#hot',()=>browse({kind:'comments',bvid}))
- bind('#nextText',()=>browse({...lastParams,offset:data.next}))
- bind('#moreVideo',()=>browse({...lastParams,page:data.nextPage}))
+ bind('#nextText',()=>{
+   const {cursor,...target}=lastParams??{kind}
+   if(!data.nextCursor)return browse({...target,offset:data.next})
+   if(kind==='page')return browse({kind,pageRef:data.pageRef,cursor:data.nextCursor})
+   const {offset,page,...source}=target
+   return browse({...source,cursor:data.nextCursor})
+ })
+ bind('#moreVideo',()=>browse({kind:'bili',q:lastParams?.q,page:data.nextPage}))
  links.forEach((l,i)=>bind('#ln'+i,()=>browse({kind:'page',pageRef:data.pageRef,linkId:l.id})))
  items.forEach((n,i)=>bind('#r'+i,()=>browse(n.bvid?{kind:'info',bvid:n.bvid}:{kind:'subtitles',bvid,cid:n.cid})))
  view.scrollTop=0

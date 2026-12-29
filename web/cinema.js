@@ -39,8 +39,9 @@ export function cinemaView(ui,shape){
      }
    }finally{pending=false}
  }
- async function importFiles(files){
-   if(!files.length)return
+ async function importFiles(items){
+   const files=items.filter(f=>/\.(mp4|webm|mkv|og[gv]|m4v|mov)$/i.test(f.name))
+   if(!files.length)return toast('请选取受支持的视频文件')
    let id
    for(const file of files){
      toast('正在导入 '+file.name,60000)
@@ -58,7 +59,7 @@ export function cinemaView(ui,shape){
  for(const event of ['dragover','drop'])screen.addEventListener(event,e=>{
    if(!inside())return
    e.preventDefault()
-   if(event==='drop')void importFiles([...e.dataTransfer.files]).catch(err=>toast(err.message))
+   if(event==='drop')void importFiles(Array.from(e.dataTransfer?.files??[])).catch(err=>toast(err.message))
  })
  function card(film,i,entry,attr='film'){
    const data=entry?.duration>0?Math.round(entry.seconds/entry.duration*100):0
@@ -107,9 +108,8 @@ export function cinemaView(ui,shape){
      $('#movieFolder').click()
    })
    for(const input of view.querySelectorAll('[type=file]'))input.onchange=async()=>{
-     const items=[...input.files].filter(f=>/\.(mp4|webm|mkv|og[gv]|m4v|mov)$/i.test(f.name))
+     const items=[...input.files]
      input.value=''
-     if(!items.length)return toast('请选取受支持的视频文件')
      try{await importFiles(items)}catch(e){toast(e.message)}
    }
    folders.forEach((f,i)=>bind('[data-unmount="'+i+'"]',async()=>{await call('unmount',{id:f.id});await render()}))

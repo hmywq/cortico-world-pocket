@@ -15,10 +15,11 @@ export function arcadeView(ui){
    try{
      const state=await api('arcade',{op,...args})
      if(active()&&round===request&&!(op==='act'&&state.seat===2&&state.board?.version===args.version))render(state)
-   }catch{
+   }catch(err){
      if(!active())return
      if(op==='join'||op==='stage')toast(op==='join'?'配对未完成，请核对两分钟内的新码':'请先连接舞台，再依次点主位、副位')
      else if(op==='act'){toast('回合已更新，请看最新棋盘');await perform('state')}
+     else if(op==='pick'){toast(err?.message||'落子失败，正在刷新棋盘');await perform('state')}
      else toast('暂时无法开局，请回大厅重试')
    }
  }

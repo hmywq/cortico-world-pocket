@@ -75,11 +75,13 @@ export function homeScreen(ui){
    ui.rename();life.bindHome();void ui.companion.refresh()
  }
  let start
- view.addEventListener('pointerdown',e=>{start=[e.clientX,e.clientY]})
+ view.addEventListener('pointerdown',e=>{start={x:e.clientX,y:e.clientY,widgets:$('.widgetsPage')}})
+ view.addEventListener('pointercancel',()=>{start=null})
  view.addEventListener('pointerup',e=>{
-   if(!start||!$('.widgetsPage'))return
-   if(Math.abs(e.clientX-start[0])>54&&Math.abs(e.clientY-start[1])<60)switchPage(e.clientX<start[0]?1:0)
+   const from=start
    start=null
+   if(!from?.widgets?.isConnected)return
+   if(Math.abs(e.clientX-from.x)>54&&Math.abs(e.clientY-from.y)<60)switchPage(e.clientX<from.x?1:0)
  })
  for(const type of ['dragover','drop'])screen.addEventListener(type,async e=>{
    if(!['about','home'].includes(screen.dataset.app))return
