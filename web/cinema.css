@@ -71,6 +71,55 @@
 }
 
 .screen #view .playbar #speed{width:56px;flex:none}
+.reelMenu,.reelMenu section,.reelMenu form,.dateRoom,.dateCard{display:grid;min-width:0;gap:12px;margin:0}
+.reelMenu header,.dateHero{position:relative;overflow:hidden;border-radius:23px;padding:21px;background:radial-gradient(circle at 80% 0%,#faa87880,transparent 55%),linear-gradient(122deg,#4857a4,#735aa0 70%,#bf7885)}
+.reelMenu header>svg,.dateHero>svg{position:absolute;right:7%;top:13%;width:80px;height:80px;transform:rotate(15deg);color:#ffecbd;stroke-width:1.4}
+.reelMenu h2,.dateHero h2{margin:6px 0 10px;font-size:23px}
+.dateCard .row{display:flex;gap:7px}
+.dateRoom .dateCard .row button{flex:1;min-width:0}
+.dateCard>*{min-width:0;max-width:100%}
+.dateCard.waiting{text-align:center;padding:28px 15px}
+.dateCard.waiting strong{letter-spacing:.08em;font-size:16px;color:#badfff;user-select:text}
+.dateCard.waiting svg{margin:auto}
+.dateCard.appointment{background:linear-gradient(115deg,#433979,#284572);gap:9px}
+.dateCard.appointment>small{text-align:left}
+.dateCard.appointment>strong{font-size:18px}
+.dateCard.appointment>span{font-size:12px;color:#e1ddff}
+.screen #view .dateCard.appointment button{padding:9px 3px}
+.reelBox progress::-webkit-progress-bar{background:#ffffff30}
+.reelBox progress::-webkit-progress-value{background:#ffcfab}
+.dateCard.appointment>small:empty{display:none}
+.dateCard .early{display:flex;gap:8px;align-items:center}
+.screen #view .dateCard .early input{flex:none;width:16px;height:16px;accent-color:#bce6ff}
+.dateCard select option,.reelMenu select option{background:#282342}
+.dateHero>svg{transform:rotate(-12deg)}
+.reelMenu header small,.dateHero small{letter-spacing:.18em;color:#ffebc8}
+.reelMenu form,.reelMenu section,.dateCard{background:#ffffff09;border-radius:19px;padding:15px;border:1px solid #ffffff15}
+.reelMenu .pairs,.reelMenu p{margin:0}
+.screen #view :is(.reelMenu,.dateRoom) :is(input,select){margin:0;min-width:0;flex:1}
+.screen #view .reelMenu .row button,.screen #view .dateRoom .accent{color:#1c1840;background:#b1dcff;font-weight:700}
+.reelMenu p,.dateCard small{color:#c2c6ed;font-size:12px;text-align:center}
+.screen[data-app=cinema]:has(.reelScreen) :is(.appbar,.status,.gesture){display:none}
+.screen[data-app=cinema]:has(.reelScreen) #view{padding:0;overflow:hidden;background:#080915;display:grid;place-items:center}
+.cinema.reelScreen{width:100%;height:100%;place-content:center}
+.reelBox{position:relative;width:min(100cqw,56.25cqh);aspect-ratio:9/16;overflow:hidden;margin:auto;touch-action:none;user-select:none;color:white;isolation:isolate}
+.reelBox :is(video,iframe){position:absolute;inset:0;width:100%;height:100%;border:0;object-fit:contain;transform:translateY(var(--slide,0px));z-index:-2}
+.reelBox:before{content:"";position:absolute;inset:0;background:linear-gradient(#050615ad,transparent 18%,transparent 65%,#080923dc);z-index:-1;pointer-events:none}
+.reelTop,.reelBox aside,.reelBox footer{position:absolute;display:flex;align-items:center;gap:8px}
+.reelTop{top:12px;left:12px;right:19px}
+.reelTop strong{flex:1}
+.reelBox aside{right:10px;bottom:12%;flex-direction:column;gap:clamp(3px,1.2cqh,10px)}
+.screen #view .reelBox button{border-radius:50%;background:#14132c8f;width:clamp(36px,7.6cqh,49px);aspect-ratio:1;padding:0;display:flex;gap:0;flex-direction:column;align-items:center;justify-content:center;backdrop-filter:blur(10px);font-weight:600}
+.reelBox button svg{width:17px;height:17px}
+.reelBox button small{font-size:10px;color:inherit}
+.reelBox button:active,.dateRoom button:active{transform:scale(.97)}
+.reelBox footer{left:6%;right:21%;bottom:5%;align-items:flex-start;flex-direction:column;text-shadow:0 2px 3px #07091e96}
+.reelBox footer small{border-radius:9px;padding:4px 9px;background:#d9d5ff33;color:#fff}
+.reelBox footer strong{font-size:17px;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.reelBox progress{position:absolute;bottom:0;width:100%;height:4px;border:0;accent-color:#ffcead}
+.reelBox footer span{font-size:11px;font-variant-numeric:tabular-nums}
+@container(min-width:610px){.reelMenu,.dateRoom{grid-template-columns:1fr 1fr;align-items:start}.reelMenu header,.dateHero{grid-column:1/-1}}
+
 .screen #view .playbar input[type=range]{display:block}
 .screen #view .cinema .projection .playbar{flex-wrap:nowrap}
 .screen #view #diary input{margin:0}

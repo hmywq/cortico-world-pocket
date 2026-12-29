@@ -18,6 +18,8 @@ const offline=()=>Error('会话已变化，请刷新后重新选择')
 export class QqPhone {
   private threads=new Map<string,Thread>()
   private selected=''
+  private picked=''
+  get inviteTarget(){return !this.masked&&this.selected===this.picked?this.picked:''}
   private local=demo()
   private account=''
   private linked=false
@@ -164,6 +166,7 @@ export class QqPhone {
       const {on}=hide.parse(arg)
       this.masked=!!this.s.ctx.cfg.hidePrivate||on
       if(!this.s.ctx.cfg.hidePrivate)this.s.store.shelf.save('qq_mask',on)
+      this.s.cinema.dates.clearInvite()
       this.s.qq.stop()
       this.notify()
     }else if(arg.op==='send')await this.submit(send.parse(arg))
@@ -171,8 +174,9 @@ export class QqPhone {
       const a=select.parse(arg)
       const t=this.list().find(t=>t.id===a.id)
       if(!t)throw offline()
+      if(this.picked!==t.id)this.s.cinema.dates.clearInvite()
       this.selected=t.id
-      if(!this.masked)this.mark(t)
+      if(!this.masked){this.picked=t.id;this.mark(t)}
       this.notify()
     }else await this.refresh(arg.op==='refresh')
     return this.view()

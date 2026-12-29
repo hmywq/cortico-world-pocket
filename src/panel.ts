@@ -97,7 +97,7 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
     case 'sticker-cancel':session.stickers!.cancel();return true
     case 'sticker-delete':return session.stickers!.change(arg,true)
     case 'touch':session.rhythm?.touch();session.phone.touch();return true
-    case 'alarms':return session.native.alarms(session.life!.signal)
+    case 'alarms':return session.cinema.dates.clocks()
     case 'window':session.desktop?.command(z.enum(['fold','unfold','scale','rotate','portrait','landscape','theater']).parse(arg.command));session.phone.touch();return true
     case 'music':{
       if(['play','resume','next','prev'].includes(String(arg.op))&&session.phone.state().phase==='rest')session.present('music')

@@ -50,7 +50,7 @@ export class PocketSession {
   article?:Page
   lastDisplay?:Payload
   private sequence=0
-  badge?:{kind:Activity,label:string,until:number,star:boolean}
+  badge?:{kind:Activity,label:string,until:number,star:boolean,detail?:string}
   private badgeTimer?:NodeJS.Timeout
   mobile?:Media
   title=''
@@ -122,11 +122,11 @@ export class PocketSession {
     this.syncGesture()
     if(!this.qq.state()&&this.phone.state().phase==='rest')void this.desktop?.close()
   }
-  showBadge(kind:Activity,star:boolean){
+  showBadge(kind:Activity,star:boolean,detail?:string){
     const {phase,pinned,mode}=this.phone.state()
     if(phase==='putting'||pinned||this.player.state()||this.mobile||this.desktop?.webOpen||['sleep','hidden','drag'].includes(mode))return
     if(!star&&this.badge?.star)return
-    this.badge={kind,label:labels[kind],until:Date.now()+(star?12500:60000),star}
+    this.badge={kind,label:detail?'小电视 · 约片提醒':labels[kind],until:Date.now()+(star?12500:60000),star,detail}
     if(star&&!this.qq.state()){this.desktop?.open();this.desktop?.command('unfold')}
     this.syncGesture()
     this.send({type:'badge',badge:this.badge})
@@ -187,7 +187,8 @@ export class PocketSession {
     }
     if(!this.watchJob&&!this.capturing)this.together.pulse(this.progress())
   }
-  readonly onMedia=(media?:Media)=>{
+  readonly onMedia=(media?:Media,key?:string)=>{
+    if(key&&!this.cinema?.matches(key,media))return
     if(this.mobile&&!media){
       this.watchJob?.abort()
       this.together.set(false)
@@ -285,7 +286,7 @@ export class PocketSession {
   })
   private syncGesture(){
     const {phase,app}=this.phone.state()
-    const visible=phase==='rest'?this.qq.state()?.app??(this.badge?.star?'starpost':''):phase==='putting'?'':app
+    const visible=phase==='rest'?this.qq.state()?.app??(this.badge?.star?this.badge.kind==='clock'?'clock':'starpost':''):phase==='putting'?'':app
     const target=this.life&&!this.standalone?visible:''
     this.gesture.sync(target,!!target)
     if(!visible||!this.life){

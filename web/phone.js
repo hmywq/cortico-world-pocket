@@ -218,7 +218,7 @@ async function clockPage(key,rows){
  '<form id="alarmForm"><div class="row"><input type="time" name="at" aria-label="闹钟时间" value="08:00" required><input name="note" aria-label="提醒内容" maxlength="64" value="复习高数" required></div><button class="primary">'+icon('plus')+' 模拟桌宠设置</button></form>'+
  '':'')+
  '<div class="listTitle">'+(lab?'本地样本':'闹钟列表')+' · '+data.items.length+' 项</div>'+
- (data.items.map(n=>'<div class="card"><div class="row"><b class="bigtime">'+time(n.at)+'</b><span class="tag">'+(n.verified?'已核对落盘':'待核实')+'</span></div><p>'+esc(n.note)+'</p><small>'+date(n.at)+' · '+esc(n.id)+'</small></div>').join('')||'<p class="muted">还没有闹钟。可以请桌宠设置提醒。</p>'))
+ (data.items.map(n=>'<div class="card"><div class="row"><b class="bigtime">'+time(n.at)+'</b><span class="tag">'+(n.cinema?'约片 · 本机':n.verified?'已核对落盘':'待核实')+'</span></div><p>'+esc(n.note)+'</p><small>'+date(n.at)+(n.cinema?' · 小电视开播提醒':' · '+esc(n.id))+'</small></div>').join('')||'<p class="muted">还没有闹钟。可以请桌宠设置提醒。</p>'))
  if(lab)$('#alarmForm').onsubmit=async e=>{
   e.preventDefault()
   const btn=e.currentTarget.querySelector('button');btn.disabled=true
@@ -343,6 +343,7 @@ async function follow(e){
  if(active==='home'&&e.app!=='home')highlight(title(e.app),'[data-open="'+e.app+'"]')
  if(e.app==='stickers'&&action==='pick')return openTab('stickers',false,e.files)
  if(e.app==='browser')return browser.follow(e)
+ if(e.app==='cinema'&&action==='reels')return openTab('cinema',false,{room:'reels'})
  if(e.app==='cinema'&&action==='screening'&&cinema.playing(e.key))return
  if(e.app==='notes'&&e.query!=null){query=e.query;offset=0}
  if(!view.childElementCount||active!==e.app||!['tab','open'].includes(action))await openTab(e.app,false)

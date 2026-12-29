@@ -8,6 +8,9 @@ import {Library,type Film} from './library.ts'
 import type {Shelf} from './shelf.ts'
 import {publicAddresses} from './surf/network.ts'
 import {MediaServer} from './media-server.ts'
+import {Reels,type Reel} from './reels.ts'
+import {CinemaRoom,type Screening} from './cinema-room.ts'
+import {MovieDates} from './movie-dates.ts'
 
 const shape=z.enum(['portrait','landscape','theater'])
 const label=z.string().trim().min(1).max(90).regex(/^[^\p{C}]+$/u)
@@ -19,7 +22,7 @@ const book=z.strictObject({id:z.uuid().optional(),title:label,url,group:label.ma
 type Bookmark=z.output<typeof book>&{id:string}
 type Entry={film:Film,seconds:number,duration:number,updated:number,note?:string}
 export type CinemaState={film:Film,mode:'clean'|'site',key:string,src:string,seconds:number,
-  cinemaSession?:{id:string,host:string},coWatchSync?:{sequence:number,at:number,paused:boolean}}
+  reel?:Reel}&Partial<Screening>
 const noFilm=()=>Error('请先在小电视里选片')
 const packItem=z.object({
   title:label,source_url:url,genre:label.max(18).optional(),source_kind:z.literal('url').optional()
@@ -35,6 +38,10 @@ const model=z.discriminatedUnion('do',[
 
 export class Cinema {
   readonly library:Library
+  readonly reels:Reels
+  readonly room:CinemaRoom
+  readonly dates:MovieDates
+  private opening=0
   private server:MediaServer
   private now?:CinemaState
   private log:Entry[]
@@ -45,11 +52,15 @@ export class Cinema {
   constructor(root:string,private shelf:Shelf,private s:PocketSession){
     this.library=new Library(root,shelf)
     this.server=new MediaServer(this.library)
+    this.reels=new Reels(s,async folder=>{await this.scan(true);return this.library.list(folder)},
+      (clip,reel)=>this.play(clip,{reel}))
+    this.room=new CinemaRoom(s,()=>this.now,(clip,show)=>this.play(clip,{show}))
+    this.dates=new MovieDates(s,shelf,this.room)
     this.log=shelf.read<Entry[]>('watchlog',[])
     this.books=shelf.read<Bookmark[]>('cinema_books',[])
   }
   start(){return this.server.start()}
-  close(){this.end();this.server.close()}
+  close(){this.dates.stop();this.end();this.server.close()}
   async mount(folder:string){await this.library.mount(folder);this.initialized=true}
   get inline(){return !!this.now&&this.now.mode==='clean'&&this.now.film.type!=='bili'}
   private async scan(refresh=false){
@@ -58,13 +69,23 @@ export class Cinema {
   }
   private entry(){return this.log.find(e=>e.film.id===this.now?.film.id)}
   private flush(){this.shelf.save('watchlog',this.log);this.saved=Date.now()}
+  matches(key:string,m?:Media){
+    const film=this.now?.film
+    return this.now?.key===key&&!this.inline&&(!film?.bvid||!m||m.bvid===film.bvid&&m.page===film.page)
+  }
   sample(m:Media){
     const item=this.entry()
     if(!item)return
     item.seconds=m.ended?0:m.seconds;item.duration=m.duration
     if(m.ended||Date.now()-this.saved>=5000)this.flush()
+    if(this.now?.reel&&m.ended)void this.reels.move(1,true).catch(()=>this.failed())
+    if(this.now?.cinemaSession)this.room.sample(m)
   }
-  end(){
+  private failed(){this.s.send({type:'window-error',message:'未能打开下一条，请检查片源'})}
+  end(keep?:'reel'|'room'){
+    if(!keep)this.opening++
+    if(keep!=='reel')this.reels.clear()
+    if(keep!=='room')this.room.leave()
     if(!this.now)return
     this.s.send({type:'cinema-stop',key:this.now.key})
     this.s.watchJob?.abort()
@@ -91,7 +112,10 @@ export class Cinema {
     const url=publicLink(input)
     if(this.s.phone.state().app!==app)this.s.present(app)
     if(this.s.desktop){
-      await this.s.desktop.edge({kind:'go',url,canSwap:app==='cinema'&&!!this.now?.film.bvid,original:this.now?.mode==='site'},this.s.life!.signal)
+      const now=app==='cinema'?this.now:undefined,r=now?.reel
+      const screen=r?'reels':now?.cinemaSession?'duo':undefined
+      const badge=r?'口袋刷刷  '+(r.index+1)+' / '+r.total+'  ·  '+r.label:this.room.badge()
+      await this.s.desktop.edge({kind:'go',url,key:now?.key,screen,badge,...this.room.seats(),canSwap:!!now?.film.bvid&&!screen,original:now?.mode==='site'},this.s.life!.signal)
       return {native:true}
     }
     await publicAddresses(new URL(url),AbortSignal.any([this.s.life!.signal,AbortSignal.timeout(4000)]))
@@ -116,7 +140,9 @@ export class Cinema {
     if(!f)throw noFilm()
     return f
   }
-  private async play(a:Args){
+  private async play(a:Args,options:{reel?:Reel,show?:Screening}={}){
+    const {reel,show}=options
+    const opening=++this.opening
     if(['drag','hidden','sleep'].includes(this.s.phone.state().mode))throw Error('请在桌宠停稳后播放')
     const film=await this.find(a)
     const site=film.type==='site'||film.type==='bili'&&a.mode==='site'
@@ -126,23 +152,27 @@ export class Cinema {
     this.s.reading?.abort();this.s.browsing?.abort()
     if(this.s.player.state())await this.s.player.close()
     const reuse=this.now&&!this.inline&&(site||film.type==='bili')&&this.s.desktop?.webOpen
-    this.end()
+    if(!this.s.life||opening!==this.opening)throw noFilm()
+    this.end(reel?'reel':show?'room':undefined)
     if(!reuse)this.s.desktop?.leave()
     this.s.phone.open('cinema','小电视 · '+film.title)
     this.s.desktop?.command('unfold')
-    if(film.bvid&&!site&&!reuse&&this.s.desktop?.state()?.shape!=='theater')this.s.desktop?.command('landscape')
+    if(reel)this.s.desktop?.command('portrait')
+    else if(show)this.s.desktop?.command('theater')
+    else if(film.bvid&&!site&&!reuse&&this.s.desktop?.state()?.shape!=='theater')this.s.desktop?.command('landscape')
     if(film.url&&new URL(film.url).hostname==='www.douyin.com')this.s.desktop?.command('portrait')
     const old=this.log.find(e=>e.film.id===film.id)
-    const seconds=old?.seconds??0
+    const seconds=reel?0:show?show.coWatchSync.at:old?.seconds??0
     this.log=[{seconds,duration:0,...old,film,updated:Date.now()},...this.log.filter(e=>e!==old)].slice(0,150)
     this.flush()
     let src=''
     if(film.bvid)src=site?videoUrl(film.bvid,film.page):playerUrl(film.bvid,film.page)+'&t='+Math.floor(seconds)
     else if(film.type==='local')src=this.server.local(film.id)
     else src=site?film.url!:this.server.remote(film.url!)
-    const state: CinemaState={film,mode:site?'site':'clean',src,key:randomUUID(),seconds}
+    const state: CinemaState={film,mode:site?'site':'clean',src,key:randomUUID(),seconds,reel,...show}
     this.now=state
     this.s.display('cinema',{action:'screening',key:state.key})
+    if(reel||show)this.s.send({type:'shape',shape:reel?'portrait':'theater'})
     if(this.s.desktop&&!this.inline){
       try{await this.site(src)}
       catch(error){if(this.now===state){this.end();this.s.desktop.leave()}throw error}
@@ -192,6 +222,20 @@ export class Cinema {
       case 'unmount':this.end();await this.library.unmount(z.uuid().parse(a.id));return true
       case 'import':return {url:this.server.upload(this.library.prepare(z.string().max(255).parse(a.name),z.number().parse(a.size)))}
       case 'play':return this.play(a)
+      case 'dates':return this.dates.panel(a)
+      case 'room':return this.room.panel(a)
+      case 'reels':return this.reels.open(z.record(z.string(),z.unknown()).parse(a.input))
+      case 'chrome':{
+        if(a.action==='fallback'&&this.s.desktop?.webOpen&&(!this.now||this.now.key===a.key)){
+          this.s.desktop.leave();this.end();this.s.present('cinema','reels')
+          this.s.desktop.command('portrait')
+          return true
+        }
+        if(!this.now||a.key!==this.now.key)return false
+        if(this.now.reel&&(a.action==='prev'||a.action==='next'))return this.reels.move(a.action==='prev'?-1:1)
+        if((a.action==='invite'||a.action==='confirm-invite')&&this.now.cinemaSession)return this.dates.invite(undefined,a.action==='confirm-invite')
+        return this.room.command(a.action,a.seconds)
+      }
       case 'stop':if(this.now&&this.now.key===a.key){this.s.desktop?.leave();this.end()}return true
       case 'progress':{
         if(!this.inline||a.key!==this.now?.key)return false

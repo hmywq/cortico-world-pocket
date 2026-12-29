@@ -95,7 +95,10 @@ export class Library {
     if(version===this.version)this.entries=next
     return this.list()
   }
-  list(){return [...this.entries.values()].map(e=>e.film)}
+  list(folder?:string){
+    const root=folder?this.roots.find(f=>f.id===folder)?.path:undefined
+    return [...this.entries.values()].filter(e=>!folder||e.root===root).map(e=>e.film)
+  }
   get(id:string){return this.entries.get(id)?.film}
   prepare(name:string,size:number){
     if(name!==basename(name)||!types[ext(name)]||!Number.isSafeInteger(size)||size<1||size>32*1024**3)throw invalid()

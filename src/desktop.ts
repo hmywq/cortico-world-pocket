@@ -98,7 +98,7 @@ export class Desktop {
     }finally{if(notify)this.listeners.delete(notify);if(action.kind==='visual'&&guard===this.guard)this.release()}
   }
   constructor(private bot:string,private root:string,private invoke:(method:string,arg:Args)=>Promise<unknown>,
-              private dismiss:()=>void,private place:(pos:Bounds)=>void,private activity:()=>void,private media:(m?:Media)=>void,private toggle:(enabled:boolean)=>void,
+              private dismiss:()=>void,private place:(pos:Bounds)=>void,private activity:()=>void,private media:(m?:Media,key?:string)=>void,private toggle:(enabled:boolean)=>void,
               private bookmarksChanged:()=>void,private visited?:(title:string)=>void,private notify?:(message:string)=>void,private mediaPort=0,private mount?:(folder:string)=>Promise<void>,private edgeClosed?:()=>void,private swap?:()=>Promise<void>){}
   private unavailable(message:string){
     this.wanted=false
@@ -140,12 +140,14 @@ export class Desktop {
       }else if(event?.type==='edge-result'){
         if(typeof event.ticket==='string')this.waiting.get(event.ticket)?.(event.data)
       }else if(event?.type==='edge-media'){
-        if(this.guard)this.media(mediaSchema.safeParse(event.data).data)
+        if(this.guard)this.media(mediaSchema.safeParse(event.data).data,event.key)
       }else if(event?.type==='edge-page'){
         if(!this.guard)return
         this.page=bookmarkPage(event.data?.url,event.data?.title)
         this.bookmarksChanged()
         if(this.page)this.visited?.(this.page.title)
+      }else if(event?.type==='cinema-action'){
+        void this.invoke('cinema',{op:'chrome',action:event.op,key:event.key}).catch(()=>this.send({type:'window-error',message:'当前放映已切换，请重试'}))
       }else if(event?.type==='edge-swap'){
         void this.swap?.().catch(()=>this.send({type:'window-error',message:'未能切换片源，请回片库重试'}))
       }else if(event?.type==='edge-snap'){

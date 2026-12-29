@@ -5,8 +5,8 @@ const settings=z.strictObject({
   enabled:z.boolean().default(false),quiet:z.boolean().default(false),
   interval:z.int().min(15).max(360).default(60),idle:z.int().min(5).max(120).default(10),
   start:z.int().min(0).max(23).default(23),end:z.int().min(0).max(23).default(8),
-  qq:z.boolean().default(true),cinema:z.boolean().default(true),video:z.boolean().default(false)
-}).refine(v=>v.qq||v.cinema||v.video)
+  qq:z.boolean().default(true),cinema:z.boolean().default(true),video:z.boolean().default(false),reels:z.boolean().default(false)
+}).refine(v=>v.qq||v.cinema||v.video||v.reels)
 export function silent(hour:number,start:number,end:number){
   return start===end?false:start<end?hour>=start&&hour<end:hour>=start||hour<end
 }
@@ -54,11 +54,17 @@ export class Rhythm {
     const videos=c.video&&s.apps.has('cinema')&&s.apps.has('browser')&&s.desktop?
       s.store.bookmarks.list().map(b=>b.url.match(/^https:\/\/www\.bilibili\.com\/video\/(BV[a-z0-9]{10})(?:\?p=(\d+))?$/i)).filter(m=>!!m):[]
     if(videos.length)choices.push('video')
+    if(c.reels&&s.apps.has('cinema')&&s.desktop)choices.push('reels')
     if(!choices.length)return
     const i=s.store.shelf.read('visit_index',0)
     const target=choices[i%choices.length]
     s.store.shelf.save('last_visit',now);s.store.shelf.save('visit_index',i+1)
-    if(target==='video'){
+    if(target==='reels'){
+      s.present('cinema','stroll')
+      void s.cinema.reels.open({source:'local'},true).then(result=>{
+        if((result as {empty?:boolean})?.empty&&s.lastDisplay?.action==='stroll')s.phone.close()
+      }).catch(()=>{})
+    }else if(target==='video'){
       const [,bvid,page]=videos[Math.floor(i/choices.length)%videos.length]
       // The native player starts muted. No frame sampling, model requests or background replies.
       s.present('cinema','stroll')
@@ -67,7 +73,7 @@ export class Rhythm {
       if(target==='qq')s.inbox.focusUnread()
       s.present(target,'stroll')
     }
-    const app=target==='video'?'cinema':target
+    const app=target==='video'||target==='reels'?'cinema':target
     this.finish=setTimeout(()=>{
       const phone=s.phone.state()
       if(phone.app===app&&!phone.pinned&&!s.together.state().enabled&&!s.qq.state())s.phone.close()

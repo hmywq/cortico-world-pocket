@@ -1,11 +1,13 @@
 import {controls,time,webFrame} from './controls.js'
+import {reelMenu,reelPlayer} from './reels.js'
+import {dateRoom} from './dates.js'
 
 export function cinemaView(ui,shape){
  const {$,api,view,esc,icon,bind,drawIcons,toast,scene,current,screen,desktop,apps}=ui
  const call=(op,params={})=>api('cinema',{op,...params})
  let player,section='home',pending=false,mode='clean',group='',request=0
  const inside=()=>screen.dataset.app==='cinema'
- const sections={home:'放映室',local:'本地片库',books:'书签',notes:'手记'}
+ const sections={home:'放映室',reels:'刷刷',duo:'约片',local:'片库',books:'书签',notes:'手记'}
  function release(tell=true){
    if(!player)return
    const {key}=player
@@ -16,9 +18,16 @@ export function cinemaView(ui,shape){
    if(!inside()||player?.key===state.key)return
    release(false)
    mode=state.mode
-   if(!desktop&&state.film.bvid&&mode==='clean'&&shape.shape()==='portrait')shape.change('landscape')
+   const back=()=>{release();return render()}
+   if(state.reel){
+     section='reels'
+     player=reelPlayer(ui,shape,state,back)
+     return
+   }
+   if(state.cinemaSession)section='duo'
+   if(!desktop&&!state.cinemaSession&&state.film.bvid&&mode==='clean'&&shape.shape()==='portrait')shape.change('landscape')
    if(!desktop&&state.film.url&&new URL(state.film.url).hostname==='www.douyin.com')shape.change('portrait')
-   player=controls(ui,shape,state,()=>{release();return render()},()=>play({id:state.film.id,mode:mode==='clean'?'site':'clean'}),entry,desktop)
+   player=controls(ui,shape,state,back,()=>play({id:state.film.id,mode:mode==='clean'?'site':'clean'}),entry,desktop)
  }
  async function play(params){
    pending=true
@@ -73,16 +82,19 @@ export function cinemaView(ui,shape){
    const feature='<div class="marquee"><div class="beam"></div><small>'+icon('clapperboard')+' POCKET CINEMA</small>'+
      '<h3>'+esc(last?.film.title||'今晚看点什么？')+'</h3><button id="resume">'+icon(last?'play':'plus')+(last?last.seconds?'继续 · '+time(last.seconds):'再次播放':'选一部影片')+'</button></div>'
    const sources='<form id="movieSearch"><input maxlength="2048" required aria-label="片名、BV 号或公开直链" placeholder="搜 B 站 · BV 号 · MP4 / HLS"><button aria-label="搜索或播放">'+icon('search')+'</button></form>'+
-    '<div class="pairs"><button data-mode="clean">纯净播放</button><button data-mode="site">原站播放</button><button id="douyin">抖音</button></div><div id="movieResults"></div>'
+    '<div class="pairs"><button data-mode="clean">纯净播放</button><button data-mode="site">原站播放</button><button id="douyin">抖音 · 零脚本</button></div><div id="movieResults"></div>'
    const list='<div class="row"><b>'+(local?'影片 · '+films.length:'最近观看')+'</b>'+(local?'<button id="reloadFilms">重新扫描</button>':'<button id="allFilms">片库 · '+films.length+' ›</button>')+'</div>'+
     '<div class="posters">'+data.map((f,i)=>card(f,i,history.find(e=>e.film.id===f.id))).join('')+'</div>'+
     (!data.length?'<div class="dropFilm">'+icon('film')+' 把视频拖到这里，随时接着看</div>':'')
    const shelf=folders.map((f,i)=>'<div class="row"><span>'+esc(f.name)+'</span><button data-unmount="'+i+'">移除挂载</button></div>').join('')
    const notes=history.map((h,i)=>'<article class="memo"><small>'+time(h.seconds)+' · '+new Date(h.updated).toLocaleDateString()+'</small><b>'+esc(h.film.title)+'</b><p>'+esc(h.note||'还没有手记')+'</p><button data-replay="'+i+'">继续观看</button><button data-write="'+i+'">写手记</button></article>').join('')||'<p>放映时写下的手记会出现在这里。</p>'
-   const content=section==='home'?'<div class="hall">'+feature+'<div>'+sources+tools+'</div></div>'+list:
+   const extra=['reels','duo'].includes(section)
+   const content=extra?'<div id="cinemaExtra"></div>':section==='home'?'<div class="hall">'+feature+'<div>'+sources+tools+'</div></div>'+list:
      local?tools+shelf+list:section==='notes'?notes:'<div id="bookLibrary"></div>'
    scene('小电视','<section class="cinema">'+nav+files+content+'</section>')
    for(const b of view.querySelectorAll('[data-room]'))bind(b,()=>{section=b.dataset.room;return render()})
+   if(section==='reels')reelMenu(ui,call,{folders,films,tools},()=>render(),()=>{section='local';return render()})
+   if(section==='duo')await dateRoom(ui,call,{books,history},()=>render())
    bind('#allFilms',()=>{section='local';return render()})
    bind('#reloadFilms',()=>render(true))
    bind('#importFilm',()=>$('#movieFile').click())
@@ -162,7 +174,7 @@ export function cinemaView(ui,shape){
  }
  return {
    release,playing:key=>pending||player?.key===key,
-   async open(k,params){if(params?.bvid)return play(params);await render()},
+   async open(k,params){if(params?.room)section=params.room;if(params?.bvid)return play(params);await render()},
    async webApp(id){
      const name=apps().find(a=>a.id===id)?.name
      try{
@@ -179,6 +191,12 @@ export function cinemaView(ui,shape){
        if(e.error)return toast('文件夹未挂载，请核对目录权限')
        section='local';void render().catch(err=>toast(err.message))
      }
+     if(e.type==='cinema-notice')toast(e.message,5000)
+     if(e.type==='qq-update'&&e.masked&&$('#cinemaExtra'))for(const b of view.querySelectorAll('[data-invite]')){
+       b.dataset.confirm='no';b.textContent='QQ 约主人'
+       $('[data-reply="'+b.dataset.invite+'"]').textContent=''
+     }
+     if(e.type==='cinema-room'&&inside()&&section==='duo'&&!player&&!$('#cinemaExtra input:focus'))void render().catch(()=>{})
      if(e.type==='cinema-frame'&&(!e.native||desktop))player?.frame(e)
      if(e.type==='cinema-stop'&&player?.key===e.key){
        release(false)

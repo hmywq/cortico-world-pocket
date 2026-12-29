@@ -13,6 +13,34 @@ sealed partial class PocketPhone {
     int dpi=96;
     public int PhoneDpi {get{return dpi;}}
 
+    // Keep the second player live, with only its restore button visible while merged.
+    readonly Button guestTab=new Button {FlatStyle=FlatStyle.Flat,BackColor=Color.FromArgb(46,43,87),
+        ForeColor=Color.White,Cursor=Cursors.Hand,Visible=false,AccessibleName="展开同步副屏"};
+    string seatId;
+    bool compact;
+    public void Seat(string id,string name){
+        if(closing||id==seatId)return;
+        seatId=id;
+        if(guestTab.Parent==null){
+            Controls.Add(guestTab);guestTab.FlatAppearance.BorderSize=0;
+            guestTab.Click+=delegate{compact=false;Arrange(false);};
+        }
+        guestTab.Text="●  "+name+" 同看中    展开 ›";
+        compact=id!=null;Arrange(false);
+    }
+    public void CollapseSeat(){
+        if(seatId!=null){compact=true;Arrange(false);}
+    }
+    void FitSeat(){
+        guestTab.Visible=compact&&!folded;
+        if(!guestTab.Visible)return;
+        int w=Math.Min(Width-10,192*dpi/96),h=36*dpi/96;
+        guestTab.Bounds=new Rectangle(Width-w-5,4,w,h);
+        guestTab.BringToFront();
+        var full=Region;
+        Region=new Region(guestTab.Bounds);
+        if(full!=null)full.Dispose();
+    }
     Size Fit(Rectangle area){
         try{if(IsHandleCreated)dpi=Math.Max(96,(int)GetDpiForWindow(Handle));}
         catch(EntryPointNotFoundException){}

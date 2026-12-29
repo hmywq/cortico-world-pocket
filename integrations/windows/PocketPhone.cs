@@ -23,6 +23,7 @@ sealed partial class PocketPhone : Form {
         if(tell)Report(new {type="edge-close"});
     }
     async void BrowserCommand(EdgeBrowser.Message m){
+        if(m.type=="edge-cinema"){if(browser!=null)browser.ApplyCinema(m.action);return;}
         if(m.type=="edge-control"){if(browser!=null)browser.Control(m.ticket);return;}
         if(m.type=="edge-stop"){LeaveBrowser(false);return;}
         if(m.type=="edge-cancel"){if(browser!=null)browser.Cancel(m.ticket);return;}
@@ -145,6 +146,7 @@ sealed partial class PocketPhone : Form {
             Region=new Region(curve);
         }
         if(old!=null)old.Dispose();
+        FitSeat();
         if(save)try{File.WriteAllText(position,json.Serialize(new[]{anchor.X,anchor.Y,scale,Array.IndexOf(shapes,Shape)}));}catch{}
         if(core!=null)view.ZoomFactor=Zoom(w);
         Report(new {type="bounds",shape=Shape,x=Left,y=Top,w=Width,h=Height,scale=scale,folded=folded,browser=core==null?0:core.BrowserProcessId});

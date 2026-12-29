@@ -83,6 +83,7 @@ export class PocketWorld implements World {
     session.life=new AbortController()
     session.inbox=new QqPhone(session)
     session.rhythm=new Rhythm(session)
+    session.cinema.dates.arm()
     await session.checkPet(session.life)
   }
   async stop(){
@@ -215,7 +216,7 @@ export class PocketWorld implements World {
           if(seq!==this.seq||life.signal.aborted||this.phone.state().app!=='clock')return
           const count=items.filter(a=>a.verified).length
           this.phone.open('clock','已核对 '+count+' 项',!!session.player.state())
-          this.send({type:'alarms',items})
+          this.send({type:'alarms',items:session.cinema.dates.merge(items)})
         }catch{if(seq===this.seq&&!life.signal.aborted&&this.phone.state().app==='clock')this.phone.open('clock','未核实保存结果')}
       })
     }

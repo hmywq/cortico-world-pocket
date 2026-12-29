@@ -44,12 +44,15 @@ static class WebSurface {
     public const string VideoJS=@"(()=>{const v=Array.from(document.querySelectorAll('video')).filter(v=>v.readyState>=2&&v.videoWidth&&v.getClientRects().length).sort((a,b)=>Number(a.paused)-Number(b.paused))[0];
       if(!v||document.hidden||(AUTO&&(v.paused||v.ended||v.seeking)))return null;
       const r=v.getBoundingClientRect();return {seconds:v.currentTime,x:r.left/innerWidth,y:r.top/innerHeight,w:r.width/innerWidth,h:r.height/innerHeight}})()";
-    public static async Task<object> Frame(CoreWebView2 core,string ticket,bool auto){
+    public static async Task<object> Frame(CoreWebView2 core,string ticket,bool auto,Func<bool> allowed=null){
+        if(allowed!=null&&!allowed())throw new InvalidOperationException();
         var serializer=new JavaScriptSerializer();
         var rect=serializer.Deserialize<Rect>(await core.ExecuteScriptAsync(VideoJS.Replace("AUTO",auto?"true":"false")));
-        if(rect==null)throw new InvalidOperationException();
+        if(rect==null||allowed!=null&&!allowed())throw new InvalidOperationException();
         string jpeg=await Capture(core,rect);
+        if(allowed!=null&&!allowed())throw new InvalidOperationException();
         if(auto&&await core.ExecuteScriptAsync(VideoJS.Replace("AUTO","true"))=="null")throw new InvalidOperationException();
+        if(allowed!=null&&!allowed())throw new InvalidOperationException();
         return new {request=ticket,seconds=rect.seconds,source="player",jpeg=jpeg};
     }
     public static async Task<string> Capture(CoreWebView2 core,Rect area){

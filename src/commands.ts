@@ -222,7 +222,7 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
       }else{
         session.phone.open('clock','同步原生闹钟',!!session.player.state())
         session.display('clock',{action:'alarm_list'})
-        const {items,timezone}=await session.native.alarms(signal)
+        const {items,timezone}=await session.cinema.dates.clocks()
         result={ok:true,timezone,items:items.slice(a.offset??0).map(a=>({...a,note:a.note.slice(0,30)}))}
       }
     }else {

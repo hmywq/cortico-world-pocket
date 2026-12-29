@@ -13,16 +13,48 @@
  const restricted=/(^|\.)(?:passport|pay|account|mail|message|security|wallet)\.|\/(?:user|orders?|settings|oauth|inbox|messages?|billing|checkout|account|wallet|profile)(?:\/|$)/i.test(site+location.pathname)
  const rejected=()=>/检测到高危插件|页面已暂停使用|异常访问|访问频繁|访问受限|安全校验/.test(document.body?.innerText?.slice(0,2400)||'')
  const wall=()=>rejected()||/登录后(才能|方可|可观看|继续访问)|请先完成.{0,4}验证|请完成安全验证|拖动.{0,6}滑块|访问验证|人机验证|扫码登录后/.test((document.body?.innerText||'').slice(0,650))
-   ||/(^|\.)douyin\.com$/.test(site)&&/登录后免费畅享|打开抖音APP.{0,8}扫码登录/.test((document.body?.innerText||'').slice(0,3600))
    ||/passport\.|captcha\.|\/(?:login|captcha|verify)(?:[/?]|$)/i.test(location.host+location.pathname)
    ||Array.from(document.querySelectorAll('input[type=password],iframe[src*="captcha"],[class*="login-dialog"],[class*="geetest_panel"],[id*="captcha_container"]')).some(el=>visible(el))
  const blocked={notice:rejected()?'站点限制访问，已暂停，请主人在手机内查看提示':'需主人扫码或完成验证，已暂停操作'}
  if(wall())return blocked
+ if(a.kind==='transport'){
+   const v=document.querySelector('video')
+   if(!v||restricted)return null
+   if(a.op==='sound'){v.volume=.25;v.muted=false}
+   if(a.op==='speed')v.playbackRate=a.rate
+   if(['align','hold'].includes(a.op)&&Math.abs(v.currentTime-a.seconds)>.8)v.currentTime=a.seconds
+   if(a.op==='start'&&v.paused)v.muted=true
+   if(a.op==='pause'||a.op==='hold'||a.op==='toggle'&&!v.paused)v.pause()
+   else if(['toggle','play','start','resume','align'].includes(a.op)&&v.paused)void v.play().catch(()=>{})
+   return {}
+ }
  if(a.kind==='media'){
+   let step=0
+   if(a.screen==='reels'&&site==='player.bilibili.com'){
+     if(!globalThis.__pocketSwipe){
+       const input=globalThis.__pocketSwipe={step:0}
+       let last=-Infinity,start
+       const push=dir=>{if(!input.step)input.step=dir}
+       addEventListener('wheel',e=>{
+         const now=performance.now()
+         if(Math.abs(e.deltaY)>2&&now-last>260)push(Math.sign(e.deltaY))
+         last=now
+       },{passive:true})
+       addEventListener('keydown',e=>{
+         if(!e.repeat&&['ArrowUp','ArrowDown'].includes(e.key))push(e.key==='ArrowDown'?1:-1)
+       })
+       addEventListener('pointerdown',e=>{if(e.isPrimary)start=e.clientY})
+       addEventListener('pointerup',e=>{
+         if(e.isPrimary&&Math.abs(start-e.clientY)>48)push(Math.sign(start-e.clientY))
+         start=undefined
+       })
+     }
+     step=globalThis.__pocketSwipe.step;globalThis.__pocketSwipe.step=0
+   }
    const v=Array.from(document.querySelectorAll('video')).filter(el=>el.videoWidth&&visible(el)).sort((x,y)=>Number(x.paused)-Number(y.paused))[0]
    if(!v||document.hidden||restricted)return null
    const id=bili?(location.pathname.match(/\/video\/(BV[\da-zA-Z]{10})/)?.[1]||new URL(location.href).searchParams.get('bvid')):''
-   return {title,bvid:/^BV[\da-zA-Z]{10}$/.test(id)?id:'',page:Math.max(1,Number(new URL(location.href).searchParams.get('p'))||1),
+   return {title,step,bvid:/^BV[\da-zA-Z]{10}$/.test(id)?id:'',page:Math.max(1,Number(new URL(location.href).searchParams.get('p'))||1),
      seconds:v.currentTime,duration:Number.isFinite(v.duration)?v.duration:0,frames:v.getVideoPlaybackQuality().totalVideoFrames,
      paused:v.paused||v.seeking||v.readyState<2,ended:v.ended}
  }
@@ -85,7 +117,6 @@
        await wait(230)
        if(wall())return blocked
        if(bili)return {navigate:'https://m.bilibili.com/search?keyword='+encodeURIComponent(value)}
-       if(/(^|\.)douyin\.com$/.test(site))return {navigate:'https://www.douyin.com/search/'+encodeURIComponent(value)}
        const form=el.form,u=form&&safe(form.action)
        if(!u||form.method!=='get'||u.origin!==location.origin||!el.name)return {notice:'已输入，仅自动提交同站的公开搜索'}
        u.searchParams.set(el.name,value)

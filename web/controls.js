@@ -26,6 +26,22 @@ async function source(v,state,fail){
  hls.loadSource(state.src);hls.attachMedia(v)
  return hls
 }
+export function captureFrame(v,e,call){
+ if(!v||document.hidden||!v.isConnected||v.readyState<2||e.auto&&(v.paused||v.seeking))return
+ const {key,ticket}=e
+ try{
+   const canvas=document.createElement('canvas')
+   const scale=Math.min(1,(e.auto?560:960)/v.videoWidth,720/v.videoHeight)
+   canvas.width=v.videoWidth*scale;canvas.height=v.videoHeight*scale
+   canvas.getContext('2d').drawImage(v,0,0,canvas.width,canvas.height)
+   let jpeg=''
+   for(const q of [.85,.67,.44]){
+     jpeg=canvas.toDataURL('image/jpeg',q).split(',')[1]
+     if(jpeg.length<(e.auto?159990:349500))break
+   }
+   void call('frame',{ticket,key,jpeg,seconds:v.currentTime}).catch(()=>{})
+ }catch{void call('frame',{ticket,key}).catch(()=>{})}
+}
 export function controls(ui,shape,state,back,swap,entry,native){
  const {$,icon,bind,api,esc,scene,drawIcons,toast,screen}=ui
  const {film,key}=state
@@ -38,8 +54,8 @@ export function controls(ui,shape,state,back,swap,entry,native){
     '<select id="speed" aria-label="播放速度">'+[.5,.75,1,1.25,1.5,2].map(n=>'<option '+(n===1?'selected':'')+' value="'+n+'">'+n+'×</option>').join('')+'</select>'+
     btn('soundFilm','volume-2','静音')+'<input type="range" id="level" aria-label="音量" min="0" max="1" value=".6" step=".01"></div>':'')+
    '</div><div class="cinemaTools">'+btn('returnCinema','chevron-left','返回片库')+'<b>'+esc(film.title)+'</b>'+
-   (film.bvid?'<button id="swap">'+(state.mode==='clean'?'原站':'纯净')+'</button>':'')+
-   (direct||native?btn('stillFilm','camera','抓拍剧照')+'<button id="togetherFilm">陪看</button>':'')+'</div>'+
+   (state.cinemaSession?'<small id="duoStatus">'+esc(state.cinemaSession.partner||'单人放映')+'</small><button id="exitDuo">退出合屏</button>':film.bvid?'<button id="swap">'+(state.mode==='clean'?'原站':'纯净')+'</button>':'')+
+   (direct||native&&!/^(?:https:\/\/)(?:[a-z0-9.-]+\.)?douyin\.com\.?\//i.test(state.src)?btn('stillFilm','camera','抓拍剧照')+'<button id="togetherFilm">陪看</button>':'')+'</div>'+
    '<form id="diary"><input maxlength="180" required aria-label="观影手记" placeholder="记下这一刻…" value="'+esc(entry?.note)+'"><button>写手记</button></form>'+
    '<small id="playTip" role="status"></small></section>')
  const box=$('.projection'),v=$('.projection video')
@@ -48,6 +64,7 @@ export function controls(ui,shape,state,back,swap,entry,native){
  const fail=()=>{tip.textContent='播放未成功，请核对片源和编码，或换用 MP4 / WebM。'}
  bind('#returnCinema',back)
  bind('#swap',swap)
+ bind('#exitDuo',async()=>{await call('room',{action:'control',command:'solo'});shape.change('landscape')})
  bind('#stillFilm',()=>api('capture'))
  bind('#togetherFilm',async()=>{
    const enabled=$('#togetherFilm').getAttribute('aria-pressed')!=='true'
@@ -111,19 +128,7 @@ export function controls(ui,shape,state,back,swap,entry,native){
  return {
    key,
    frame(e){
-     if(!v||closed||e.key!==key||document.hidden||!v.isConnected||v.readyState<2||e.auto&&(v.paused||v.seeking))return
-     try{
-     const canvas=document.createElement('canvas')
-     const scale=Math.min(1,(e.auto?560:960)/v.videoWidth,720/v.videoHeight)
-     canvas.width=v.videoWidth*scale;canvas.height=v.videoHeight*scale
-     canvas.getContext('2d').drawImage(v,0,0,canvas.width,canvas.height)
-     let jpeg=''
-     for(const q of [.85,.67,.44]){
-       jpeg=canvas.toDataURL('image/jpeg',q).split(',')[1]
-       if(jpeg.length<(e.auto?159990:349500))break
-     }
-     void call('frame',{ticket:e.ticket,key,jpeg,seconds:v.currentTime}).catch(()=>{})
-     }catch{void call('frame',{ticket:e.ticket,key}).catch(()=>{})}
+     if(!closed&&e.key===key)captureFrame(v,e,call)
    },
    close(){
      if(closed)return
