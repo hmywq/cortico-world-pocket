@@ -1,6 +1,7 @@
 import {afterEach,it,expect,vi} from 'vitest'
 import {mkdtempSync,rmSync} from 'node:fs'
 import {PocketWorld} from '../src/index.ts'
+import {GameRegistry} from '../src/games.ts'
 import type {PocketSession} from '../src/session.ts'
 
 const clean:Array<()=>Promise<void>>=[]
@@ -131,6 +132,47 @@ it('第三方一行注册自动上架、回执不暴露隐藏状态、结算一�
  expect((await play({do:'move',cell:0})).cells.filter(Boolean)).toHaveLength(2)
 })
 
+it.each(['落子异常','读盘异常','格式错误','尺寸错误'])('小游戏%s时清局通知，不计分，旧回合误触不影响正常局',fault=>{
+ const notify=vi.fn(),record=vi.fn(),games=new GameRegistry(record,notify)
+ games.register({id:'broken',name:'测试棋',columns:2,help:'点一格',start(){
+   let moved=false
+   return {
+     move(){moved=true;if(fault==='落子异常')throw Error('内部异常')},
+     view(){
+       if(moved&&fault==='读盘异常')throw Error('内部异常')
+       const cells=!moved?['','']:fault==='格式错误'?[]:['','','']
+       return {cells,status:'进行中'}
+     }
+   }
+ }})
+ games.start('broken')
+ const before=games.state()!
+ notify.mockClear()
+ expect(()=>games.move(0,before.version-1,before.session)).toThrow('请核对棋盘')
+ expect(games.state()).toEqual(before)
+ expect(notify).not.toHaveBeenCalled()
+ expect(()=>games.move(0,before.version,before.session)).toThrow('小游戏运行异常')
+ expect(games.state()).toBeUndefined()
+ expect(notify).toHaveBeenCalledOnce()
+ expect(record).not.toHaveBeenCalled()
+ games.start('three')
+ expect(games.playing).toBe(true)
+})
+it('小游戏重开返回无效棋盘时清掉上局，通知大厅且不重复结算',()=>{
+ const notify=vi.fn(),record=vi.fn(),games=new GameRegistry(record,notify)
+ let next=false
+ games.register({id:'once',name:'一局棋',columns:2,help:'点一格',start(){
+   return {move(){next=true},view:()=>({status:'测试',cells:['',''],result:next?'胜':undefined})}
+ }})
+ games.start('once')
+ games.move(0,1,games.state()!.session)
+ expect(games.state()?.result).toBe('胜')
+ notify.mockClear()
+ expect(()=>games.start('once')).toThrow('小游戏开局失败')
+ expect(games.state()).toBeUndefined()
+ expect(notify).toHaveBeenCalledOnce()
+ expect(record).toHaveBeenCalledOnce()
+})
 it('自主棋可完整结算，兴趣引导、轻分享冷却、即时勿扰和模型限权',async()=>{
  const {s,w,call}=await setup()
  const queue=vi.fn()

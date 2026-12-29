@@ -70,6 +70,7 @@ export class Cinema {
   audioImport(name:string,size:number){return this.server.audioUpload(this.audio.prepare(name,size))}
   close(){this.dates.stop();this.end();this.server.close()}
   async mount(folder:string){await this.library.mount(folder);this.initialized=true}
+  get activeKey(){return this.now?.key}
   get title(){return this.now?.film.title===this.now?.film.bvid?'':this.now?.film.title}
   get reel(){return this.now?.reel}
   get inline(){return !!this.now&&this.now.mode==='clean'&&this.now.film.type!=='bili'}

@@ -81,7 +81,7 @@ export class MovieDates {
     }
   }
   private response(message:string,confirm=false){
-    this.s.desktop?.send({type:'edge-cinema',action:{op:'invitation',key:this.s.lastDisplay?.key,badge:message,on:confirm}})
+    this.s.desktop?.send({type:'edge-cinema',action:{op:'invitation',key:this.s.cinema.activeKey,badge:message,on:confirm}})
     this.notice(message)
     return {message,confirm}
   }
@@ -91,7 +91,7 @@ export class MovieDates {
     this.response('已取消邀请')
   }
   async invite(plan?:Plan,confirm=false){
-    const s=this.s,now=Date.now(),show=plan?.id??String(s.lastDisplay?.key??'')
+    const s=this.s,now=Date.now(),show=plan?.id??s.cinema.activeKey??''
     const pending=this.confirming
     this.confirming=undefined
     if(s.ctx.cfg.hidePrivate||s.inbox.privacy)return this.response('隐私保护已开启，邀请已关闭')

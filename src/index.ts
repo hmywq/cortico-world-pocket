@@ -97,6 +97,7 @@ export class PocketWorld implements World {
     session.companion=new Companion(session)
     session.restoreWatch()
     session.rhythm=new Rhythm(session)
+    session.companion.arm()
     session.cinema.dates.arm()
     await session.checkPet(session.life)
   }

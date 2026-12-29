@@ -25,7 +25,7 @@ async function setup(hidePrivate=false){
   const root=resolve(mkdtempSync('.sandbox-wave4-'))
   const w=new PocketWorld({botDir:root,dataDir:root,cfg:{enabled:true,consoleUrl:'',hidePrivate}})
   const pushEvent=vi.fn(),request=vi.fn()
-  const boot=()=>w.start({pushEvent,cognition:{request}} as unknown as WorldHost)
+  const boot=(host={})=>w.start({pushEvent,cognition:{request},...host} as unknown as WorldHost)
   await boot()
   clean.push(async()=>{await w.stop();rmSync(root,{recursive:true,force:true})})
   const s=(w as unknown as {session:PocketSession}).session
@@ -71,6 +71,27 @@ it('番茄钟支持自定义、暂停与重启恢复，关闭手机后准时完�
  expect(foot().filter(i=>i.kind==='focus')).toHaveLength(1)
  expect(await w.panel('notes')).toMatchObject({rev:state.rev,items:[{text:'旧版便签'}]})
  quiet()
+})
+it('离线到期的番茄钟重启后只结算一次，同时触发情绪和轻分享',async()=>{
+ const {w,s,boot,focus,foot}=await setup()
+ const applyLifeEvent=vi.fn(),pushDeferred=vi.fn()
+ hub[key]={applyLifeEvent}
+ vi.spyOn(s.native,'emotion').mockResolvedValue(sample)
+ vi.useFakeTimers({toFake:['Date']})
+ await w.panel('rhythm',{value:{share:true,start:0,end:0}})
+ await focus('start',{mode:'pomodoro',minutes:1})
+ await w.stop()
+ vi.setSystemTime(Date.now()+90000)
+ await boot({pushDeferred})
+ expect((await focus('state')).focus).toBeUndefined()
+ expect(foot().filter(i=>i.kind==='focus')).toMatchObject([{title:'番茄钟 · 1 分钟'}])
+ expect(applyLifeEvent.mock.calls.map(c=>c[0])).toEqual(['digital_focus_companion'])
+ expect(pushDeferred).toHaveBeenCalledWith(expect.objectContaining({type:'pocket.share'}),{trigger:'debounce'})
+ expect(pushDeferred.mock.calls[0][0].render()).toContain('专注完成。资料「番茄钟 · 1 分钟」')
+ await w.stop();await boot({pushDeferred})
+ expect(foot().filter(i=>i.kind==='focus')).toHaveLength(1)
+ expect(applyLifeEvent).toHaveBeenCalledOnce()
+ expect(pushDeferred).toHaveBeenCalledOnce()
 })
 it('自由专注与组件开关独立持久化，取消不计分，未装情绪引擎保持本地可用',async()=>{
  const {w,boot,focus,foot,quiet,games,act}=await setup()
@@ -202,6 +223,16 @@ it.each(['gomoku','four'] as const)('%s 两个独立世界回环实连，拒绝�
  await expect(b.act({op:'move',cell:0})).rejects.toThrow()
  expect(b.foot()).toHaveLength(1)
  a.quiet();b.quiet()
+})
+it('舞台未连接给出明确提示，其他配对失败只显示安全提示并可再开局',async()=>{
+ const {s,games}=await setup()
+ vi.spyOn(s.native,'stage').mockResolvedValueOnce(undefined).mockRejectedValueOnce(Error('内部详情'))
+ const stage=()=>games('stage',{game:'four'})
+ const failed='配对未完成，请核对配对码或舞台主副位'
+ await expect(stage()).rejects.toThrow('请先连接双宠舞台')
+ await expect(stage()).rejects.toThrow(failed)
+ await expect(games('join',{code:'bad'})).rejects.toThrow(failed)
+ expect((await games('solo',{game:'four'})).mode).toBe('solo')
 })
 it('舞台按主副位自动入局，停用游戏释放联机，不在事件流公开配对码',async()=>{
  const a=await setup(),b=await setup(),stagePort=randomInt(30000,60000)

@@ -16,6 +16,7 @@ const packet=z.union([
   z.strictObject({type:z.literal('request'),session,version,action})
 ])
 type Message=z.output<typeof packet>
+class StageOffline extends Error {}
 const input=z.discriminatedUnion('op',[
   z.strictObject({op:z.enum(['state','leave','replay'])}),
   z.strictObject({op:z.literal('mini'),game:z.string().max(24)}),
@@ -157,7 +158,8 @@ export class Arcade {
         this.mode=a.op;this.id=randomUUID();this.board=start(a.game);this.petGame=pet;this.auto=false
       }else{
         const stage=a.op==='stage'?await this.s.native.stage(this.s.life!.signal):undefined
-        if(epoch!==this.epoch||a.op==='stage'&&!stage)throw Error('请先连接双宠舞台')
+        if(epoch!==this.epoch)throw Error('配对已取消')
+        if(a.op==='stage'&&!stage)throw new StageOffline('请先连接双宠舞台')
         this.mode='waiting'
         if(a.op==='host'||stage?.role==='host'){
           if(!('game' in a))throw Error('请选择游戏')
@@ -170,8 +172,9 @@ export class Arcade {
       }
       if(epoch===this.epoch)this.notify()
       return this.state()
-    }catch{
+    }catch(error){
       if(epoch===this.epoch){this.stop();this.notify()}
+      if(error instanceof StageOffline)throw error
       throw Error('配对未完成，请核对配对码或舞台主副位')
     }finally{this.busy=false}
   }

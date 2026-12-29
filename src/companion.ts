@@ -42,7 +42,6 @@ export class Companion {
     const shelf=s.store.shelf
     this.prefs=prefs.parse(shelf.read('companion',{}))
     this.focus=timer.safeParse(shelf.read('focus',null)).data
-    this.arm()
   }
   get paused(){return !!this.focus?.paused}
   get busy(){return !!this.focus}
@@ -71,7 +70,7 @@ export class Companion {
     const f=this.focus!
     return f.spent+(f.paused?0:Math.max(0,Date.now()-f.start))
   }
-  private arm(){
+  arm(){
     this.stop()
     const f=this.focus
     if(!f?.target||f.paused)return

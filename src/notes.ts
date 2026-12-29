@@ -55,14 +55,18 @@ export class Notes {
     return (this.db.prepare('SELECT * FROM favorites ORDER BY rowid DESC').all() as unknown as Track[]).map(t=>({...extra[t.bvid],...t}))
   }
   favorite(t:Track){
-    const extra=this.shelf.read<Record<string,Partial<Track>>>('favorite_info',{})
-    if(this.db.prepare('DELETE FROM favorites WHERE bvid=?').run(t.bvid).changes){
-      if(extra[t.bvid]){delete extra[t.bvid];this.shelf.save('favorite_info',extra)}
-      return
-    }
-    if(this.favorites().length>=100)throw Error('歌单已满，请先移除一首')
-    if(t.bvid.startsWith('ne:'))this.shelf.save('favorite_info',{...extra,[t.bvid]:{artwork:t.artwork,restricted:t.restricted}})
-    this.db.prepare('INSERT INTO favorites VALUES(?,?,?,?)').run(t.bvid,t.title,t.author,t.duration)
+    this.db.exec('BEGIN IMMEDIATE')
+    try{
+      const extra=this.shelf.read<Record<string,Partial<Track>>>('favorite_info',{})
+      if(this.db.prepare('DELETE FROM favorites WHERE bvid=?').run(t.bvid).changes){
+        if(extra[t.bvid]){delete extra[t.bvid];this.shelf.save('favorite_info',extra)}
+      }else{
+        if(Number(this.db.prepare('SELECT count(*) n FROM favorites').get()!.n)>=100)throw Error('歌单已满，请先移除一首')
+        if(t.bvid.startsWith('ne:'))this.shelf.save('favorite_info',{...extra,[t.bvid]:{artwork:t.artwork,restricted:t.restricted}})
+        this.db.prepare('INSERT INTO favorites VALUES(?,?,?,?)').run(t.bvid,t.title,t.author,t.duration)
+      }
+      this.db.exec('COMMIT')
+    }catch(e){if(this.db.isTransaction)this.db.exec('ROLLBACK');throw e}
   }
   theme(input:unknown={}){return theme(this.db,input)}
   photo(note:number){return this.db.prepare('SELECT photo FROM photo_notes WHERE note=?').get(note)?.photo}
@@ -165,7 +169,7 @@ export class Notes {
         result.changed=Number(this.db.prepare('UPDATE notes SET archived=0,category=(SELECT category FROM archive WHERE archive.id=notes.id) WHERE id IN (SELECT id FROM archive)').run().changes)
         this.db.exec('DELETE FROM archive')
       }
-      if(photo&&result.id)this.db.prepare('INSERT INTO photo_notes VALUES(?,?)').run(result.id,photo)
+      if(photo&&result.id)this.db.prepare('INSERT OR REPLACE INTO photo_notes VALUES(?,?)').run(result.id,photo)
       this.db.prepare('INSERT INTO receipts VALUES(?,?,?,?)').run(rev,cmd.requestId,hash,JSON.stringify(result))
       this.db.exec('COMMIT')
       return result
