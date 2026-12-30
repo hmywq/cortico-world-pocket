@@ -1,5 +1,5 @@
 import {expect,it,onTestFinished,vi} from 'vitest'
-import {mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs'
+import {linkSync,mkdirSync,mkdtempSync,readFileSync,renameSync,rmSync,symlinkSync,writeFileSync} from 'node:fs'
 import {open} from 'node:fs/promises'
 import {tmpdir} from 'node:os'
 import {join} from 'node:path'
@@ -65,4 +65,54 @@ it('空路径段、绝对路径、上级目录、内部目录和五级图库均�
    '\\\\imggen\\images','C:'+'\\imggen\\images','imggen\\..\\imggen/images','Pocket\\images','imggen/images/a/b/c']){
    expect(await new Album(root,dir).list({}),dir).toEqual({items:[],total:0})
  }
+})
+
+it('生图库跨日期同名不串图，顶层与一层按页读取，重开仍只读',async()=>{
+ const {root,add}=gallery()
+ add('imggen')
+ for(let day=11;day<=23;day++)add('imggen/2026-11-'+day)
+ add('imggen/草图/二层')
+ const album=new Album(root,'imggen')
+ const first=await album.list({}),last=await album.list({offset:12})
+ expect(first.total).toBe(14)
+ expect(first.items).toHaveLength(12)
+ expect(last.items).toHaveLength(2)
+ const all=[...first.items,...last.items]
+ expect(new Set(all.map(p=>p.id)).size).toBe(14)
+ expect(JSON.stringify(all)).not.toMatch(/imggen|2026-|海岸/)
+ const reopened=new Album(root,'imggen')
+ for(const item of all){
+   expect(item.source).toBe('生图')
+   expect((await reopened.photo(item.id)).image==='data:image/png;base64,'+png.toString('base64')).toBe(true)
+   await expect(reopened.prepare(item.id)).rejects.toThrow('只读')
+ }
+})
+
+it('拒绝隐藏、不安全、跨界目录，硬链、假图、非图片和超限文件均不入册',async()=>{
+ const {root,add}=gallery()
+ const dir=join(root,'imggen','2026-11-29')
+ add('imggen/2026-11-29')
+ for(const name of ['.trash','bad.dir','含 空格','a'.repeat(73),'2026-11-29/deeper'])add('imggen/'+name)
+ const source=add('outside')
+ symlinkSync(join(root,'outside'),join(root,'imggen','2026-11-30'),'junction')
+ linkSync(source,join(dir,'copy.png'))
+ writeFileSync(join(dir,'imggen-secret.json'),png)
+ writeFileSync(join(dir,'fake.png'),Buffer.alloc(100,65))
+ writeFileSync(join(dir,'large.png'),Buffer.alloc(4*1024*1024+1))
+ const album=new Album(root,'imggen')
+ const list=await album.list({})
+ expect(list.total).toBe(1)
+ const id=list.items[0].id
+ expect((await album.photo(id)).source).toBe('生图')
+ renameSync(dir,join(root,'saved'))
+ symlinkSync(join(root,'saved'),dir,'junction')
+ await expect(album.photo(id)).rejects.toThrow()
+ expect((await album.list({})).total).toBe(0)
+})
+
+it('本机相册不扩展目录层级，日期子目录里的文件不会获得删除权限',async()=>{
+ const {root,add}=gallery()
+ const path=add('pocket/album/2026-11-11')
+ renameSync(path,join(root,'pocket/album/2026-11-11','snap-'+crypto.randomUUID()+'.png'))
+ expect(await new Album(root).list({})).toEqual({total:0,items:[]})
 })

@@ -25,7 +25,7 @@ export class Rhythm {
   private busy=false
   private config:z.output<typeof settings>
   constructor(private s:PocketSession){
-    this.interests=new Interests(s.store.shelf,()=>!!s.ctx.cfg.hidePrivate)
+    this.interests=new Interests(s.store.shelf,()=>!!s.ctx.cfg.hidePrivate,s.store.preset)
     this.config=settings.parse(s.store.shelf.read('rhythm',{enabled:true,games:true,qq:false,cinema:false,video:true}))
     this.arm()
   }

@@ -4,6 +4,8 @@ import {readFileSync} from 'node:fs'
 import {mountPhone} from '../web/phone.js'
 import {PhoneApps} from '../src/apps.ts'
 import {memoryInfo} from '../src/native.ts'
+import {Notes} from '../src/notes.ts'
+import pkg from '../package.json'
 
 const template=readFileSync('sandbox/index.html','utf8')
 const apps=new PhoneApps(()=>{})
@@ -115,15 +117,40 @@ it('型号胶囊仅填入，保存后状态栏和欢迎卡联动',async()=>{
  expect(get('#device').textContent).toBe('星海 Pro')
  expect(get('.sky strong').textContent).toBe('星海 Pro')
 })
-async function mount(shadow){
+it('深海预设下六格壁纸、图标、快捷型号与重置相互独立',async()=>{
+ const db=new Notes(':memory:','sushifish')
+ try{
+   const {get,phone,emit}=await mount(true,db)
+   await phone.openTab('about')
+   const screen=get('.screen')
+   expect(screen.dataset.style).toBe('sushifish')
+   expect(get('.deviceCard small').textContent).toContain('v'+pkg.version)
+   expect([...screen.querySelectorAll('[data-model]')].map(b=>b.dataset.model)).toEqual(['鲸海 Pro','深海 Ultra','iPhone 17 Pro','小米 15 Ultra','红米 K90'])
+   expect(get('[data-wall="sushifish"][title]').textContent).toBe('苏轼鱼')
+   await get('button[data-style="xingli"]').onclick({preventDefault(){}})
+   expect(get('.deviceCard [data-lucide="orbit"]')).toBeTruthy()
+   expect(db.theme()).toEqual({mode:'light',wall:'sushifish',style:'xingli'})
+   await get('button[data-wall="dust"]').onclick({preventDefault(){}})
+   expect(screen.dataset.mode).toBe('dark')
+   await get('#resetSkin').onclick({preventDefault(){}})
+   expect(get('button[data-style="sushifish"]').getAttribute('aria-pressed')).toBe('true')
+   expect(get('.deviceCard [data-lucide="waves"]')).toBeTruthy()
+   expect(db.theme()).toEqual({mode:'light',wall:'sushifish',style:'sushifish'})
+   await phone.openTab('home')
+   emit({type:'qq',show:{kind:'回复',at:Date.now(),until:Date.now()+3000,text:'听海'}})
+   expect(get('.starFace [data-lucide="waves"]')).toBeTruthy()
+ }finally{db.close()}
+})
+async function mount(shadow,db){
  document.body.innerHTML=template.split('<body>')[1].split('</body>')[0]
  const root=shadow?document.body.appendChild(document.createElement('div')).attachShadow({mode:'open'}):document
  if(shadow)root.innerHTML=document.body.innerHTML
  let emit,saved,current
  const api=vi.fn(async(method,arg={})=>{
    switch(method){
-     case 'state':return {phone:{phase:'using',held:true},display:{app:'home',action:'open',sequence:1},name:'月光',apps:apps.list()}
-     case 'theme':return {wall:'mist',mode:'light',...arg}
+     case 'state':return {phone:{phase:'using',held:true},display:{app:'home',action:'open',sequence:1},name:db?.name??'月光',preset:db?.preset,apps:apps.list()}
+     case 'theme':return db?db.theme(arg):{wall:'mist',mode:'light',...arg}
+     case 'layout':if(db)return db.shelf.layout(arg.value);throw Error(method)
      case 'footprint':return {items:[],date:'2026-12-27',offset:0}
      case 'music':return {status:'idle',results:[],favorites:[]}
      case 'album':return {total:0,items:[]}
@@ -391,7 +418,7 @@ it('听歌切页保留封面，停止清除迷你条，壁纸和足迹可从桌�
  get('#light').click()
  expect(api).toHaveBeenCalledWith('theme',{mode:'dark'})
  get('[data-open="wallpaper"]').click()
- expect(get('#walls .swatches').children).toHaveLength(5)
+ expect([...get('#walls .swatches').children].map(b=>b.title)).toEqual(['星璃 · 傍晚咖啡馆','苏轼鱼 · 临水窗边','液态极光','柔光','暗夜星云','鲸海'])
  await phone.openTab('footprint')
  expect(get('#timeline .dayBars').children).toHaveLength(24)
 })

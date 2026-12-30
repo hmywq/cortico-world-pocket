@@ -51,7 +51,7 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
       return session.cinema.panel(arg)
     }
     case 'interests':return session.rhythm!.interests.panel(arg)
-    case 'state':return {activity:liveActivity(session),standalone:session.standalone,name:db.name,apps:session.apps.list(),rev:db.rev,phone:session.phone.state(),undo:db.canUndo,video:session.player.state(),progress:session.progress(),
+    case 'state':return {activity:liveActivity(session),standalone:session.standalone,name:db.name,preset:db.preset??'xingli',apps:session.apps.list(),rev:db.rev,phone:session.phone.state(),undo:db.canUndo,video:session.player.state(),progress:session.progress(),
       desktop:session.desktop?.state(),windowNotice:session.desktop?.notice||undefined,cowatch:session.together.state(),framesRequested:session.frameCount,display:session.lastDisplay,
       qq:session.preview(session.qq.state()),unread:session.inbox.unread,badge:session.badge}
     case 'badge-dismiss':session.clearBadge();return true

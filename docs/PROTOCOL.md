@@ -23,7 +23,7 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 | browser | wide / play / watch / cowatch | wide 用 on 布尔值切换横竖屏。play 带 bvid 和可选 page 在壳内打开官方播放器。watch 单看当前帧。模型只能用 on=false 关闭陪看，开启由用户点按 |
 | store | apps | 只读已安装目录。应用多时按桌面回执里的 `next` 原样传入 `op` 和 `args` 继续翻页，每页上限 200 个估算 token |
 | cinema | cinema | args.do 选 list（可带 offset）、search（带 q）、play（选片库 id 或 bvid，分 P 用 page）、shape（mode 选 portrait / landscape / theater）、note（带 text）、frame（当前帧）、reels（q 或 source=local/featured）、next/prev、history/books/dates、douyin、pause/resume/stop、quiet 和 invite（仅手机内提示） |
-| about | set_wallpaper | wall 选 xingli、mist、aurora、sunset、dust，替换内置壁纸 |
+| about | set_wallpaper | wall 选 xingli、sushifish、mist、aurora、sunset、dust，替换内置壁纸 |
 | memory | open | 提醒沿用原生记忆工具。模型拿不到面板正文和确认凭证 |
 | stickers | pick | 可选 emotion、q，返回至多 6 个候选，别名与真实 QQ 标记分开。无编辑和删除权限 |
 | album | capture | 不带参数。抓取可用视频帧，返回保存时间，不回传图片。可用 app=browser 或省略 app |
@@ -51,9 +51,10 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 
 ## 主题、相册与本地足迹
 
-- 手机顶栏切换明暗。「壁纸」或「本机」选择预设或本地图片。面板 `theme` 无参数读取，传 mode=light/dark、wall=mist/aurora/sunset/dust 或 image 数据地址写入。切换预设将替换当前自定义图片。
+- `worlds.pocket.preset` 支持 `xingli`（默认）或 `sushifish`。面板 `state.preset` 决定快捷型号与重置默认值，`theme.style` 单独控制配色。旧调用没有风格字段时按星璃显示。
+- 面板 `theme` 无参数读取。传 `mode`（light/dark）、`style`（xingli/sushifish）、`wall`（上表六种）或 `image` 数据地址写入。壁纸和图片互斥。单独传 `{reset:true}` 恢复当前预设的壁纸、风格与浅色模式。
 - `album` 按 offset 每页 12 张。通过 `photo` 传 id 获取图片，`photo-import` 接收 image。PNG、JPEG、静态 WebP 单张不超过 4 MiB、最长边不超过 8192 像素、总计不超过 2400 万像素。不会传入本机文件路径。
-- 可在配置中填写 `worlds.pocket.galleryDir`，例如 `imggen/images`。相对 World 数据目录，最多四层，使用正斜线，留空关闭。只列该层普通图片。外部图只读，未安装或目录缺失时照常使用本地相册。
+- `worlds.pocket.galleryDir` 相对 World 数据目录，最多四段路径，留空关闭。读取本层与下一层安全子目录中的 PNG、JPEG 或 WebP（每张最多 4 MiB）。例如 `imggen` 会收录 `imggen/2026-11-11` 内的图片。外部图库只读，排除隐藏目录、链接和越界路径，目录缺失时仍可使用本机相册。
 - `photo-note` 传 id、caption 和 UUID requestId，写入便签并关联原图。原图被删或外部文件变化后，配文保留，旧关联无法预览。删除只接受本机相册图片，`photo-prepare` 返回 90 秒单次 token，`photo-cancel` 取消，`photo-delete` 传 token 和 confirm=true。删除前复核文件状态。
 - 手机网页底栏可以手动抓拍公开页面或视频。开启录屏隐私保护时停用普通网页抓拍。模型只抓当前视频，抓拍不调用识图。使用时请留意页面上本来就可见的信息。
 - `footprint` 的 offset 为 0 到 29，0 是今天，按本地自然日倒序展示至多 500 条。列表本地保存 30 个自然日，跨日写入或启动时清理。便签、记忆、闹钟、消息仅记活动类别。网页和影音过滤敏感标题。录屏隐私保护开启后，不显示已有浏览和听歌标题、不记新标题、不显示或新增 QQ 及星邮私聊足迹。

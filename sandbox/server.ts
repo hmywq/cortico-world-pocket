@@ -6,6 +6,7 @@ import {extname,join,resolve} from 'node:path'
 import {randomUUID} from 'node:crypto'
 import {fileURLToPath} from 'node:url'
 import {workspace} from './workspace.ts'
+import {wallpaperUrls} from '../scripts/wallpapers.mjs'
 import {PocketWorld} from '../src/index.ts'
 import {alarmPath,memoryPath,type Alarm} from '../src/native.ts'
 import type {WorldHost} from 'cortico/core/types.ts'
@@ -13,7 +14,8 @@ import type {WorldHost} from 'cortico/core/types.ts'
 const root=fileURLToPath(new URL('../',import.meta.url))
 const source=process.env.POCKET_CORMINI
 const preview=process.argv.includes('--preview')
-const isolated=preview||process.argv.includes('--smoke')||!!source||process.argv.includes('--desktop')
+const fish=process.argv.includes('--sushifish')
+const isolated=fish||preview||process.argv.includes('--smoke')||!!source||process.argv.includes('--desktop')
 const local=join(root,'.sandbox',isolated?'lab-'+randomUUID():'lab')
 const base=preview?join(local,'no-figure'):resolve(process.env.POCKET_FIGURE??'.sandbox/xingli-pocket')
 const kit=resolve(process.env.POCKET_KIT??'.sandbox/kit')
@@ -65,7 +67,7 @@ const mock=createServer(async(req,res)=>{
 })
 mock.listen(0,'127.0.0.1');await once(mock,'listening')
 const mockUrl='http://127.0.0.1:'+(mock.address() as {port:number}).port
-const world=new PocketWorld({dataDir:local,botDir:local,cfg:{enabled:true,consoleUrl:mockUrl}})
+const world=new PocketWorld({dataDir:local,botDir:local,cfg:{enabled:true,consoleUrl:mockUrl,preset:fish?'sushifish':'xingli'}})
 const host={} as WorldHost
 if(!smoke&&process.argv.includes('--desktop'))Object.assign(host,{modelFacts:{accepts:()=>false}})
 await world.start(host)
@@ -91,6 +93,7 @@ async function demoAlarm(a:Record<string,unknown>){
   return world.panel('read',{kind:'alarms'})
 }
 const fixed:Record<string,string>={
+  '/sushifish.webp':'assets/wallpapers/sushifish.webp','/themes.css':'web/themes.css',
   '/xingli.webp':'assets/wallpapers/xingli.webp','/glass.css':'web/glass.css',
   '/shell.js':'web/shell.js','/shell.css':'web/shell.css','/home.js':'web/home.js','/customize.js':'web/customize.js',
   '/dates.js':'web/dates.js','/reels.js':'web/reels.js','/cinema.js':'web/cinema.js','/cinema.css':'web/cinema.css','/controls.js':'web/controls.js',
@@ -151,6 +154,7 @@ const lab=createServer(async(req,res)=>{
       }
     }
     if(req.method!=='GET')return json(res,{},405)
+    if(path==='/package.json')return json(res,{version:JSON.parse(await readFile(join(root,'package.json'),'utf8')).version})
     let asset=Object.hasOwn(fixed,path)?join(root,fixed[path]):''
     if(/^\/web\/(?:figure-frame\.js|kit\/(?:body|rig)\.js|i18n(?:\/(?:zh|en))?\.js)$/.test(path))asset=join(kit,'..',path.slice(5))
     if(/^\/frame\/(xingli|kitten)-pocket$/.test(path)){
@@ -171,6 +175,7 @@ const lab=createServer(async(req,res)=>{
     const data=await readFile(asset)
     if(path==='/'||path==='/panel-test')res.setHeader('Set-Cookie','pocket='+cookie+'; HttpOnly; SameSite=Strict; Path=/')
     res.writeHead(200,{'content-type':mime[extname(asset)]})
+    if(path==='/themes.css')return res.end(wallpaperUrls(data.toString(),false))
     res.end(path==='/controls.js'?data.toString().replace("import('hls.js')","import('/hls.js')"):data)
   }catch(e){
     const msg=e instanceof Error?e.message:'请求未完成'
@@ -207,6 +212,11 @@ if(smoke){
   try{
     const home=await fetch(origin)
     assert.equal(home.status,200)
+    const css=await (await fetch(origin+'/themes.css')).text()
+    assert.ok(css.includes('.screen[data-style=sushifish]'))
+    if(css.includes('/sushifish.webp'))assert.equal((await fetch(origin+'/sushifish.webp')).status,200)
+    else assert.ok(css.includes('--fish-portrait:none'))
+    assert.match((await (await fetch(origin+'/package.json')).json()).version,/^\d+\.\d+\.\d+/)
     for(const path of ['/phone.js','/songbook.js','/watch.js','/interests.js','/notes.js','/buddy.js','/study.css','/arcade.js','/arcade.css','/browser.js','/life.js','/memory.js','/stickers.js','/qq.js','/sticker-image.js','/phone.css','/life.css','/home.js','/shell.js','/customize.js','/cinema.js','/dates.js','/reels.js','/controls.js','/scenery.js','/shell.css','/cinema.css','/glass.css','/hls.js','/xingli.webp']){
       const asset=await fetch(origin+path)
       assert.equal(asset.status,200,path)

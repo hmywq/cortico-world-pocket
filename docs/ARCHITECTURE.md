@@ -2,7 +2,7 @@
 
 ## v0.8.0 同一手机壳与片库
 
-- 默认壁纸 assets/wallpapers/xingli.webp 随 UI 离线打包。竖屏内容区按 Windows 400×700、网页 412×720 等比适配。原版鲸海作为可选壁纸保留。玻璃效果由 web/glass.css 控制。
+- 默认壁纸 `assets/wallpapers/xingli.webp` 随 UI 离线打包。`scripts/wallpapers.mjs` 只按文件名加载星璃和可选的 `sushifish.webp`，缺少后者时保留海蓝渐层。`web/glass.css` 控制磨砂，`web/themes.css` 按界面风格换肤。用 `pnpm sandbox --preview --sushifish` 预览独立样本。竖屏内容区按 Windows 400×700、网页 412×720 等比适配。原版鲸海作为可选壁纸保留。
 - Windows 只显示 PocketPhone。PhoneLayout 负责屏幕形态、工作区边界与 DPI，EdgeBrowser 始终在同一窗体中。ShellPlayer 通过 Desktop.edge 调用已有网页通道。后台 PocketPlayer 只接受 music 标记，不提供视频窗口或读帧。
 - 浏览器、桌面与面板复用 web/phone.js，shell.js 处理形态，home.js 和 customize.js 处理桌面与商店。应用注册与 UI 命名分离。src/shelf.ts 在原 SQLite 里加独立设置表，旧便签与图像数据继续沿用。
 - 本地播放按影片编号经 Library 校验。目录只由 Windows 原生选择器授权，面板和工具不能传目录路径。最多 12 个目录、5 层子目录、1000 部影片，扫描有 6000 项预算。文件按只读句柄、路径和身份复核后支持单段 Range。上传只写入 pocket/movies。媒体服务绑定随机回环端口，使用随机播放地址，宿主 UI 只允许本地资源。外链通过公网地址校验，HLS 在离线打包的 hls.js 中播放。

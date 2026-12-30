@@ -1,5 +1,6 @@
 import type {BlobInput} from 'cortico/core/types.ts'
 import {z} from 'zod'
+import {wall} from './album.ts'
 import {edgeOps,edgeAction,edgeView,decodeShot} from './edge.ts'
 import {play} from './player.ts'
 import {screenOps,screenAction} from './screen-actions.ts'
@@ -156,7 +157,7 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
       result=await session.cinema.action(args,signal)
       cap=650
     }else if(args.kind==='set_wallpaper'){
-      const a=z.strictObject({kind:z.literal('set_wallpaper'),wall:z.enum(['xingli','mist','aurora','sunset','dust'])}).parse(args)
+      const a=z.strictObject({kind:z.literal('set_wallpaper'),wall}).parse(args)
       db.theme({wall:a.wall})
       session.send({type:'theme'})
       result={ok:true,wall:a.wall}

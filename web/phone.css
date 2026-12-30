@@ -5,7 +5,8 @@
 .native nav{padding:7px 9px 9px}
 .native nav button{padding:7px 6px}
 .native #view{padding:0 17px 14px;overscroll-behavior:contain}
-.screen{container-type:size;background:radial-gradient(ellipse 100% 52% at 15% 0,#e4e5ff,transparent),linear-gradient(162deg,#f6f7ff,#f4f5fb 70%,#e8edf9);isolation:isolate}
+/* Keep zoomed wallpaper outside the scroll range. Only the view should follow focused controls. */
+.screen{container-type:size;background:radial-gradient(ellipse 100% 52% at 15% 0,#e4e5ff,transparent),linear-gradient(162deg,#f6f7ff,#f4f5fb 70%,#e8edf9);isolation:isolate;overflow:clip}
 .screen button{transition:transform .15s cubic-bezier(.23,1,.32,1)}
 .screen button:active{transform:scale(.96)}
 .screen .status{padding:13px 20px 6px;gap:6px;display:grid;grid-template-columns:1fr minmax(0,auto) 1fr}

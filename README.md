@@ -1,4 +1,4 @@
-# 口袋手机 · v1.1.0
+# 口袋手机 · v1.1.1
 
 给你的 Coopanion 桌宠一台小手机。桌宠在电脑上陪你，你们可以一起看视频、把喜欢的一帧存进相册，或者给明天的自己留张便签。
 
@@ -9,6 +9,12 @@ Windows 10 / 11 x64 · Coopanion 0.2.31 · Cortico World API 6 · MIT
 | ![浅色桌面](assets/home.png) | ![深色壁纸和自定义机型](assets/night.png) | ![本地相册示例](assets/album.png) |
 
 上图保留 v0.7.0 商城预览。当前 Windows 构建与沙盒使用同一套新版桌面。
+
+## v1.1.1 · 星海与鲸海
+
+- 「桌宠预设」默认用星璃（`xingli`）。选择苏轼鱼（`sushifish`）并重新启用后，新机默认叫「鲸海 Pro」，使用深海鲸蓝和「临水窗边」。未打包该插画时显示深海渐层。
+- 点顶栏机名进入「桌面与本机」。界面风格和壁纸可以分开选，重置桌面会恢复当前预设的浅色外观和布局，保留已改的机名。
+- 「只读生图库」填相对数据目录（如 `imggen`）后，能查看本层和下一层日期目录的图片。留空关闭。
 
 ## v1.1.0 · 她的手机
 
@@ -64,7 +70,7 @@ Windows 10 / 11 x64 · Coopanion 0.2.31 · Cortico World API 6 · MIT
 
 ## 从 GitHub Release 手动安装
 
-1. 打开 [下载页](https://github.com/hmywq/cortico-world-pocket/releases)，在 v1.1.0 下选择 **cortico-world-pocket-1.1.0-windows.zip**。请避开自动生成的 Source code 源码包。
+1. 打开 [下载页](https://github.com/hmywq/cortico-world-pocket/releases)，选择对应版本的 **cortico-world-pocket-版本号-windows.zip**。请避开自动生成的 Source code 源码包。
 2. 完整解压到磁盘根目录下的 `CooPocket` 文件夹，保留 `node_modules`。Coopanion 0.2.31 手动安装要求完整路径不含中文，请使用英文字母和数字。进入「World 扩展 → 扩展市场 → 手动安装 → 从本机目录安装」，选择能直接看到 `package.json` 和 `dist` 的那层文件夹。手动版已附带运行依赖。
 3. 按界面提示启用或重启。打开「手机详情」查看。升级前先停用旧版，保留原目录和数据，确认新版可用后再处理旧文件。
 

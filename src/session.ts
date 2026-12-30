@@ -15,7 +15,7 @@ import type {QqPhone} from './qq-phone.ts'
 import type {Rhythm} from './rhythm.ts'
 import type {Music} from './music.ts'
 import {labels,type Activity} from './footprint.ts'
-import type {Album} from './album.ts'
+import type {Album,Preset} from './album.ts'
 import type {Notes} from './notes.ts'
 import {bookmarkPage,videoUrl,type Page} from './bookmarks.ts'
 import type {Stickers} from './stickers.ts'
@@ -23,7 +23,7 @@ import {Native} from './native.ts'
 import type {Reader} from './reader.ts'
 import {createPhone} from '../integrations/figure-shared/pocket-prop.js'
 
-export interface Config {enabled:boolean,consoleUrl:string,localConsole?:boolean,hidePrivate?:boolean,showPrivatePreview?:boolean,galleryDir?:string}
+export interface Config {enabled:boolean,consoleUrl:string,localConsole?:boolean,hidePrivate?:boolean,showPrivatePreview?:boolean,galleryDir?:string,preset?:Preset}
 export type Context={cfg:Config,dataDir:string,botDir:string}
 export type Args=Record<string,unknown>
 export type Payload=Record<string,unknown>

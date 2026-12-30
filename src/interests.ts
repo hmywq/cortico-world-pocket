@@ -2,6 +2,7 @@ import {z} from 'zod'
 import type {Shelf} from './shelf.ts'
 import {safeTitle} from './footprint.ts'
 import type {Track} from './song-source.ts'
+import type {Preset} from './album.ts'
 
 const kind=z.enum(['music','video','game'])
 type Kind=z.infer<typeof kind>
@@ -13,11 +14,12 @@ const change=z.discriminatedUnion('op',[
 ])
 type Interest=z.infer<typeof item>
 const subjects=['萌宠','大熊猫','小猫','风景','自然','山野','天文','科普','手工','烘焙','美食','旅行','动画','搞笑','游戏','摄影']
+const fishSubjects=['狼人杀','桌游','鲸鱼','海洋','读书','探店','悬疑','电影',...subjects]
 const genres=['钢琴','纯音乐','轻音乐','民谣','摇滚','爵士','古风','交响','电子','国风','流行','治愈']
 
 export class Interests{
   private items:Interest[]
-  constructor(private shelf:Shelf,private hidden:()=>boolean){
+  constructor(private shelf:Shelf,private hidden:()=>boolean,private preset?:Preset){
     this.items=z.array(item).max(36).catch([]).parse(shelf.read('interests',[]))
   }
   private save(){
@@ -38,7 +40,7 @@ export class Interests{
     for(const genre of genres)if(t.title.includes(genre))this.learn('music',genre,points)
   }
   video(title:string){
-    const tag=subjects.find(t=>title.includes(t))
+    const tag=(this.preset==='sushifish'?fishSubjects:subjects).find(t=>title.includes(t))
     if(tag)this.learn('video',tag)
   }
   preferred(kind:Kind){

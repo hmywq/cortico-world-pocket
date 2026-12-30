@@ -62,7 +62,8 @@ export class PocketWorld implements World {
     mkdirSync(path,{recursive:true})
     const dbFile=join(path,'notes.sqlite')
     const upgrade=existsSync(dbFile)
-    session.db=new Notes(dbFile)
+    const {preset}=session.ctx.cfg
+    session.db=new Notes(dbFile,preset==='sushifish'||preset==='xingli'?preset:undefined)
     session.apps.attach(session.db.shelf,upgrade)
     session.cinema=new Cinema(path,session.db.shelf,session)
     const mediaPort=await session.cinema.start()
@@ -282,7 +283,8 @@ export class PocketWorld implements World {
       config:[{id:'world:pocket:host',owner:'world:pocket',schema:{type:'object',title:'原生联动',properties:{
         'worlds.pocket.localConsole':{type:'boolean',title:'连接本机原生控制台',default:true,description:'仅供闹钟、记忆与联动使用。关闭后不连接本机控制台，重新启用生效。'},
         'worlds.pocket.consoleUrl':{type:'string',title:'本机控制台地址',description:'auto 自动读取本机端口，留空关闭，重新启用后生效。'},
-        'worlds.pocket.galleryDir':{type:'string',title:'只读生图库',description:'相对数据目录的子目录，如 imggen/images。留空不读取，重新启用生效。'},
+        'worlds.pocket.preset':{type:'string',title:'桌宠预设',enum:['xingli','sushifish'],default:'xingli',description:'xingli 星璃 · sushifish 苏轼鱼。重新启用后生效，已保存的外观可在「桌面与本机」重置。'},
+        'worlds.pocket.galleryDir':{type:'string',title:'只读生图库',description:'相对数据目录，如 imggen。读取本层和一层普通子目录，留空关闭，重新启用生效。'},
         'worlds.pocket.showPrivatePreview':{type:'boolean',title:'允许 QQ 私聊预览',default:false,description:'默认隐藏私聊正文、联系人和图片。开启后仅演出经过脱敏的预览。'},
         'worlds.pocket.hidePrivate':{type:'boolean',title:'录屏隐私保护',default:false,description:'优先隐藏私聊预览、私聊足迹和浏览听歌标题，并关闭网页抓拍。重新启用生效。'}
       }}}],
@@ -299,7 +301,7 @@ export class PocketWorld implements World {
   }
 }
 const definition:WorldDefinition<Config>={
-  id:'pocket',label:'口袋手机',defaults:()=>({enabled:false,consoleUrl:'auto',localConsole:true,hidePrivate:false,showPrivatePreview:false,galleryDir:''}),
+  id:'pocket',label:'口袋手机',defaults:()=>({enabled:false,consoleUrl:'auto',localConsole:true,hidePrivate:false,showPrivatePreview:false,galleryDir:'',preset:'xingli'}),
   create:ctx=>new PocketWorld(ctx),describe:{tools:spec,events:[
     {type:'pocket.share',description:'经主人开启的轻分享，遵守冷却与勿扰',trigger:'debounce'},
     {type:'pocket.cowatch',description:'一起看时的关键帧、附近字幕或结束提醒',trigger:'debounce'},

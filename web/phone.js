@@ -7,7 +7,7 @@ import {interestsView} from './interests.js'
 import {rhythmView} from './rhythm.js'
 import {duel} from './sticker-tools.js'
 import {homeScreen} from './home.js'
-import {customization} from './customize.js'
+import {customization,phoneVersion} from './customize.js'
 import {cinemaView} from './cinema.js'
 import {browserView} from './browser.js'
 import {lifeView} from './life.js'
@@ -100,7 +100,7 @@ function welcome(){
  if(reduced())return
  $('.boot')?.remove()
  const boot=view.ownerDocument.createElement('div');boot.className='boot'
- boot.innerHTML=icon('orbit')+'<strong data-name>'+esc(deviceName)+'</strong>'
+ boot.innerHTML=life.emblem()+'<strong data-name>'+esc(deviceName)+'</strong>'
  screen.append(boot);drawIcons()
  const anim=boot.animate([{opacity:1,transform:'scale(.97)'},{opacity:1,transform:'scale(1)',offset:.6},{opacity:0,transform:'translateY(-12px)'}],{duration:660})
  anim.oncancel=anim.onfinish=()=>boot.remove()
@@ -185,8 +185,9 @@ async function studyPage(key){
  companion.study('')
 }
 async function aboutPage(){
- const models=['iPhone 17 Pro','小米 15 Ultra','红米 K90','iQOO 15','星海 Pro']
- scene('桌面与本机','<button id="visits">'+icon('moon')+' 主动逛手机与勿扰 '+icon('chevron-right')+'</button><button id="interests">'+icon('heart')+' 她的兴趣 '+icon('chevron-right')+'</button><section id="companionPrefs" class="glass"></section><section class="glass" id="walls"></section><section id="personal" class="customize"></section><div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 v1.1.0 · Windows</small></div>'+
+ const common=['iPhone 17 Pro','小米 15 Ultra','红米 K90']
+ const models=data.preset==='sushifish'?['鲸海 Pro','深海 Ultra',...common]:[...common,'iQOO 15','星海 Pro']
+ scene('桌面与本机','<button id="visits">'+icon('moon')+' 主动逛手机与勿扰 '+icon('chevron-right')+'</button><button id="interests">'+icon('heart')+' 她的兴趣 '+icon('chevron-right')+'</button><section id="companionPrefs" class="glass"></section><section class="glass" id="walls"></section><section id="personal" class="customize"></section><div class="deviceCard">'+life.emblem()+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 '+phoneVersion+' · Windows</small></div>'+
   '<form id="rename"><label>名称或型号<input name="name" maxlength="32" required value="'+esc(deviceName)+'"></label>'+
   '<div class="models" role="group" aria-label="快捷型号">'+models.map(name=>'<button type="button" data-model="'+name+'">'+name+'</button>').join('')+'</div>'+
   '<button class="primary" type="submit">'+icon('check')+' 保存名称</button></form>')

@@ -21,7 +21,7 @@ const installed=[
   {id:'study',name:'口袋书房',icon:'book-open',actions:{study:'do:state / start minutes=25 / free / pause / resume / finish'}},
   {id:'arcade',name:'口袋游乐厅',icon:'gamepad-2',actions:{arcade:'do:games 列游戏 / solo game=gomoku|four|three|pairs|自研编号 / versus game=gomoku|four 与主人下 / state / move cell 从0数格或列 version? / resign / again / leave'}},
   {id:'store',name:'应用商店',icon:'shopping-bag',actions:{apps:'offset? 已安装',library:'offset? 浏览商店与安装状态'}},
-  {id:'about',name:'设置',icon:'smartphone',actions:{appearance:'do:state / theme mode=light|dark / style blur? shade? opacity? glass? / label id name / interests / rhythm / quiet / shape mode',rename:'name',set_wallpaper:'wall=xingli/mist/aurora/sunset/dust'}}
+  {id:'about',name:'设置',icon:'smartphone',actions:{appearance:'do:state / theme mode=light|dark / style blur? shade? opacity? glass? / label id name / interests / rhythm / quiet / shape mode',rename:'name',set_wallpaper:'wall=xingli/sushifish/mist/aurora/sunset/dust'}}
 ] as const
 const key=z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/)
 const label=z.string().trim().min(1).max(16)

@@ -1,5 +1,6 @@
 import {songbook} from './songbook.js'
-const walls={xingli:'星璃 · 傍晚咖啡馆',aurora:'液态极光',sunset:'柔光',dust:'暗夜星云',mist:'鲸海'}
+const walls={xingli:'星璃 · 傍晚咖啡馆',sushifish:'苏轼鱼 · 临水窗边',aurora:'液态极光',sunset:'柔光',dust:'暗夜星云',mist:'鲸海'}
+const styles={xingli:'星海紫',sushifish:'深海鲸蓝'}
 const night=()=>new Date().getHours()<6||new Date().getHours()>=19
 const period=()=>['夜深了','早上好','上午好','下午好','傍晚好','晚上好'][[6,9,12,17,19,24].findIndex(h=>new Date().getHours()<h)]
 const hhmm=ms=>new Date(ms).toTimeString().slice(0,5)
@@ -42,7 +43,7 @@ export function fileData(file,mb=4){
 }
 export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,openTab,current,animate}){
  const make=tag=>view.ownerDocument.createElement(tag)
- let theme={mode:'light',wall:'xingli'},badge,song={},foot=[],offset=0,albumOffset=0
+ let theme={mode:'light',wall:'xingli',style:'xingli'},badge,song={},foot=[],offset=0,albumOffset=0
  const toggle=make('button')
  toggle.className='bare';toggle.id='light'
  $('#pin').before(toggle)
@@ -53,15 +54,21 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
  post.id='post';post.hidden=true
  screen.append(post)
  const dark=()=>theme.mode==='dark'
+ const emblemIcon=()=>icon(theme.style==='sushifish'?'waves':'orbit')
+ const emblem=()=>'<span class="phoneEmblem" aria-hidden="true">'+emblemIcon()+'</span>'
  function look(t){
    if(!t)return
-   theme=t
-   screen.dataset.mode=t.mode;screen.dataset.wall=t.wall
+   theme={style:'xingli',...t}
+   screen.dataset.mode=t.mode;screen.dataset.wall=t.wall;screen.dataset.style=theme.style
    screen.style.setProperty('--custom',t.wall==='custom'&&/^data:image\/(?:png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(t.image)?'url("'+t.image+'")':'none')
    toggle.innerHTML=icon(dark()?'sun':'moon')
    toggle.title=dark()?'切换到浅色':'切换到深色'
    toggle.setAttribute('aria-label',toggle.title)
    for(const b of view.querySelectorAll('[data-wall]'))b.setAttribute('aria-pressed',String(b.dataset.wall===theme.wall))
+   for(const b of view.querySelectorAll('button[data-style]'))b.setAttribute('aria-pressed',String(b.dataset.style===theme.style))
+   for(const mark of screen.querySelectorAll('.phoneEmblem'))mark.innerHTML=emblemIcon()
+   const face=screen.querySelector('.starFace')
+   if(face)face.innerHTML=theme.style==='sushifish'?icon('waves'):'✦'
    drawIcons()
  }
  async function setTheme(t){look(await api('theme',t))}
@@ -75,8 +82,11 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
  const input='<input type="file" accept="image/png,image/jpeg,image/webp" hidden>'
  function wallpaper(){
    const area=$('#walls')
-   area.innerHTML='<div class="row"><strong>桌面壁纸</strong><button id="localWall" type="button">'+icon('image')+' 本地图片</button>'+input+'</div>'+
-    '<div class="swatches">'+Object.entries(walls).map(([id,name])=>'<button type="button" data-wall="'+id+'" aria-pressed="'+(id===theme.wall)+'" title="'+name+'" aria-label="'+name+'"><i></i>'+(id==='xingli'?'星璃':name)+'</button>').join('')+'</div>'
+   area.innerHTML='<strong>界面风格</strong><div class="styleChoice" role="group" aria-label="界面风格">'+
+    Object.entries(styles).map(([id,name])=>'<button type="button" data-style="'+id+'" aria-pressed="'+(id===theme.style)+'">'+icon(id==='sushifish'?'waves':'orbit')+name+'</button>').join('')+'</div>'+
+    '<div class="row"><strong>桌面壁纸</strong><button id="localWall" type="button">'+icon('image')+' 本地图片</button>'+input+'</div>'+
+    '<div class="swatches">'+Object.entries(walls).map(([id,name])=>'<button type="button" data-wall="'+id+'" aria-pressed="'+(id===theme.wall)+'" title="'+name+'" aria-label="'+name+'"><i></i>'+name.split(' · ')[0]+'</button>').join('')+'</div>'
+   for(const b of area.querySelectorAll('button[data-style]'))bind(b,()=>setTheme({style:b.dataset.style}))
    for(const b of area.querySelectorAll('[data-wall]'))bind('[data-wall="'+b.dataset.wall+'"]',()=>setTheme({wall:b.dataset.wall,mode:['aurora','dust'].includes(b.dataset.wall)?'dark':'light'}),area)
    bind('#localWall',()=>area.querySelector('input').click())
    choose(area.querySelector('input'),async image=>{await setTheme({image});toast('已设为桌面壁纸')},6)
@@ -237,6 +247,7 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
  }
  async function init(data){
    setBadge(data.badge)
+   if(data.preset==='sushifish')theme={mode:'light',wall:'sushifish',style:'sushifish'}
    await Promise.all([api('theme').then(look).catch(()=>look(theme)),api('music',{op:'list'}).then(update).catch(()=>{})])
  }
  function event(e){
@@ -250,5 +261,5 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
    if(e.type==='footprint'||e.type==='qq'&&(!e.show||e.show.done))void refreshFoot()
    if(e.type==='captured'){toast('已存入相册');if($('.photos')&&!$('.curtain'))void openTab('album',false)}
  }
- return {init,event,setTheme,home,bindHome,wallpaper,album,music,footprint,preview,pageChange,clock}
+ return {init,event,setTheme,emblem,home,bindHome,wallpaper,album,music,footprint,preview,pageChange,clock}
 }

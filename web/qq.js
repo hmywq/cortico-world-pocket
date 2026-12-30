@@ -98,7 +98,7 @@ export function qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate}){
    if(rebuild){
      el.innerHTML='<header><button class="bare" aria-label="收起消息演出">'+icon('chevron-left')+'</button><b>'+(clock?'闹钟':'消息')+'</b><small>QQ 演出</small></header>'+
       '<div class="conversation"><div class="qqBadge">'+icon(clock?'alarm-clock':photo?'image':'message-circle')+'</div><div><strong></strong><small>仅在本机短暂显示</small></div><span class="qqPhase"></span></div>'+
-      '<div class="chatBody"><time></time><div class="qqHistory"></div><div class="utterance" hidden><div class="chatStack"><p class="qqBubble"></p></div><b class="starFace">✦</b></div></div>'+
+      '<div class="chatBody"><time></time><div class="qqHistory"></div><div class="utterance" hidden><div class="chatStack"><p class="qqBubble"></p></div><b class="starFace" aria-hidden="true">'+(screen.dataset.style==='sushifish'?icon('waves'):'✦')+'</b></div></div>'+
       '<div class="composer"><i class="qqFace">'+icon('smile')+'</i><span></span><b>'+icon('send')+'</b></div>'
      el.querySelector('button').onclick=()=>{hide();void api('qq-dismiss').catch(()=>{})}
      el.querySelector('time').textContent=new Date(show.at).toTimeString().slice(0,5)
