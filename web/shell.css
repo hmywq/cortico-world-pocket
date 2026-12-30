@@ -54,10 +54,15 @@ body .right .phone:is([data-shape=landscape],[data-shape=theater]) .screen{aspec
 .screen .dock .tile{width:clamp(36px,13cqw,51px)}
 .screen #view .dock strong{font-size:12px}
 .screen #view .emptyDock{justify-self:center;padding:9px;background:#ffffff1f;border:1px dashed #ffffff8c;color:#fff}
-.pages{display:flex;align-items:center;justify-content:center;gap:0;padding:4px 0 8px}
-#view .pages button{border:0;padding:8px 4px;background:transparent}
-.pages button:before{content:"";border-radius:8px;width:6px;height:6px;background:#ffffff85;box-shadow:0 1px 4px #0003}
-.pages [aria-current=true]:before{width:17px;background:white}
+.pages,.contentPages{display:flex;align-items:center;justify-content:center;gap:8px;padding:5px 0 8px;flex:none}
+#view .pages button,#view .playShortcuts button{background:#121735b5;color:white;border:1px solid #ffffff4d;border-radius:20px}
+#view .pages button{min-height:32px;padding:4px 12px}
+#view .pages [aria-current=true]{background:#f9f8ff;color:#282546;border-color:#fff}
+.playShortcuts{display:grid;grid-template-columns:repeat(auto-fit,minmax(60px,1fr));gap:4px;flex:none}
+.screen #view .playShortcuts button{min-height:36px;padding:4px;gap:3px;white-space:nowrap;justify-content:center;font-size:clamp(10px,3cqw,13px)}
+.playShortcuts svg{width:14px;height:14px;flex:none}
+@container (max-width:330px){.playShortcuts svg{display:none}}
+.contentPages{margin:8px 0;font-variant-numeric:tabular-nums}
 .screen #view .customize,.store{display:grid;gap:12px;margin-bottom:16px}
 .wallSample{position:relative;isolation:isolate;display:grid;place-items:center;border-radius:18px;height:104px;overflow:hidden}
 .wallSample .wall{z-index:-1}
@@ -103,7 +108,6 @@ body .right .phone:is([data-shape=landscape],[data-shape=theater]) .screen{aspec
  .screen nav button{font-size:11px;padding:5px}
  .screen .gesture{margin:5px auto}
 }
-@media(prefers-reduced-motion:reduce){.screen *{transition:none!important;animation:none!important}}
 
 body:is(.detached,.focusPhone) .right:has([data-shape=portrait]){max-width:min(100%,var(--shell,430px),calc((100dvh - 50px)*.57222 + 18px))}
 body:is(.detached,.focusPhone) .right:has([data-shape=portrait]) .screen{min-height:0}

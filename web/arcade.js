@@ -8,13 +8,16 @@ function artwork(game){
 
 export function arcadeView(ui){
  const {$,api,view,bind,scene,icon,esc,toast,current}=ui
- let key,selected='gomoku',request=0
+ let key,selected='gomoku',request=0,lastState=''
  const active=()=>key!=null&&current(key)
  async function perform(op,args={}){
    const round=++request
    try{
      const state=await api('arcade',{op,...args})
-     if(active()&&round===request&&!(op==='act'&&state.seat===2&&state.board?.version===args.version))render(state)
+     if(!active()||round!==request||op==='act'&&state.seat===2&&state.board?.version===args.version)return
+     const signature=JSON.stringify(state)
+     if(op==='state'&&signature===lastState)return
+     lastState=signature;render(state)
    }catch(err){
      if(!active())return
      if(op==='join'||op==='stage')toast(op==='join'?'配对未完成，请核对两分钟内的新码':'请先连接舞台，再依次点主位、副位')
@@ -26,9 +29,9 @@ export function arcadeView(ui){
  function lobby(d={}){
    const cards=Object.keys(names).map(id=>'<article class="gameCover '+id+'">'+artwork(id)+
      '<div><small>'+(id==='four'?'07 × 06　重力棋盘':'11 × 11　自由落子')+'</small><h3>'+names[id]+'</h3><p>'+rules[id]+'</p>'+
-     '<button data-solo="'+id+'">单机</button><button data-versus="'+id+'">和她下</button><button data-host="'+id+'">联机</button></div></article>').join('')
+     '<button data-solo="'+id+'">单机开局</button><button data-versus="'+id+'">和她下</button><button data-host="'+id+'">联机</button></div></article>').join('')
    const minis=(d.games||[]).map((x,i)=>'<button class="miniCard glass" data-mini="'+i+'"><strong>'+esc(x.name)+'</strong><small>'+esc(x.help)+'</small></button>').join('')
-   scene('口袋游乐厅','<section class="arcade">'+cards+'<div class="miniCards">'+minis+'</div>'+
+   scene('口袋游乐厅','<section class="arcade">'+(minis?'<div class="arcadeShelf"><strong>休闲小游戏</strong><div class="miniCards">'+minis+'</div></div>':'')+cards+
     '<section class="pairing glass"><strong>'+icon('smartphone')+' 加入伙伴的对局</strong>'+
     '<div class="row"><input id="joinCode" type="password" autocomplete="off" spellcheck="false" aria-label="一次性配对码" maxlength="48" placeholder="粘贴一次性配对码"><button class="primary" id="join">加入</button></div>'+
     '<button id="arcadeStage">'+icon('sparkles')+' 双宠舞台自动配对</button><small>两台手机须在同一台电脑上。舞台配对先点主位，再点副位。</small></section></section>',0)
@@ -45,7 +48,7 @@ export function arcadeView(ui){
    bind('#arcadeStage',()=>host(selected,true))
  }
  function host(game,stage=false){
-   selected=game
+   selected=game;lastState=''
    scene('联机对战','<section class="pairing glass"><strong>'+icon('link')+(stage?' 舞台自动配对':' 邀请另一台手机')+'</strong>'+
     '<div class="shelves">'+Object.entries(names).map(([id,label])=>'<button data-choice="'+id+'" aria-pressed="'+(game===id)+'">'+label+'</button>').join('')+'</div>'+
     '<p>'+(stage?'主位选择棋局并等候，副位点击加入，棋局以主位为准。':'开局后，把一次性配对码粘贴到另一台手机的游乐厅。')+'</p>'+
@@ -131,5 +134,5 @@ export function arcadeView(ui){
      if(d.mode==='lost'){toast('配对过期或伙伴已离线');void perform('leave')}
    }
  }
- return {open:async k=>{key=k;await perform('state')},event:e=>{if(e.type==='arcade'&&active())void perform('state')}}
+ return {open:async k=>{key=k;lastState='';await perform('state')},event:e=>{if(e.type==='arcade'&&active())void perform('state')}}
 }

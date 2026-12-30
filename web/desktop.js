@@ -19,4 +19,5 @@ for(const name of ['pointerdown','keydown','wheel','input'])addEventListener(nam
   if(now-last>700){last=now;pipe.postMessage({type:'user-touch'})}
 },{passive:true})
 mount({desktop:true,root:document.querySelector('main'),invoke,stream:({message})=>{receive=message}})
+  .then(()=>pipe.postMessage({type:'painted'}))
   .catch(()=>{document.querySelector('main').textContent='手机暂未连接，请收起后重新打开。'})

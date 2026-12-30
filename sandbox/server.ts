@@ -105,6 +105,8 @@ const fixed:Record<string,string>={
   '/social.css':'web/social.css','/inbox.js':'web/inbox.js','/rhythm.js':'web/rhythm.js',
   '/':'sandbox/index.html','/app.js':'sandbox/app.js','/lab.css':'sandbox/lab.css','/stage.js':'sandbox/stage.js',
   '/shape.js':'sandbox/shape.js','/pocket-prop.js':'integrations/figure-shared/pocket-prop.js',
+  '/status-badge.js':'integrations/figure-shared/status-badge.js',
+  '/integrations/figure-shared/status-badge.js':'integrations/figure-shared/status-badge.js',
   '/companion.js':'integrations/figure-shared/companion.js','/gemini.js':'integrations/figure-shared/gemini.js','/icons.js':'node_modules/lucide/dist/umd/lucide.min.js',
   '/buddy.js':'web/buddy.js','/notes.js':'web/notes.js','/study.css':'web/study.css',
   '/arcade.js':'web/arcade.js','/arcade.css':'web/arcade.css',
@@ -161,7 +163,7 @@ const lab=createServer(async(req,res)=>{
       asset=join(kit,'..','figure-frame.html')
       res.setHeader('Content-Security-Policy',"sandbox allow-scripts;default-src 'none';script-src "+origin+";img-src "+origin+" data: blob:;style-src 'unsafe-inline';connect-src "+origin+"/packs/"+path.slice(7)+"/;frame-ancestors "+origin)
     }
-    if(/^\/packs\/(xingli|kitten)-pocket\/(?:figure\.json|model\.json|(?:pocket-entry|pocket-prop|companion|gemini|figure|face)\.js|(?:tex|feat)\/[\w-]+\.png)$/.test(path)){
+    if(/^\/packs\/(xingli|kitten)-pocket\/(?:figure\.json|model\.json|(?:pocket-entry|pocket-prop|companion|gemini|status-badge|figure|face)\.js|(?:tex|feat)\/[\w-]+\.png)$/.test(path)){
       asset=join(root,'.sandbox',path.slice(7))
       res.setHeader('Content-Security-Policy',"sandbox allow-scripts;default-src 'none'")
     }

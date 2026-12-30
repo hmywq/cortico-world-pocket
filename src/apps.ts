@@ -71,6 +71,12 @@ export class PhoneApps {
       id,name,icon,...web?{web}:{},...plugin?{plugin}:{}
     }))
   }
+  menu(){
+    const core:string[]=[]
+    const extra:string[]=[]
+    for(const {id,name} of this.list())(base.has(id)?core:extra).push(id+' '+name)
+    return {core,extra}
+  }
   has(id:string):boolean{return id==='home'||this.known(id)&&!this.disabled.has(id)}
   install(id:string,on:boolean){
     if(!this.shelf||!this.known(id)||['store','about'].includes(id))throw Error('无法更改系统项或未知应用')

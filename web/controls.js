@@ -43,7 +43,17 @@ export function captureFrame(v,e,call){
    void call('frame',{ticket,key,jpeg,seconds:v.currentTime}).catch(()=>{})
  }catch{void call('frame',{ticket,key}).catch(()=>{})}
 }
-export function controls(ui,shape,state,back,swap,entry,native){
+export function guardedSound(video,quiet,draw,initialMuted=false){
+ const update=()=>{
+   if(quiet?.()&&!video.muted)video.muted=true
+   draw()
+ }
+ video.onvolumechange=update
+ video.muted=initialMuted||!!quiet?.()
+ update()
+ return update
+}
+export function controls(ui,shape,state,back,swap,entry,native,initialMuted=false){
  const {$,icon,bind,api,esc,scene,drawIcons,toast,screen}=ui
  const {film,key}=state
  const direct=['local','direct'].includes(film.type)
@@ -54,16 +64,17 @@ export function controls(ui,shape,state,back,swap,entry,native){
     '<time id="elapsedFilm">00:00</time><input id="seek" aria-label="进度" type="range" value="0" min="0" max="100" step=".1"><time id="durationFilm">00:00</time>'+
     '<select id="speed" aria-label="播放速度">'+[.5,.75,1,1.25,1.5,2].map(n=>'<option '+(n===1?'selected':'')+' value="'+n+'">'+n+'×</option>').join('')+'</select>'+
     btn('soundFilm','volume-2','静音')+'<input type="range" id="level" aria-label="音量" min="0" max="1" value=".6" step=".01"></div>':'')+
-   '</div><div class="cinemaTools">'+btn('returnCinema','chevron-left','返回片库')+'<b>'+esc(film.title)+'</b>'+
+   '</div><div class="cinemaTools">'+btn('returnCinema','chevron-left','返回放映室')+btn('filmHome','house','返回主屏幕')+'<b>'+esc(film.title)+'</b>'+
    (state.cinemaSession?'<small id="duoStatus">'+esc(state.cinemaSession.partner||'单人放映')+'</small><button id="exitDuo">退出合屏</button>':film.bvid?'<button id="swap">'+(state.mode==='clean'?'原站':'纯净')+'</button>':'')+
    (direct||native&&!/^(?:https:\/\/)(?:[a-z0-9.-]+\.)?douyin\.com\.?\//i.test(state.src)?btn('stillFilm','camera','抓拍剧照')+modePicker(state.watch):'')+'</div>'+
    '<form id="diary"><input maxlength="180" required aria-label="观影手记" placeholder="记下这一刻…" value="'+esc(entry?.note)+'"><button>写手记</button></form>'+
    '<small id="playTip" role="status"></small></section>')
  const box=$('.projection'),v=$('.projection video')
- let hls,idle,closed=false,last=-Infinity
+ let hls,idle,closed=false,last=-Infinity,sound
  const tip=$('#playTip')
  const fail=()=>{tip.textContent='播放未成功，请核对片源和编码，或换用 MP4 / WebM。'}
  bind('#returnCinema',back)
+ bind('#filmHome',()=>ui.openTab('home'))
  bind('#swap',swap)
  bind('#exitDuo',async()=>{await call('room',{action:'control',command:'solo'});shape.change('landscape')})
  bind('#stillFilm',()=>api('capture'))
@@ -110,12 +121,19 @@ export function controls(ui,shape,state,back,swap,entry,native){
    v.onclick=()=>Promise.resolve(toggle()).catch(fail)
    $('#seek').oninput=e=>{v.currentTime=Number(e.target.value)}
    $('#speed').onchange=e=>{v.playbackRate=Number(e.target.value)}
-   $('#level').oninput=e=>{v.volume=Number(e.target.value);v.muted=false}
-   v.onvolumechange=()=>{
-     if(!v.isConnected)return
-     $('#soundFilm').innerHTML=icon(v.muted||!v.volume?'volume-x':'volume-2');drawIcons()
+   const audio=$('#soundFilm'),level=$('#level')
+   sound=guardedSound(v,ui.quiet,()=>{
+     const muted=v.muted||!v.volume,blocked=!!ui.quiet?.()
+     audio.disabled=level.disabled=blocked
+     const label=blocked?'后台静音':muted?'开声':'静音'
+     audio.title=label;audio.setAttribute('aria-label',label)
+     audio.innerHTML=icon(muted?'volume-x':'volume-2');drawIcons()
+   },initialMuted)
+   level.oninput=e=>{
+     if(ui.quiet?.())return
+     v.volume=Number(e.target.value);v.muted=false
    }
-   bind('#soundFilm',()=>{v.muted=!v.muted})
+   bind(audio,()=>{if(!ui.quiet?.())v.muted=!v.muted})
    void source(v,state,fail).then(engine=>{if(closed)engine?.destroy();else hls=engine}).catch(fail)
  }else if(!native){
    try{box.append(webFrame(state.src,film.title))}catch(e){tip.textContent=e.message}
@@ -123,6 +141,7 @@ export function controls(ui,shape,state,back,swap,entry,native){
  }else tip.textContent='在手机上方的网页视口中观看，退出后可在手记页补记。'
  return {
    key,
+   quiet:()=>sound?.(),
    frame(e){
      if(!closed&&e.key===key)captureFrame(v,e,call)
    },

@@ -60,7 +60,7 @@ sealed partial class PocketPhone {
     void ChangeShape(string next){
         if(next=="rotate")next=shapes[(Array.IndexOf(shapes,Shape)+1)%3];
         if(closing||Array.IndexOf(shapes,next)<0)return;
-        var center=new Point(Left+Width/2,Top+Height/2);
+        var center=new Point(full.Left+full.Width/2,full.Top+full.Height/2);
         Shape=next;
         if(!folded){
             var area=Screen.FromPoint(center).WorkingArea;
@@ -71,9 +71,14 @@ sealed partial class PocketPhone {
         Arrange(true);
     }
     protected override void WndProc(ref Message m){
+        // A click inside the open phone can activate text input. Showing the window cannot.
+        if(m.Msg==0x0021){m.Result=new IntPtr(painted&&!folded&&!Quiet?1:3);return;}
         base.WndProc(ref m);
-        if((m.Msg==0x02E0||m.Msg==0x007E)&&IsHandleCreated&&!closing)
-            BeginInvoke(new Action(()=>{if(!folded)anchor=Location;Arrange(true);}));
+        if((m.Msg==0x02E0||m.Msg==0x007E)&&IsHandleCreated&&!closing&&!frames.Enabled&&!moving)
+            BeginInvoke(new Action(()=>{
+                // DPI changes can arrive during an edge glide. Never persist an intermediate anchor.
+                if(!closing&&!frames.Enabled&&!moving)Arrange(false);
+            }));
     }
     protected override bool ProcessCmdKey(ref Message msg,Keys key){
         if(key==(Keys.Control|Keys.R)){ChangeShape("rotate");return true;}

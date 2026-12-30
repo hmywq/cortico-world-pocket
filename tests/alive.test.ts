@@ -82,7 +82,7 @@ it('全部内置应用有屏幕动作，展示数据不含照片、路径、联�
  await open('memory')
  expect(await call('journal')).toMatchObject({ok:true,online:false})
  await open('album')
- expect(await call('photos',{do:'list'})).toEqual({ok:true,total:0,items:[]})
+ expect(await call('photos',{do:'list'})).toEqual({ok:true,total:0,items:[],hint:expect.stringContaining('capture')})
  await open('qq')
  expect((await call('messages',{do:'send'})).ok).toBe(false)
  expect(await call('messages',{do:'focus'})).toMatchObject({ok:true,unread:0})

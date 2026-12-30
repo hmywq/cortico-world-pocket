@@ -139,7 +139,8 @@
 .photos small{position:absolute;bottom:5px;left:5px;background:#18152eb8;color:white;padding:3px 7px;border-radius:12px;font-weight:500;font-size:10px}
 .lightbox{display:flex;align-items:stretch;gap:12px;flex-direction:column;padding:16px;background:#0e1024;color:white}
 .lightbox button:not(.primary),.screen .lightbox input{background:#ffffff16;color:white;border-color:#ffffff26}
-.lightbox img{flex:1;min-height:0;object-fit:contain}
+.lightbox img{flex:1;min-height:0;object-fit:contain;animation:rise .2s cubic-bezier(.23,1,.32,1)}
+.emptyStickers .tools{justify-content:center}
 #removePhoto{color:#ffb1b1}
 .dateNav{margin:0 0 13px}
 .dayCard{padding:16px 19px;margin-bottom:10px}

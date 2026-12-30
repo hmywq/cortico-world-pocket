@@ -1,6 +1,6 @@
 import type {WorldDefinition} from 'cortico/world.ts'
 import type {OutputTap,RunPhase,ToolDef,ToolSpec,World,WorldHost,WorldStreamSocket,WorldWebUiDecl} from 'cortico/core/types.ts'
-import {existsSync,mkdirSync} from 'node:fs'
+import {existsSync,mkdirSync,readFileSync} from 'node:fs'
 import {dirname,join} from 'node:path'
 import {fileURLToPath} from 'node:url'
 import {z} from 'zod'
@@ -28,6 +28,7 @@ export {slots,type PhoneApp} from './apps.ts'
 
 const folder=dirname(fileURLToPath(import.meta.url))
 const prompt=join(folder,existsSync(join(folder,'../ENV_PROMPT.md'))?'..':'../..','ENV_PROMPT.md')
+const pocketGuide=readFileSync(prompt,'utf8').trim()
 const spec:ToolSpec[]=[{name:'pocket_use',tags:['act','write','read'],description:'手机。open 可带 app，state 查看，close 收起。按屏上提示调用，参数放 args。',
   parameters:{type:'object',additionalProperties:false,required:['op'],properties:{
     op:{type:'string'},app:{type:'string'},args:{type:'object',additionalProperties:true}}}}]
@@ -64,6 +65,7 @@ export class PocketWorld implements World {
     const upgrade=existsSync(dbFile)
     const {preset}=session.ctx.cfg
     session.db=new Notes(dbFile,preset==='sushifish'||preset==='xingli'?preset:undefined)
+    session.syncDevice()
     session.apps.attach(session.db.shelf,upgrade)
     session.cinema=new Cinema(path,session.db.shelf,session)
     const mediaPort=await session.cinema.start()
@@ -73,14 +75,20 @@ export class PocketWorld implements World {
           session.clearBadge();session.qq.clear();this.phone.close();session.watchJob?.abort()
           void session.player.close().catch(()=>session.host?.log.warn('播放窗未及时退出'))
         },
-        position=>{if(position.folded){session.together.set(false);session.endVideo()}},
+        position=>this.send({type:'window-state',folded:position.folded}),
         ()=>this.phone.touch(),session.onMedia,session.toggle,session.bookmarksChanged,
         title=>{if(!/^B 站 · BV/.test(title))session.record('browser',title)},
         message=>{this.send({type:'window-error',message});_host.log?.warn(message)},
-        mediaPort,async folder=>{if(session.apps.has('cinema'))await session.cinema.mount(folder)},()=>session.endVideo(),()=>session.cinema.swap())
+        mediaPort,async folder=>{if(session.apps.has('cinema'))await session.cinema.mount(folder)},()=>session.endVideo(),()=>session.cinema.swap(),focusGuard=>{
+          if(!session.life)return
+          session.music?.setQuiet(focusGuard.quiet)
+          if(focusGuard.quiet)session.together.cancel()
+          this.send({type:'focusGuard',focusGuard})
+        })
+      this.desktop.configureFocus(session.db.shelf.read<boolean>('focusGuard',true)!==false)
     }
     session.album=new Album(session.ctx.dataDir,session.ctx.cfg.galleryDir)
-    session.music=new Music(new MusicPlayer(session.ctx.dataDir,()=>session.music?.ended(),id=>session.cinema.audioUrl(id)),session.reader,session.db,data=>{
+    session.music=new Music(new MusicPlayer(session.ctx.dataDir,()=>session.music?.ended(),id=>session.cinema.audioUrl(id),()=>this.desktop?.focusGuard),session.reader,session.db,data=>{
       if(!session.life)return
       if((data as Args).status==='playing')this.phone.touch()
       this.send({type:'music',data})
@@ -186,6 +194,7 @@ export class PocketWorld implements World {
   subscribe(listener:(event:Payload)=>void){ this.listeners.add(listener);return ()=>this.listeners.delete(listener) }
   private lastActivity=''
   private send(event:Payload){
+    if(event.type==='theme'||event.type==='name')this.session.syncDevice()
     if(this.session?.life&&['arcade','companion','phone','music','cowatch','footprint','display','progress'].includes(String(event.type))){
       const label=liveActivity(this.session)
       if(label!==this.lastActivity){
@@ -247,7 +256,11 @@ export class PocketWorld implements World {
     }
   }
 
-  envPromptVars(){return {}}
+  private get override(){return join(this.session.ctx.botDir,'prompts','worlds','pocket','ENV_PROMPT.md')}
+  envPromptVars():Record<string,string>{
+    // Deployment prompts replace the whole template. The optional include is immutable package text.
+    return existsSync(this.override)?{pocketGuide}:{}
+  }
   tools():ToolDef[]{
     return [{...spec[0],interruptible:true,handler:async(input,ctx)=>{
       const parsed=request.safeParse(input)
@@ -278,7 +291,7 @@ export class PocketWorld implements World {
     return invokePanel(this.session,method,arg,(api,args)=>this.execute(api,args))
   }
   webUi():WorldWebUiDecl{
-    const override=join(this.session.ctx.botDir,'prompts','worlds','pocket','ENV_PROMPT.md')
+    const override=this.override
     return {label:'口袋手机',panels:[{id:'phone',title:'手机详情',getMethods:['state']}],
       config:[{id:'world:pocket:host',owner:'world:pocket',schema:{type:'object',title:'原生联动',properties:{
         'worlds.pocket.localConsole':{type:'boolean',title:'连接本机原生控制台',default:true,description:'仅供闹钟、记忆与联动使用。关闭后不连接本机控制台，重新启用生效。'},
@@ -288,7 +301,8 @@ export class PocketWorld implements World {
         'worlds.pocket.showPrivatePreview':{type:'boolean',title:'允许 QQ 私聊预览',default:false,description:'默认隐藏私聊正文、联系人和图片。开启后仅演出经过脱敏的预览。'},
         'worlds.pocket.hidePrivate':{type:'boolean',title:'录屏隐私保护',default:false,description:'优先隐藏私聊预览、私聊足迹和浏览听歌标题，并关闭网页抓拍。重新启用生效。'}
       }}}],
-      promptDocs:[{key:'worlds.pocket.envPrompt',title:'使用手机',description:'日常陪伴与查阅规则',path:existsSync(override)?override:prompt,deploymentPath:override,role:'envPrompt',vars:[]}],
+      promptDocs:[{key:'worlds.pocket.envPrompt',title:'使用手机',description:'日常陪伴与查阅规则',path:existsSync(override)?override:prompt,deploymentPath:override,role:'envPrompt',
+        vars:existsSync(override)?[{name:'pocketGuide',description:'当前版本通用手机用法，建议角色覆盖放在第一行。',multiline:true}]:[]}],
       invoke:async(panel,method,args)=>{
         if(panel!=='phone')throw Error('未知面板')
         return this.panel(method,(args[0]??{}) as Args)

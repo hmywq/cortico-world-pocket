@@ -17,7 +17,7 @@ async function stage(names=scenes.map(([name])=>name),live=false){
   const root=document.createElement('div'), g=document.createElementNS(svg,'g')
   document.body.append(root);root.append(g)
   const layout={mode:'idle',pressing:false,bubble:{x:128,y:72},facing:1,face:'neutral'}
-  const state={app:'music',held:true,phase:'using',line:'私密 https://example.org/12345'}
+  const state={device:{name:'鲸海 Pro',style:'sushifish'},app:'music',held:true,phase:'using',line:'私密 https://example.org/12345'}
   const native=document.createElementNS(svg,'image')
   native.setAttribute('class','shenshen-frame')
   native.setAttribute('x','-175.4');native.setAttribute('y','-56.89')

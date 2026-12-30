@@ -51,7 +51,13 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
       return session.cinema.panel(arg)
     }
     case 'interests':return session.rhythm!.interests.panel(arg)
-    case 'state':return {activity:liveActivity(session),standalone:session.standalone,name:db.name,preset:db.preset??'xingli',apps:session.apps.list(),rev:db.rev,phone:session.phone.state(),undo:db.canUndo,video:session.player.state(),progress:session.progress(),
+    case 'focusGuard':{
+      const {enabled}=z.strictObject({enabled:z.boolean()}).parse(arg)
+      db.shelf.save('focusGuard',enabled)
+      return session.desktop?.configureFocus(enabled)??{enabled,reason:'unknown',quiet:false}
+    }
+    case 'state':return {focusGuard:session.desktop?.focusGuard??{enabled:db.shelf.read('focusGuard',true),reason:'unknown',quiet:false},
+      activity:liveActivity(session),standalone:session.standalone,name:db.name,preset:db.preset??'xingli',apps:session.apps.list(),rev:db.rev,phone:session.phone.state(),undo:db.canUndo,video:session.player.state(),progress:session.progress(),
       desktop:session.desktop?.state(),windowNotice:session.desktop?.notice||undefined,cowatch:session.together.state(),framesRequested:session.frameCount,display:session.lastDisplay,
       qq:session.preview(session.qq.state()),unread:session.inbox.unread,badge:session.badge}
     case 'badge-dismiss':session.clearBadge();return true
@@ -112,7 +118,15 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
     case 'sticker-delete':return session.stickers!.change(arg,true)
     case 'touch':session.rhythm?.touch();session.phone.touch();return true
     case 'alarms':return session.cinema.dates.clocks()
-    case 'window':session.desktop?.command(z.enum(['fold','unfold','scale','rotate','portrait','landscape','theater']).parse(arg.command));session.phone.touch();return true
+    case 'window':{
+      const action=z.enum(['fold','unfold','scale','rotate','portrait','landscape','theater']).parse(arg.command)
+      if(action==='unfold'){
+        session.rhythm?.touch()
+        if(session.phone.state().phase==='rest')session.present('home')
+        session.desktop?.takeOver()
+      }else session.desktop?.command(action)
+      session.phone.touch();return true
+    }
     case 'music':{
       if(!session.apps.has('music'))throw Error('请先安装听歌')
       if(arg.op==='import'){
@@ -132,6 +146,7 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
     case 'preview-app':{
       const app=z.string().parse(arg.app)
       if(!session.apps.has(app))throw Error('应用未安装')
+      session.desktop?.takeOver()
       session.phone.open(app,'浏览手机',!!session.player.state())
       session.display(app,{action:'tab'})
       return session.phone.state()
@@ -157,6 +172,7 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
     case 'picture':return session.reader.picture(String(arg.pageRef))
     case 'read':case 'act':{
       const {blobs,...publicReply}=await dispatch(method,arg)
+      if(!publicReply.failed&&method==='act'&&arg.op==='open')session.desktop?.takeOver()
       return publicReply
     }
     default:throw Error('未开放的面板操作')

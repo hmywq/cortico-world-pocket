@@ -6,7 +6,7 @@ import {createInterface} from 'node:readline'
 import {z} from 'zod'
 import {networkGuard,decodeShot} from './edge.ts'
 import {playerUrl} from './bookmarks.ts'
-import type {Desktop} from './desktop.ts'
+import type {Desktop,FocusState} from './desktop.ts'
 
 export const play=z.strictObject({op:z.literal('play'),bvid:z.string().regex(/^BV[A-Za-z0-9]{10}$/),page:z.number().int().min(1).max(10000).default(1)})
 export const command=z.enum(['play','pause','mute','sound','zoom'])
@@ -23,6 +23,7 @@ export interface Player {
   state():Video|null
   listen?(sample:()=>void,toggle:(on:boolean)=>void,capture?:()=>Promise<unknown>):void
   mode?(enabled:boolean):void
+  setQuiet?(quiet:boolean):void
   frame(signal:AbortSignal,auto?:boolean):Promise<Shot>
 }
 
@@ -59,7 +60,10 @@ export class MusicPlayer implements Player {
   private changing=false
   private sample?:()=>void
   listen(sample:()=>void){this.sample=sample}
-  constructor(private root:string,private closed:()=>void,private audio?:(id:string)=>string){}
+  constructor(private root:string,private closed:()=>void,private audio?:(id:string)=>string,private focus?:()=>FocusState|undefined){}
+  setQuiet(quiet:boolean){
+    if(this.child?.stdin.writable)this.child.stdin.write(quiet?'guard-mute\n':'guard-release\n')
+  }
   state(){return this.video}
   async open(bvid:string,page:number){
     const bin=executable('PocketPlayer')
@@ -74,7 +78,9 @@ export class MusicPlayer implements Player {
       const target=bvid.startsWith('local:')?this.audio?.(bvid.slice(6)):bvid
       if(!target)throw Error('找不到本地音乐')
       const guard=await networkGuard()
-      const child=this.child=spawn(bin,[target,String(page),profile,guard.server,'music'],{env,stdio:'pipe',shell:false})
+      const focus=this.focus?.()
+      const mode=focus?.quiet?'quiet':focus?.enabled===false||focus?.reason==='manual'?'manual':'auto'
+      const child=this.child=spawn(bin,[target,String(page),profile,guard.server,'music',mode],{env,stdio:'pipe',windowsHide:true,shell:false})
       // Windows creating the process does not mean WebView2 could initialise.
       let ready!:(ok:boolean)=>void
       const started=new Promise<boolean>(resolve=>{ready=resolve})

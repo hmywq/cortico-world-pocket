@@ -41,9 +41,9 @@ export function fileData(file,mb=4){
    r.readAsDataURL(file)
  })
 }
-export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,openTab,current,animate}){
+export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,openTab,current,animate,hasApp}){
  const make=tag=>view.ownerDocument.createElement(tag)
- let theme={mode:'light',wall:'xingli',style:'xingli'},badge,song={},foot=[],offset=0,albumOffset=0
+ let theme={mode:'light',wall:'xingli',style:'xingli'},badge,song={},foot=[],offset=0,albumOffset=0,albumKey,albumRequest=0
  const toggle=make('button')
  toggle.className='bare';toggle.id='light'
  $('#pin').before(toggle)
@@ -56,9 +56,16 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
  const dark=()=>theme.mode==='dark'
  const emblemIcon=()=>icon(theme.style==='sushifish'?'waves':'orbit')
  const emblem=()=>'<span class="phoneEmblem" aria-hidden="true">'+emblemIcon()+'</span>'
+ let themeApplied=false,themeMotion
  function look(t){
    if(!t)return
-   theme={style:'xingli',...t}
+   const next={style:'xingli',...t}
+   if(themeApplied&&['style','mode','wall','image'].every(k=>next[k]===theme[k]))return
+   if(themeApplied){
+     themeMotion?.cancel()
+     themeMotion=animate?.(screen,[{opacity:.76},{opacity:1}],190)
+   }
+   themeApplied=true;theme=next
    screen.dataset.mode=t.mode;screen.dataset.wall=t.wall;screen.dataset.style=theme.style
    screen.style.setProperty('--custom',t.wall==='custom'&&/^data:image\/(?:png|jpeg|webp);base64,[a-zA-Z0-9+/=]+$/.test(t.image)?'url("'+t.image+'")':'none')
    toggle.innerHTML=icon(dark()?'sun':'moon')
@@ -150,16 +157,17 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
    },box)
    bind('.songLink',()=>openTab('music'),box)
  }
- let displayKey=''
+ let displayKey='',paintedCover
  function update(data){
    if(!data)return
    if(Object.hasOwn(data,'track')&&data.track?.bvid!==song.track?.bvid)song.cover=''
    song={...song,...data}
    screen.dataset.playing=String(playing())
    strip.hidden=!song.track||['home','music'].includes(screen.dataset.app)
-   const key=JSON.stringify([song.track?.bvid,song.status,song.source,!!song.cover,screen.dataset.app])
-   if(key!==displayKey){
-     displayKey=key
+   const key=JSON.stringify([song.track?.bvid,song.track?.title,song.track?.author,song.status,song.source,screen.dataset.app])
+   const coverChanged=song.cover!==paintedCover
+   if(key!==displayKey||coverChanged){
+     displayKey=key;paintedCover=song.cover
      for(const box of [$('#mini'),strip.hidden?null:strip])if(box){box.innerHTML=mini();bindMusic(box)}
      const panel=$('#now')
      if(panel){
@@ -169,7 +177,7 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
      }
      drawIcons();clock()
    }
-   if($('#musicHint'))$('#musicHint').textContent=song.hint||''
+   if($('#musicHint')&&$('#musicHint').textContent!==(song.hint||''))$('#musicHint').textContent=song.hint||''
    for(const label of screen.querySelectorAll('.songLink small'))label.textContent=line()
    if($('#lyric'))$('#lyric').textContent=(song.line||['loading','error'].includes(song.status))?line():''
    if($('#now progress')){
@@ -199,16 +207,21 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
    if(!origin?.isConnected||$('.curtain'))return
    const pane=make('div')
    pane.className='curtain lightbox'
+   pane.setAttribute('role','dialog');pane.setAttribute('aria-modal','true');pane.setAttribute('aria-label','照片详情')
    pane.innerHTML='<div class="row"><button id="backPhoto" aria-label="返回">'+icon('chevron-left')+'</button><b>'+esc(photo.source)+'</b><small>'+esc(new Date(photo.at).toLocaleString('zh-CN'))+'</small></div><img alt="照片"><button id="asWall">设为桌面壁纸</button><small>'+esc(photo.film?.title||'')+'</small><input id="caption" maxlength="240" placeholder="写一句配文…" aria-label="照片配文"><div class="row"><button class="primary" id="keepNote">'+icon('notebook-pen')+' 存入便签</button>'+(photo.source==='生图'?'<small>外部图库只读</small>':'<button id="removePhoto">'+icon('trash-2')+' 删除</button>')+'</div>'
    pane.querySelector('img').src=photo.image
-   screen.append(pane);drawIcons()
+   const launch=$('[data-photo="'+id+'"]')
+   screen.append(pane);view.inert=true;drawIcons()
+   const close=()=>{pane.remove();view.inert=false;launch?.focus()}
+   $('#backPhoto').focus()
+   pane.onkeydown=e=>{if(e.key==='Escape'){e.preventDefault();$('#backPhoto').click()}}
    let token
-   bind('#asWall',async()=>{await setTheme({image:photo.image});if(token)await api('photo-cancel');pane.remove();toast('壁纸已更新')})
-   bind('#backPhoto',()=>{pane.remove();if(token)return api('photo-cancel')})
+   bind('#asWall',async()=>{await setTheme({image:photo.image});if(token)await api('photo-cancel');close();toast('壁纸已更新')})
+   bind('#backPhoto',()=>{close();if(token)return api('photo-cancel')})
    bind('#keepNote',async()=>{
      await api('photo-note',{id,caption:$('#caption').value,requestId:crypto.randomUUID()})
      if(token)await api('photo-cancel')
-     pane.remove();toast('照片和配文已存入便签')
+     close();toast('照片和配文已存入便签')
    })
    bind('#removePhoto',async()=>{
      if(!token){
@@ -217,23 +230,34 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
        return
      }
      try{await api('photo-delete',{token,confirm:true})}finally{token=undefined;$('#removePhoto').textContent='删除'}
-     pane.remove()
-     await openTab(screen.dataset.app,false);toast('已删除照片')
+     close()
+     await album(albumKey);toast('已删除照片')
    })
  }
- async function album(key){
-   const data=await api('album',{offset:albumOffset})
-   if(!current(key))return
+ async function album(key,delta=0){
+   albumKey=key
+   const request=++albumRequest
+   const target=Math.max(0,albumOffset+delta)
+   const data=await api('album',{offset:target})
+   if(!current(key)||request!==albumRequest||$('.curtain'))return
+   albumOffset=target
    if(!data.items.length&&albumOffset){albumOffset=0;return album(key)}
    scene('相册','<div class="row albumHead"><b>'+data.total+' 张照片</b><button id="import">'+icon('plus')+' 收藏图片</button>'+input+'</div><div class="photos">'+
      data.items.map(i=>'<button data-photo="'+i.id+'"><img loading="lazy" alt="'+esc(i.source)+'"><small>'+esc(i.source)+'</small></button>').join('')+'</div>'+
-     (!data.items.length?'<div class="emptyStickers">'+icon('images')+'<h3>留住这一刻</h3><p>播放视频时，轻点抓拍。</p></div>':'')+
-     '<div class="tools">'+(albumOffset?'<button id="prevPhoto">上一页</button>':'')+(albumOffset+12<data.total?'<button id="nextPhoto">下一页</button>':'')+'</div>')
+     (!data.items.length?'<div class="emptyStickers">'+icon('images')+'<h3>留住这一刻</h3><p>导入图片，或在播放影片时抓拍。</p><div class="tools"><button id="emptyPhoto">导入图片</button><button id="photoCinema">去小电视</button></div></div>':'')+
+     (data.total>12?'<div class="contentPages" role="group" aria-label="相册分页"><button id="prevPhoto" '+(albumOffset?'':'disabled')+'>上一页</button><output aria-live="polite">'+(Math.floor(albumOffset/12)+1)+' / '+Math.ceil(data.total/12)+'</output><button id="nextPhoto" '+(albumOffset+12<data.total?'':'disabled')+'>下一页</button></div>':''))
+   if(delta){
+     animate($('.photos'),[{transform:'translateX('+(delta>0?10:-10)+'px)',opacity:.7},{transform:'none',opacity:1}],160)
+     const next=$(delta>0?'#nextPhoto':'#prevPhoto')
+     if(next?.disabled)view.focus({preventScroll:true});else next?.focus({preventScroll:true})
+   }
    const file=$('.albumHead input')
-   bind('#import',()=>file.click())
+   bind('#import',()=>file.click());bind('#emptyPhoto',()=>file.click())
+   const cinema=$('#photoCinema')
+   if(cinema){if(hasApp('cinema'))bind(cinema,()=>openTab('cinema'));else cinema.remove()}
    choose(file,async image=>{await api('photo-import',{image});albumOffset=0;if(current(key))await album(key)})
-   bind('#prevPhoto',()=>{albumOffset-=12;return album(key)})
-   bind('#nextPhoto',()=>{albumOffset+=12;return album(key)})
+   bind('#prevPhoto',()=>album(key,-12))
+   bind('#nextPhoto',()=>album(key,12))
    for(const item of data.items)bind('[data-photo="'+item.id+'"]',()=>preview(item.id))
    for(const item of data.items){
      if(!current(key))return
@@ -259,7 +283,7 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
    }
    if(e.type==='badge')setBadge(e.badge)
    if(e.type==='footprint'||e.type==='qq'&&(!e.show||e.show.done))void refreshFoot()
-   if(e.type==='captured'){toast('已存入相册');if($('.photos')&&!$('.curtain'))void openTab('album',false)}
+   if(e.type==='captured'){toast('已存入相册');if($('.photos')&&!$('.curtain')&&!albumOffset)void album(albumKey).catch(err=>toast(err.message))}
  }
  return {init,event,setTheme,emblem,home,bindHome,wallpaper,album,music,footprint,preview,pageChange,clock}
 }

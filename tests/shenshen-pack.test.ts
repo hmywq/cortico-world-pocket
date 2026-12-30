@@ -28,6 +28,7 @@ test('深深单文件包独立换装，保留原入口和预设内容，手机�
     expect(read('figure.js')).toBe(readFileSync(join(source,'figure.js'),'utf8'))
     expect(read('pocket-entry.js')).toContain('createShenshenBody')
     expect(existsSync(join(output,'shenshen.js'))).toBe(true)
+    expect(existsSync(join(output,'status-badge.js'))).toBe(true)
     expect(existsSync(join(output,'.private'))).toBe(false)
     gesture.sync('music',true)
     const signal=JSON.parse(read('pocket-state.json'))

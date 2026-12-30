@@ -177,7 +177,6 @@ export class Cinema {
     const keep=this.end(reel?'reel':show?'room':undefined)
     if(!reuse)this.s.desktop?.leave()
     this.s.phone.open('cinema','小电视 · '+film.title)
-    this.s.desktop?.command('unfold')
     if(reel)this.s.desktop?.command('portrait')
     else if(show)this.s.desktop?.command('theater')
     if(film.url&&new URL(film.url).hostname==='www.douyin.com')this.s.desktop?.command('portrait')

@@ -72,6 +72,10 @@ export class Notes {
   }
   theme(input:unknown={}){return theme(this.db,input,this.preset)}
   photo(note:number){return this.db.prepare('SELECT photo FROM photo_notes WHERE note=?').get(note)?.photo}
+  get badgeStyle(){
+    const row=this.db.prepare('SELECT mode,style FROM appearance WHERE singleton=1').get()
+    return {style:(row?.style??this.preset)==='sushifish'?'sushifish':'xingli',mode:row?.mode==='dark'?'dark':'light'}
+  }
   get name(){return String(this.db.prepare('SELECT name FROM handset WHERE singleton=1').get()?.name??(this.preset==='sushifish'?'鲸海 Pro':'口袋手机'))}
   // Save only fields explicitly edited on the handset. qq-final can flush a
   // stale in-memory index later, including on shutdown.

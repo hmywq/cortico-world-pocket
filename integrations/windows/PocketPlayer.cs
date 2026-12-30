@@ -17,7 +17,7 @@ sealed class PocketPlayer : Form {
     readonly string address, storage, proxy;
     readonly bool direct,local;
     CoreWebView2 core;
-    bool busy, closing, observed, released;
+    bool busy, closing, observed, released,guarded,userMuted,checkFocus;
     readonly TaskCompletionSource<bool> drained = new TaskCompletionSource<bool>();
     CoreWebView2Environment environment;
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -28,16 +28,17 @@ sealed class PocketPlayer : Form {
 
     [STAThread] static void Main(string[] args) {
         int part;
-        if ((args.Length!=5 || args[4]!="music") || !Regex.IsMatch(args[0], @"\A(?:BV[0-9a-zA-Z]{10}|ne:[1-9]\d{0,14}|http://127\.0\.0\.1:[1-9]\d{0,4}/media/[a-f0-9-]{36}/audio/[0-9a-f]{24})\z") ||
+        if (((args.Length!=5&&args.Length!=6) || args[4]!="music") || !Regex.IsMatch(args[0], @"\A(?:BV[0-9a-zA-Z]{10}|ne:[1-9]\d{0,14}|http://127\.0\.0\.1:[1-9]\d{0,4}/media/[a-f0-9-]{36}/audio/[0-9a-f]{24})\z") ||
             !int.TryParse(args[1], out part) || part < 1 || part > 10000 || !Path.IsPathRooted(args[2])) return;
         SetProcessDPIAware();
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
         Console.SetIn(new StreamReader(Console.OpenStandardInput(),Encoding.UTF8));
         Application.EnableVisualStyles();
         Application.SetCompatibleTextRenderingDefault(false);
-        Application.Run(new PocketPlayer(args[0],part,args[2],args[3]));
+        Application.Run(new PocketPlayer(args[0],part,args[2],args[3],args.Length==6?args[5]:"auto"));
     }
-    PocketPlayer(string bv,int part,string data,string gateway) {
+    PocketPlayer(string bv,int part,string data,string gateway,string policy) {
+        guarded=policy=="quiet";checkFocus=policy!="manual";
         proxy=gateway;
         storage=data;
         local=bv.StartsWith("http:");
@@ -88,6 +89,8 @@ sealed class PocketPlayer : Form {
             environment=env;
             environment.BrowserProcessExited+=(s,e)=>drained.TrySetResult(true);
             core=view.CoreWebView2;
+            guarded=guarded||checkFocus&&FocusGuard.Read()!="clear";
+            core.IsMuted=guarded||userMuted;
             string document=direct?(local?address+"/player":"https://pocket.invalid/music"):null;
             WebSurface.Protect(core,local?address:null,document,address);
             core.NewWindowRequested+=(s,e)=>e.Handled=true;
@@ -111,10 +114,15 @@ sealed class PocketPlayer : Form {
     async void Command(string op){
         if(closing)return;
         if(op=="close"){Close();return;}
+        if(op=="guard-mute"||op=="guard-release"){
+            guarded=op=="guard-mute";checkFocus=guarded;
+            if(core!=null)core.IsMuted=guarded||userMuted;
+            return;
+        }
         if(core==null)return;
         try{
             if(op=="mute"||op=="sound"){
-                core.IsMuted=op=="mute";
+                userMuted=op=="mute";core.IsMuted=guarded||userMuted;
 
                 if(!core.IsMuted)await core.ExecuteScriptAsync("document.querySelectorAll('video,audio').forEach(v=>v.muted=false)");
             }else{

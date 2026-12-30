@@ -6,36 +6,54 @@ export function cinemaView(ui,shape){
  const {$,api,view,esc,icon,bind,drawIcons,toast,scene,current,screen,desktop,apps}=ui
  const call=(op,params={})=>api('cinema',{op,...params})
  let player,section='home',pending=false,mode='clean',group='',request=0
+ const playback=view.ownerDocument.createElement('div')
+ playback.className='cinemaPlayback'
+ playback.hidden=true
+ view.after(playback)
+ function hide(){playback.hidden=true;view.hidden=false}
+ function reveal(){
+   playback.hidden=false;view.hidden=true
+   const heading=$('#title');if(heading)heading.textContent=playback.getAttribute('aria-label')||heading.textContent
+ }
+ const playerUI={...ui,$:selector=>playback.querySelector(selector),bind:(selector,fn)=>bind(selector,fn,playback),
+   scene(label,html){
+     const heading=$('#title');if(heading)heading.textContent=label
+     playback.setAttribute('aria-label',label)
+     playback.innerHTML=html;playback.scrollTop=0;drawIcons()
+   }}
  const inside=()=>screen.dataset.app==='cinema'
  const sections={home:'放映室',reels:'刷刷',duo:'约片',local:'片库',books:'书签',notes:'手记'}
  function release(tell=true){
    if(!player)return
    const {key}=player
    player.close();player=undefined
-   if(tell)void call('stop',{key}).catch(()=>{})
+   playback.replaceChildren();hide()
+   if(tell)return call('stop',{key}).catch(()=>{})
  }
- function show(state,entry){
-   if(!inside()||player?.key===state.key)return
+ function show(state,entry,manual=false){
+   if(!inside())return
+   if(player?.key===state.key)return reveal()
    release(false)
+   reveal()
    mode=state.mode
-   const back=()=>{release();return render()}
+   const back=async()=>{await release();if(inside())return render()}
    if(state.reel){
      section='reels'
-     player=reelPlayer(ui,shape,state,back)
+     player=reelPlayer(playerUI,shape,state,back)
      return
    }
    if(state.cinemaSession)section='duo'
-   if(!desktop&&state.film.url&&new URL(state.film.url).hostname==='www.douyin.com')shape.change('portrait')
-   player=controls(ui,shape,state,back,()=>play({id:state.film.id,mode:mode==='clean'?'site':'clean'}),entry,desktop)
+   if(!desktop&&state.film.url&&new URL(state.film.url).hostname==='www.douyin.com')shape.change?.('portrait')
+   player=controls(playerUI,shape,state,back,()=>play({id:state.film.id,mode:mode==='clean'?'site':'clean'}),entry,desktop,ui.mirror&&!manual)
  }
- async function play(params){
+ async function play(params,manual=true){
    pending=true
    try{
      const state=await call('play',{mode,...params})
      if(inside()){
        const {native,history,watch}=await call('list')
        if(native&&!desktop)return render()
-       show({...state,watch},history.find(e=>e.film.id===state.film.id))
+       show({...state,watch},history.find(e=>e.film.id===state.film.id),manual)
      }
    }finally{pending=false}
  }
@@ -71,8 +89,11 @@ export function cinemaView(ui,shape){
    const n=++request
    const {films,books,history,folders,now,native,interest,watch}=await call('list',{refresh})
    if(!inside()||n!==request)return
-   if(native&&!desktop&&now){scene('小电视','<div class="cinema"><strong>正在 Windows 手机里放映</strong></div>');return}
+   if(native&&!desktop&&now){
+     scene('小电视','<div class="cinema"><strong>正在 Windows 手机里放映</strong><p>'+esc(now.film.title)+'</p></div>');return
+   }
    if(now)return show({...now,watch},history.find(e=>e.film.id===now.film.id))
+   if(player)release(false)
    const last=history[0],local=section==='local'
    const data=local?films:history.slice(0,6).map(e=>e.film)
    const nav='<div class="theatreTabs">'+Object.entries(sections).map(([id,name])=>'<button data-room="'+id+'" aria-pressed="'+(id===section)+'">'+name+'</button>').join('')+'</div>'
@@ -85,7 +106,8 @@ export function cinemaView(ui,shape){
     '<div class="pairs"><button data-mode="clean">纯净播放</button><button data-mode="site">原站播放</button><button id="douyin">抖音 · 零脚本</button></div><div id="movieResults"></div>'
    const list='<div class="row"><b>'+(local?'影片 · '+films.length:'最近观看')+'</b>'+(local?'<button id="reloadFilms">重新扫描</button>':'<button id="allFilms">片库 · '+films.length+' ›</button>')+'</div>'+
     '<div class="posters">'+data.map((f,i)=>card(f,i,history.find(e=>e.film.id===f.id))).join('')+'</div>'+
-    (!data.length?'<div class="dropFilm">'+icon('film')+' 把视频拖到这里，随时接着看</div>':'')
+    (!data.length?'<div class="dropFilm">'+icon('film')+' '+(local?'片库还没有影片':'还没有观看记录')+'<button id="emptyFilm">导入影片</button>'+
+      (local?'<button id="emptyReel">刷 B 站精选</button>':'')+'</div>':'')
    const shelf=folders.map((f,i)=>'<div class="row"><span>'+esc(f.name)+'</span><button data-unmount="'+i+'">移除挂载</button></div>').join('')
    const notes=history.map((h,i)=>'<article class="memo"><small>'+time(h.seconds)+' · '+new Date(h.updated).toLocaleDateString()+'</small><b>'+esc(h.film.title)+'</b><p>'+esc(h.note||'还没有手记')+'</p><button data-replay="'+i+'">继续观看</button><button data-write="'+i+'">写手记</button></article>').join('')||'<p>放映时写下的手记会出现在这里。</p>'
    const extra=['reels','duo'].includes(section)
@@ -93,16 +115,18 @@ export function cinemaView(ui,shape){
      local?tools+shelf+list:section==='notes'?notes:'<div id="bookLibrary"></div>'
    scene('小电视','<section class="cinema">'+nav+files+content+'</section>')
    for(const b of view.querySelectorAll('[data-room]'))bind(b,()=>{section=b.dataset.room;return render()})
-   bind('#quickReel',async e=>{
+   const startReel=async e=>{
      const b=e.currentTarget;b.disabled=true;b.textContent='正在打开竖屏…'
-     try{await call('reels',{input:interest?{source:'bili',q:interest+' 竖屏'}:{source:'featured'}});if(inside())await render()}
+     try{await call('reels',{input:interest&&b.id!=='emptyReel'?{source:'bili',q:interest+' 竖屏'}:{source:'featured'}});if(inside())await render()}
      catch{if(inside()){section='reels';await render();toast('请换频道或打开本地视频')}}
-   })
+   }
+   bind('#quickReel',startReel);bind('#emptyReel',startReel)
    if(section==='reels')reelMenu(ui,call,{folders,films,tools,interest},()=>render(),()=>{section='local';return render()})
    if(section==='duo')await dateRoom(ui,call,{books,history},()=>render())
    bind('#allFilms',()=>{section='local';return render()})
    bind('#reloadFilms',()=>render(true))
    bind('#importFilm',()=>$('#movieFile').click())
+   bind('#emptyFilm',()=>$('#movieFile').click())
    bind('#mountFilm',()=>{
      if(desktop)return window.chrome.webview.postMessage({type:'pick-movies'})
      $('#movieFolder').click()
@@ -125,7 +149,7 @@ export function cinemaView(ui,shape){
        bind(save,async()=>{await call('note',{id:h.film.id,text:input.value});await render()})
      })
    })
-   bind('#resume',()=>last?play({id:last.film.id}):$('#movieFile').click())
+   bind('#resume',()=>last?play({id:last.film.id}):$('#movieSearch input').focus())
    bind('#douyin',()=>play({url:'https://www.douyin.com/',title:'抖音',mode:'site'}))
    function mark(){for(const b of view.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',String(b.dataset.mode===mode))}
    for(const b of view.querySelectorAll('[data-mode]'))bind(b,()=>{mode=b.dataset.mode;mark()})
@@ -181,8 +205,14 @@ export function cinemaView(ui,shape){
    })
  }
  return {
-   release,playing:key=>pending||player?.key===key,
-   async open(k,params){if(params?.room)section=params.room;if(params?.bvid)return play(params);await render()},
+   release,hide,visible:()=>!playback.hidden,quiet:on=>player?.quiet(on),
+   playing:key=>pending||player?.key===key&&!playback.hidden,
+   async open(k,params){
+     if(params?.room)section=params.room
+     if(params?.bvid)return play(params,false)
+     if(player&&!params?.room)return reveal()
+     await render()
+   },
    async webApp(id){
      const name=apps().find(a=>a.id===id)?.name
      try{
@@ -197,10 +227,10 @@ export function cinemaView(ui,shape){
    event(e){
      if(e.type==='movies'&&inside()){
        if(e.error)return toast('文件夹未挂载，请核对目录权限')
-       section='local';void render().catch(err=>toast(err.message))
+       if(!player){section='local';void render().catch(err=>toast(err.message))}
      }
-     if(e.type==='cinema-control'&&player?.key===e.key&&inside()){
-       const v=view.querySelector('video')
+     if(e.type==='cinema-control'&&player?.key===e.key){
+       const v=playback.querySelector('video')
        if(e.op==='pause')v?.pause()
        else if(v)void v.play().catch(()=>toast('轻点继续播放'))
      }
@@ -215,7 +245,7 @@ export function cinemaView(ui,shape){
        release(false)
        if(inside()&&!pending)void render().catch(err=>toast(err.message))
      }
-     if(e.type==='cowatch'&&$('#togetherFilm'))$('#togetherFilm').value=e.mode
+     if(e.type==='cowatch')for(const select of [$('#togetherFilm'),playback.querySelector('#togetherFilm')])if(select)select.value=e.mode
    }
  }
 }

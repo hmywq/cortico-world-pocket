@@ -21,7 +21,7 @@ import {bookmarkPage,videoUrl,type Page} from './bookmarks.ts'
 import type {Stickers} from './stickers.ts'
 import {Native} from './native.ts'
 import type {Reader} from './reader.ts'
-import {createPhone} from '../integrations/figure-shared/pocket-prop.js'
+import {apps as scenes,createPhone} from '../integrations/figure-shared/pocket-prop.js'
 
 export interface Config {enabled:boolean,consoleUrl:string,localConsole?:boolean,hidePrivate?:boolean,showPrivatePreview?:boolean,galleryDir?:string,preset?:Preset}
 export type Context={cfg:Config,dataDir:string,botDir:string}
@@ -138,7 +138,7 @@ export class PocketSession {
     if(phase==='putting'||pinned||this.player.state()||this.mobile||this.desktop?.webOpen||['sleep','hidden','drag'].includes(mode))return
     if(!star&&this.badge?.star)return
     this.badge={kind,label:detail?'小电视 · 约片提醒':labels[kind],until:Date.now()+(star?12500:60000),star,detail}
-    if(star&&!this.qq.state()){this.desktop?.open();this.desktop?.command('unfold')}
+    if(star&&!this.qq.state())this.desktop?.open()
     this.syncGesture()
     this.send({type:'badge',badge:this.badge})
     clearTimeout(this.badgeTimer)
@@ -151,10 +151,7 @@ export class PocketSession {
       this.qq.clear()
       return
     }
-    if(show&&opening){
-      this.desktop?.open()
-      this.desktop?.command('unfold')
-    }
+    if(show&&opening)this.desktop?.open()
     this.syncGesture()
     this.send({type:'qq',show:this.preview(show)})
     if(!show&&phase==='rest'&&!this.badge?.star)void this.desktop?.close()
@@ -213,7 +210,7 @@ export class PocketSession {
         }
       }
     }
-    if(!this.watchJob&&!this.capturing)this.together.pulse(this.progress())
+    if(!this.desktop?.focusGuard?.quiet&&!this.watchJob&&!this.capturing)this.together.pulse(this.progress())
   }
   clearMedia(keepWatching=false){
     this.watchJob?.abort()
@@ -324,11 +321,16 @@ export class PocketSession {
     }
     this.send({type:'phone',state})
   })
+  syncDevice(){
+    if(!this.db)return
+    const {style,mode}=this.db.badgeStyle
+    this.gesture.configure(this.ctx.cfg.hidePrivate?'口袋手机':this.db.name,style,mode)
+  }
   private syncGesture(){
     const {phase,app}=this.phone.state()
     const visible=phase==='rest'?this.qq.state()?.app??(this.badge?.star?this.badge.kind==='clock'?'clock':'starpost':''):phase==='putting'?'':app
     const target=this.life&&!this.standalone?visible:''
-    this.gesture.sync(target,!!target)
+    this.gesture.sync(target&&!Object.hasOwn(scenes,target)?'home':target,!!target)
     if(!visible||!this.life){
       clearInterval(this.modeTimer);this.modeTimer=undefined
     }else if(!this.modeTimer&&this.ctx.cfg.consoleUrl){

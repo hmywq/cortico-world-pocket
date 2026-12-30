@@ -52,6 +52,7 @@ export class Music{
     this.mode=mode.catch('order').parse(db.shelf.read('playmode','order'))
     player.listen?.(()=>this.pulse(),()=>{})
   }
+  setQuiet(quiet:boolean){this.player.setQuiet?.(quiet)}
   state(){
     return {track:this.current??null,status:this.status,position:this.position,duration:this.duration,line:this.line,
       mode:this.mode,source:this.actual?sourceName(this.actual):'',hint:this.hint}

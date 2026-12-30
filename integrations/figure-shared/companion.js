@@ -1,3 +1,4 @@
+import {mountBadge} from './status-badge.js'
 import { geminiKit, followSignal } from './gemini.js'
 import { animatePose, createPhone, mountProp, poseKit, profileFor, mobile } from './pocket-prop.js'
 
@@ -6,11 +7,21 @@ export async function attachXingli(base,opts,makeFigure,external) {
   return attachBody('xingli',base,opts,makeFigure,external)
 }
 export async function attachBody(id,base,opts,makeFigure,external) {
-  const {host,kit}=opts
+  const {host}=opts
+  let badge,reactUntil=0
+  const touchHost=h=>({...h,emit(kind,detail){
+    if(kind==='touch'&&['pet','poke'].includes(detail?.kind)){
+      reactUntil=performance.now()+900
+      badge?.hide()
+      prop?.update({held:false},0,0)
+    }
+    h.emit?.(kind,detail)
+  }})
+  const kit=opts.kit.createBody?{...opts.kit,createBody:(h,o)=>opts.kit.createBody(touchHost(h),o)}:opts.kit
   const profile=profileFor(id)
   const shenshen=profile.kind==='shenshen'
   const prop=shenshen?(await import('./shenshen.js')).mountShenshen(kit,host.root,base)
-    :profile.kind==='frames'?null:mountProp(host.root,profile)
+    :profile.kind==='rig'?mountProp(host.root,profile):null
   let lastStatus=null, lastMode='',stageState,body,held=false, priorStill=false,airborne=false
   const own=!external && createPhone(s=>{stageState=s;drawProp()})
   const current=()=>external?external():stageState??own.state()
@@ -27,37 +38,44 @@ export async function attachBody(id,base,opts,makeFigure,external) {
   }else{
     // Delegate with the original receiver. API 2 allows immutable bodies and optional methods.
     const adapter=shenshen?prop.kit:profile.kind==='frames'?geminiKit(kit,base,current):kit
-    const source=await makeFigure(base,{...opts,kit:adapter})
+    const source=await makeFigure(base,{...opts,host:touchHost(host),kit:adapter})
     body={get z(){return source.z},words:source.words}
     for(const name of ['toStage','travelTarget','layout','step','do','set','resize','walk','move','stopWalk','pointer','drop','place','shift','cue','talk','setScheme','dispose']){
       if(typeof source[name]==='function')body[name]=source[name].bind(source)
     }
   }
+  badge=mountBadge(host.root)
   const set=body.set??(()=>{}), step=body.step,dispose=body.dispose??(()=>{})
   function drawProp(){
     if(!body)return
-    const s=current(), l=body.layout()
-    const active=s.held && l && !mobile(l.mode??'idle') && !l.pressing && (!shenshen||(!airborne&&s.phase!=='putting'))
+    const s=current(), l=body.layout?.()??{}
+    const active=!!s.held&&!mobile(l.mode??'idle')&&!l.pressing&&!airborne&&s.phase!=='putting'
     if(active!==held) {held=active;set({still:held||priorStill})}
-    if(!prop)return
-    if(!active){prop.update({...s,held:false},0,0);return}
-    if(shenshen||profile.kind==='bubble'){
-      const {W,H}=host.bounds()
-      const x=l.bubble?.x??l.x??W/2,y=l.bubble?.y??l.box?.y??H/2
-      prop.update(s,Math.min(W-78,Math.max(78,x)),Math.max(40,y-6))
+    const reacting=performance.now()<reactUntil
+    if(!active||reacting){
+      badge.hide(!reacting&&s.phase==='putting')
+      prop?.update({...s,held:false},0,0)
       return
     }
-    const p=body.toStage(...profile.hand)
-    prop.update(s,p.x,p.y,host.bounds().S,l.facing)
+    const bounds=host.bounds?.()??{W:host.root.clientWidth||320,H:host.root.clientHeight||320,S:1}
+    const x=l.bubble?.x??l.head?.x??l.x??bounds.W/2
+    const y=l.bubble?.y??l.box?.y??l.head?.y??bounds.H/2
+    badge.update({...s,device:signal?.device??s.device},x,y-6,bounds,l.box)
+    if(shenshen)prop.update(s)
+    else if(prop&&body.toStage){
+      const p=body.toStage(...profile.hand)
+      prop.update(s,p.x,p.y,bounds.S,l.facing)
+    }
   }
   function interrupt(){
+    badge.hide()
     if(own)own.reset()
     prop?.update({held:false,phase:'rest'},0,0)
     if(held)set({still:priorStill})
     held=false
   }
   function minorPlacement(key,[x,y,ground]){
-    const l=body.layout()
+    const l=body.layout?.()
     if(airborne||!l||l.pressing||mobile(l.mode??'idle'))return false
     // place is absolute (its second argument is facing). Fixed floors omit layout.y.
     const dx=key==='place'?x-l.x:x
@@ -97,17 +115,17 @@ export async function attachBody(id,base,opts,makeFigure,external) {
     if(draw!==false)signal?.step()
     step(dt,draw)
     if(own){
-      const l=body.layout()
+      const l=body.layout?.()
       const mode=l?.pressing?'drag':airborne?'air':l?.mode??'idle'
       if(lastMode!==mode){
         if((mode==='drag'&&!shenshen)||mode==='sleep'||mode==='hidden')signal?.dismiss()
         lastMode=mode;own.pose(mode)
       }
     }
-    if(draw && (held||current().held))drawProp()
+    if(draw!==false&&(held||current().held))drawProp()
   }
   body.syncPocket=drawProp
-  body.dispose=()=>{signal?.dispose();if(own)own.dispose();prop?.dispose();dispose()}
+  body.dispose=()=>{signal?.dispose();if(own)own.dispose();badge.dispose();prop?.dispose();dispose()}
   return body
 }
 

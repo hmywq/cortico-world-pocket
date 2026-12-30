@@ -12,7 +12,7 @@ assert.equal(manifest.api,2)
 const orig=manifest.id
 assert.match(orig,/^[a-z0-9][a-z0-9-]{0,24}$/)
 const shenshen=profileFor(orig).kind==='shenshen'
-const helpers=['pocket-prop.js','companion.js','gemini.js']
+const helpers=['pocket-prop.js','companion.js','gemini.js','status-badge.js']
 if(shenshen)helpers.push('shenshen.js')
 assert(!orig.endsWith('-pocket')&&typeof manifest.entry==='string'&&!manifest.entry.includes('..')&&/^(?:\.\/)?[a-zA-Z0-9_-][a-zA-Z0-9_./-]*\.js$/.test(manifest.entry))
 assert.equal(typeof manifest.export,'string')

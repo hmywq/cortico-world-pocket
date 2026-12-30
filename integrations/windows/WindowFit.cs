@@ -13,7 +13,7 @@ public static class WindowFit {
             Math.Max(area.Top,Math.Min(anchor.Y,area.Bottom-h)),w,h);
     }
     public static Rectangle Fold(Rectangle area,Rectangle phone,int dpi){
-        var size=SizeFor(area,48,54,dpi);
+        var size=SizeFor(area,22,64,dpi);
         bool left=phone.Left+phone.Width/2<area.Left+area.Width/2;
         return Place(area,new Point(left?area.Left:area.Right-size.Width,phone.Top+72),size);
     }
