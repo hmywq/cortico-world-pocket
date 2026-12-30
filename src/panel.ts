@@ -29,10 +29,14 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
         session.apps.install(id,on)
         if(!on){
           if(id==='arcade')session.arcade.stop()
+          if(id==='cinema'||id==='qq')session.cinema.dates.clearInvite()
           if(id==='qq')session.qq.clear()
           if(id==='music')await session.music?.close()
           if(id==='browser'&&session.phone.state().app==='video')session.endVideo()
-          if(id==='cinema')session.cinema.end()
+          if(id==='cinema'){
+            session.desktop?.leave()
+            session.cinema.end()
+          }
         }
       }else if(arg.op==='add')session.apps.add(arg.app)
       else if(arg.op==='launch'){
@@ -47,7 +51,13 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
       return session.cinema.panel(arg)
     }
     case 'interests':return session.rhythm!.interests.panel(arg)
-    case 'state':return {activity:liveActivity(session),standalone:session.standalone,name:db.name,apps:session.apps.list(),rev:db.rev,phone:session.phone.state(),undo:db.canUndo,video:session.player.state(),progress:session.progress(),
+    case 'focusGuard':{
+      const {enabled}=z.strictObject({enabled:z.boolean()}).parse(arg)
+      db.shelf.save('focusGuard',enabled)
+      return session.desktop?.configureFocus(enabled)??{enabled,reason:'unknown',quiet:false}
+    }
+    case 'state':return {focusGuard:session.desktop?.focusGuard??{enabled:db.shelf.read('focusGuard',true),reason:'unknown',quiet:false},
+      activity:liveActivity(session),standalone:session.standalone,name:db.name,preset:db.preset??'xingli',apps:session.apps.list(),rev:db.rev,phone:session.phone.state(),undo:db.canUndo,video:session.player.state(),progress:session.progress(),
       desktop:session.desktop?.state(),windowNotice:session.desktop?.notice||undefined,cowatch:session.together.state(),framesRequested:session.frameCount,display:session.lastDisplay,
       qq:session.preview(session.qq.state()),unread:session.inbox.unread,badge:session.badge}
     case 'badge-dismiss':session.clearBadge();return true
@@ -69,6 +79,7 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
     case 'photo-cancel':session.album.cancel();return true
     case 'photo-delete':return session.album.remove(arg)
     case 'photo-note':{
+      if(!session.apps.has('album')||!session.apps.has('notes'))throw Error('请先安装相册和便签')
       const a=z.strictObject({id:z.string(),caption:z.string().trim().max(240),requestId:z.string().uuid()}).parse(arg)
       const photo=await session.album.photo(a.id)
       const saved=db.mutate({op:'save',rev:db.rev,requestId:a.requestId,category:'相册',
@@ -107,15 +118,23 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
     case 'sticker-delete':return session.stickers!.change(arg,true)
     case 'touch':session.rhythm?.touch();session.phone.touch();return true
     case 'alarms':return session.cinema.dates.clocks()
-    case 'window':session.desktop?.command(z.enum(['fold','unfold','scale','rotate','portrait','landscape','theater']).parse(arg.command));session.phone.touch();return true
+    case 'window':{
+      const action=z.enum(['fold','unfold','scale','rotate','portrait','landscape','theater']).parse(arg.command)
+      if(action==='unfold'){
+        session.rhythm?.touch()
+        if(session.phone.state().phase==='rest')session.present('home')
+        session.desktop?.takeOver()
+      }else session.desktop?.command(action)
+      session.phone.touch();return true
+    }
     case 'music':{
+      if(!session.apps.has('music'))throw Error('请先安装听歌')
       if(arg.op==='import'){
-        if(!session.apps.has('music'))throw Error('请先安装听歌')
         return {url:session.cinema.audioImport(z.string().max(255).parse(arg.name),z.int().positive().max(200*1024*1024).parse(arg.size))}
       }
       if(arg.op==='official'){
         const id=z.string().regex(/^ne:[1-9]\d{0,14}$/).parse(arg.bvid)
-        if(!session.apps.has('music')||!session.apps.has('browser'))throw Error('请先安装浏览器和听歌')
+        if(!session.apps.has('browser'))throw Error('请先安装浏览器和听歌')
         return session.cinema.site('https://music.163.com/song?id='+id.slice(3),'browser')
       }
       if(['play','playlist','resume','next','prev'].includes(String(arg.op))&&session.phone.state().phase==='rest')session.present('music')
@@ -127,6 +146,7 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
     case 'preview-app':{
       const app=z.string().parse(arg.app)
       if(!session.apps.has(app))throw Error('应用未安装')
+      session.desktop?.takeOver()
       session.phone.open(app,'浏览手机',!!session.player.state())
       session.display(app,{action:'tab'})
       return session.phone.state()
@@ -152,6 +172,7 @@ export async function invokePanel(session:PocketSession,method:string,arg:Args,d
     case 'picture':return session.reader.picture(String(arg.pageRef))
     case 'read':case 'act':{
       const {blobs,...publicReply}=await dispatch(method,arg)
+      if(!publicReply.failed&&method==='act'&&arg.op==='open')session.desktop?.takeOver()
       return publicReply
     }
     default:throw Error('未开放的面板操作')

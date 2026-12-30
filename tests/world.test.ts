@@ -59,7 +59,7 @@ it('API 6 固定单一工具，启动、原生旁路、停止和重开',async()=
   await w.stop()
   expect((await call('state',{})).ok).toBe(false)
   await w.start(host)
-  expect(await call('state')).toEqual({ok:true,phase:'rest'})
+  expect(await call('state')).toMatchObject({ok:true,phase:'rest',apps:expect.arrayContaining(['notes 便签']),switch:expect.stringMatching(/open.*app/)})
   expect((await call('notes')).rev).toBe(1)
  }finally{await w.stop();rmSync(dir,{recursive:true})}
 })

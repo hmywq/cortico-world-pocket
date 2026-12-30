@@ -15,6 +15,14 @@ const face='<svg viewBox="0 0 60 60" aria-hidden="true" class="puff"><circle cx=
  '<path d="M13 23L14 16L20 21M40 21L46 16L47 24" fill="#f9ac98"/><path d="M18 32q3 -4 6 0M36 32q3 -4 6 0M26 36q2 4 4 0q2 4 4 0" fill="none" stroke="#55344d" stroke-width="2.1" stroke-linecap="round"/>'+
  '<path d="M16 36h4m20 0h4" stroke="#faaca2" stroke-width="3.5" stroke-linecap="round"/><path d="M48 2l2 5 5 2-5 2-2 5-2-5-5-2 5-2" fill="#ffe8a8"/></svg>'
 
+const whale='<svg viewBox="0 0 60 60" aria-hidden="true" class="puff whale"><circle cx="30" cy="30" r="29" fill="#78dcff2e"/>'+
+ '<path fill="#8be2f6" d="M6 33C6 17 28 13 37 25Q47 36 48 24Q42 22 42 15Q48 15 51 21Q54 16 59 17Q59 24 53 26C53 54 6 55 6 33Z"/>'+
+ '<path fill="#effeff" d="M6 34Q20 43 39 36Q47 34 51 29C45 51 9 53 6 34Z"/>'+
+ '<path fill="#3a9fc8" d="M25 33Q31 32 35 41Q27 42 25 33Z"/><circle cx="17" cy="30" r="2.1" fill="#0a325a"/>'+
+ '<path d="M11 35q3 3 6 0" fill="none" stroke="#125079" stroke-width="1.6" stroke-linecap="round"/>'+
+ '<path d="M24 15q-1-6-7-5m9 5q3-8 7-5" fill="none" stroke="#c3fff4" stroke-width="2.6" stroke-linecap="round"/>'+
+ '<circle cx="10" cy="16" r="2" fill="#9af5eb"/><circle cx="37" cy="12" r="1.5" fill="#e9ffff"/></svg>'
+
 export function companionView(ui){
  const {$,api,view,bind,icon,drawIcons,esc,openTab,apps,toast}=ui
  const has=id=>apps().some(a=>a.id===id)
@@ -38,7 +46,7 @@ export function companionView(ui){
    if(el.hidden){el.replaceChildren();return}
    const status=f?(f.paused?'已暂停':f.target?'番茄钟':'自由专注')+' <span data-duration></span>':game?'正在对弈':summary||'安静陪伴中'
    const bars=axes?'<span class="six">'+axes.map((n,i)=>'<span><b>'+n+'</b><i style="--v:'+n+'%"></i>'+names[i]+'</span>').join('')+'</span>':''
-   el.innerHTML='<button id="buddy" aria-label="陪伴状态，打开书房"><span class="buddyTop">'+face+
+   el.innerHTML='<button id="buddy" aria-label="陪伴状态，打开书房"><span class="buddyTop">'+face+whale+
     '<span class="buddyCopy"><small>'+(axes?'情绪与记忆 1.7':'本机陪伴')+' · 免截图</small><strong>'+status+'</strong></span>'+
     (prefs.bubble?'<span class="whisper">'+atmosphere(axes,d)+'</span>':'')+'</span>'+bars+'</button>'+
     '<button id="buddyFoot">'+icon('footprints')+' 今日 '+count+' 次<span>'+esc(latest||'新的一天')+'</span>'+icon('chevron-right')+'</button>'

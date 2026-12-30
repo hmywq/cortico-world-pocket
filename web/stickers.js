@@ -157,12 +157,18 @@ export function stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toa
        bind('#allStickers',()=>{picks=undefined;render()})
        return
      }
-     bar.innerHTML='<strong>'+(quick?'待分类 '+remaining+' · ':'')+'已选 '+count+'</strong><button id="selectAll">'+(rows.length&&count===rows.length?'清空':'全选')+'</button>'+
+     const limit=Math.min(rows.length,100),full=limit>0&&count===limit
+     bar.innerHTML='<strong>'+(quick?'待分类 '+remaining+' · ':'')+'已选 '+count+'</strong><button id="selectAll">'+(full?'清空':'全选')+'</button>'+
        '<button id="editStickers" class="primary" '+(!count?'disabled':'')+'>整理</button><button id="removeStickers" '+(!count?'disabled':'')+'>删除</button>'
      bind('#selectAll',()=>{
-       if(count===rows.length)selected.clear()
-       else for(const i of rows.slice(0,100))selected.add(i.file)
-       if(rows.length>100)toast('一次最多选择 100 张')
+       if(full)selected.clear()
+       else{
+         for(const i of rows){
+           if(selected.size===limit)break
+           selected.add(i.file)
+         }
+         if(rows.length>limit)toast('一次最多选择 100 张')
+       }
        update()
      })
      bind('#editStickers',()=>editor(selection()))

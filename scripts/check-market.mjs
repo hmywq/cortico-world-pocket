@@ -20,6 +20,7 @@ export function checkMarket(root){
  const player=['phone.html','edge.js','PocketPhone.exe','PocketPlayer.exe','WebView2Loader.dll',
    'Microsoft.Web.WebView2.Core.dll','Microsoft.Web.WebView2.WinForms.dll','LICENSE.txt']
  for(const file of [pkg.main,m.webUiClient,m.describe,'ENV_PROMPT.md','dist/integrations/figure-shared/pocket-prop.js',
+   'dist/integrations/figure-shared/shenshen.js','dist/integrations/figure-shared/status-badge.js',
    'LICENSE','THIRD_PARTY_NOTICES.md','src/surf/LICENSE',...player.map(name=>'dist/player/'+name)]){
    const meta=statSync(join(root,file))
    assert(meta.isFile()&&meta.size>0,'缺少运行文件 '+file)

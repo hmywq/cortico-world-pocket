@@ -29,9 +29,11 @@ it('关机、桌面与当前应用逐层展开；改名持久化，工具和提�
  try{
    const first=prefix()
    await w.start({} as WorldHost)
-   expect(await call('state')).toEqual({ok:true,phase:'rest'})
+   const rest=await call('state')
+   expect(rest).toMatchObject({ok:true,phase:'rest',summary:'手机已收起',switch:expect.stringContaining('open')})
+   expect(rest.apps).toContain('notes 便签')
    const home=await call('open')
-   expect(Object.keys(home)).toEqual(['ok','apps'])
+   expect(home).toMatchObject({ok:true,app:'home',apps:rest.apps,switch:rest.switch})
    expect(home.apps).toContain('notes 便签')
    const notes=await call('open','notes')
    expect(prefix()).toEqual(first)

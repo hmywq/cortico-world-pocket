@@ -25,15 +25,32 @@ export function deployment(bot:string){
   }catch(error){return {pet:.8,port:(error as NodeJS.ErrnoException).code==='ENOENT'?17788:null}}
 }
 const bounds=z.object({x:z.number().int(),y:z.number().int(),w:z.number().int(),h:z.number().int(),
-  folded:z.boolean(),scale:z.number().int(),browser:z.number().int(),shape:z.enum(['portrait','landscape','theater']).optional()})
+  folded:z.boolean(),handle:z.boolean().optional(),shown:z.boolean().optional(),scale:z.number().int(),browser:z.number().int(),shape:z.enum(['portrait','landscape','theater']).optional()})
 export type Bounds=z.infer<typeof bounds>
 type Args=Record<string,unknown>
 const rpc=z.object({id:z.number().int(),method:z.enum(['state','notes','history','preview','organize','export','memory','memory-excerpts','memory-prepare','memory-cancel','memory-confirm','app-page','app-action','read','act','pin','preview-app','alarms','video','touch','picture',
-  'companion','mood','arcade','cinema','catalog','layout','window','music','capture','badge-dismiss','footprint','theme','album','photo','photo-import','photo-prepare','photo-cancel','photo-delete','photo-note',
+  'focusGuard','companion','mood','arcade','cinema','catalog','layout','window','music','capture','badge-dismiss','footprint','theme','album','photo','photo-import','photo-prepare','photo-cancel','photo-delete','photo-note',
   'bookmarks','qq-dismiss','qq-tray','qq-phone','rhythm','interests','stickers','sticker-policy','sticker-import','sticker-duel',
   'sticker-picture','sticker-edit','sticker-prepare','sticker-cancel','sticker-delete']),arg:z.record(z.string(),z.unknown())})
 
+const trajectory=z.object({kind:z.enum(['unfold','fold','resize-out','resize-in','peek','retract']),
+  ms:z.number().int().nonnegative(),frames:z.number().int().nonnegative(),maxGap:z.number().int().nonnegative(),
+  path:z.array(z.tuple([z.number(),z.number(),z.number()])).max(40)})
+const focusReport=z.object({reason:z.enum(['clear','game','busy','work','unknown','manual']),quiet:z.boolean()})
+export type FocusState=z.infer<typeof focusReport>&{enabled:boolean}
 export class Desktop {
+  private focus:FocusState={enabled:true,reason:'unknown',quiet:false}
+  get focusGuard(){return this.focus}
+  configureFocus(enabled:boolean){
+    this.focus={enabled,reason:'unknown',quiet:enabled&&!!this.child}
+    this.write(enabled?'guard-on':'guard-off')
+    this.onFocus?.(this.focus)
+    return this.focus
+  }
+  takeOver(){
+    this.open(true)
+    this.write('takeover')
+  }
   page?:Page
   notice=''
   private lastFirstFrameMs?:number
@@ -43,6 +60,7 @@ export class Desktop {
   private ready=false
   private wanted=false
   private position?:Bounds
+  private motions:z.infer<typeof trajectory>[]=[]
   private guard?:ReturnType<typeof networkGuard>
   private waiting=new Map<string,(data?:Args)=>void>()
   private listeners=new Set<()=>void>()
@@ -74,7 +92,7 @@ export class Desktop {
     if(!this.guard&&!['go','visual'].includes(String(action.kind)))throw Error('请先用 go 打开网页')
     this.open()
     const child=this.child
-    if(this.position?.folded)this.command('unfold')
+
     if(!child||this.exiting)throw Error('需要 Windows 独立手机，请使用 page 文字阅读')
     const signal=AbortSignal.any([parent,AbortSignal.timeout(action.kind==='frame'?3500:21000)])
     const guard=this.guard??=networkGuard()
@@ -101,27 +119,36 @@ export class Desktop {
   }
   constructor(private bot:string,private root:string,private invoke:(method:string,arg:Args)=>Promise<unknown>,
               private dismiss:()=>void,private place:(pos:Bounds)=>void,private activity:()=>void,private media:(m?:Media,key?:string)=>void,private toggle:(enabled:boolean|'quiet'|'solo'|'together')=>void,
-              private bookmarksChanged:()=>void,private visited?:(title:string)=>void,private notify?:(message:string)=>void,private mediaPort=0,private mount?:(folder:string)=>Promise<void>,private edgeClosed?:()=>void,private swap?:()=>Promise<void>){}
+              private bookmarksChanged:()=>void,private visited?:(title:string)=>void,private notify?:(message:string)=>void,private mediaPort=0,private mount?:(folder:string)=>Promise<void>,private edgeClosed?:()=>void,private swap?:()=>Promise<void>,private onFocus?:(state:FocusState)=>void){}
   private unavailable(message:string){
     this.wanted=false
     if(this.notice!==message)this.notify?.(message)
     this.notice=message
   }
-  state(){return this.child?{pid:this.child.pid,ready:this.ready,firstFrameMs:this.lastFirstFrameMs,...this.position}:null}
+  state(){return this.child?{pid:this.child.pid,ready:this.ready,motions:this.motions,firstFrameMs:this.lastFirstFrameMs,...this.position}:null}
   send(event:Args){
     if(this.ready&&this.child?.stdin.writable&&!this.exiting)this.child.stdin.write(JSON.stringify(event)+'\n')
   }
-  command(op:'scale'|'fold'|'unfold'|'night'|'day'|'portrait'|'landscape'|'theater'|'rotate'){
+  command(op:'scale'|'fold'|'night'|'day'|'portrait'|'landscape'|'theater'|'rotate'){
+    this.write(op)
+  }
+  private write(op:string){
     if(this.child?.stdin.writable&&!this.exiting)this.child.stdin.write(op+'\n')
   }
-  open(){
+  private manualReopen=false
+  open(manual=false){
     this.wanted=true
-    if(this.child||this.exiting)return
+    if(this.exiting){this.manualReopen||=manual;return}
+    if(this.child)return
     const bin=executable('PocketPhone')
     if(process.platform!=='win32'||!existsSync(bin))return this.unavailable('找不到独立手机组件，请安装完整 Windows 版，或使用手机面板。')
     const storage=join(this.root,'pocket','phone')
     try{mkdirSync(storage,{recursive:true})}catch{return this.unavailable('手机存储不可用，请检查数据目录写入权限。')}
-    const child=this.child=spawn(bin,[storage,String(deployment(this.bot).pet),String(this.mediaPort)],{env:childEnv(),shell:false,stdio:'pipe'})
+    this.motions=[]
+    this.focus={enabled:this.focus.enabled,reason:'unknown',quiet:this.focus.enabled&&!manual}
+    this.onFocus?.(this.focus)
+    const child=this.child=spawn(bin,[storage,String(deployment(this.bot).pet),String(this.mediaPort),
+      this.focus.enabled?'auto':'off',manual?'manual':'pet'],{env:childEnv(),shell:false,windowsHide:true,stdio:'pipe'})
     child.stdin.on('error',()=>{})
     child.stderr.resume()
     child.once('error',()=>this.unavailable(webviewHelp))
@@ -130,12 +157,22 @@ export class Desktop {
       let event
       try{event=JSON.parse(line)}catch{return}
       if(event?.type==='error')this.unavailable(webviewHelp)
-      else if(event?.type==='bounds'){
+      else if(event?.type==='focus'){
+        const parsed=focusReport.safeParse(event)
+        if(parsed.success&&this.focus.enabled===event.enabled){
+          this.focus={enabled:event.enabled,...parsed.data}
+          this.onFocus?.(this.focus)
+        }
+      }else if(event?.type==='motion'){
+        const item=trajectory.safeParse(event)
+        if(item.success)this.motions=this.motions.slice(-5).concat(item.data)
+      }else if(event?.type==='bounds'){
         const b=bounds.safeParse(event)
         if(b.success){
-          this.position=b.data;this.place(b.data)
+          const changed=this.position?.folded!==b.data.folded
+          this.position=b.data
+          if(changed)this.place(b.data)
           this.send({type:'shape',shape:b.data.shape,scale:b.data.scale})
-          if(b.data.folded){if(!b.data.browser)this.ready=false;this.leave()}
         }
       }else if(event?.type==='picked-movies'&&typeof event.folder==='string'){
         void this.mount?.(event.folder).then(()=>this.send({type:'movies'}),()=>this.send({type:'movies',error:true}))
@@ -187,11 +224,15 @@ export class Desktop {
       this.release()
       const again=this.wanted&&!!this.exiting
       this.child=undefined;this.position=undefined;this.ready=false;this.exiting=undefined
-      if(again)this.open()
+      const manual=this.manualReopen
+      this.manualReopen=false
+      this.focus={enabled:this.focus.enabled,reason:'unknown',quiet:false}
+      if(again)this.open(manual)
+      else this.onFocus?.(this.focus)
     })
   }
   async close(){
-    this.wanted=false
+    this.wanted=false;this.manualReopen=false
     this.release()
     if(this.exiting)return this.exiting
     const child=this.child

@@ -7,6 +7,11 @@ export class Gesture {
   private id=''
   private app=''
   private timer?:NodeJS.Timeout
+  private device?:{name:string,style:string,mode:string}
+  configure(name:string,style:string,mode:string){
+    this.device={name,style,mode}
+    if(this.app)this.publish()
+  }
   constructor(private dataDir:string){}
   sync(app:string,held:boolean){
     if(!held&&!this.app)return
@@ -19,7 +24,9 @@ export class Gesture {
     if(held)this.timer=setInterval(()=>this.publish(),6000).unref()
   }
   private publish(){
-    const payload=JSON.stringify({id:this.id,app:this.app,until:this.app?Date.now()+15000:0})
+    const device=this.app&&this.device&&(this.device.name!=='口袋手机'||this.device.style!=='xingli'||this.device.mode!=='light')
+      ?this.device:undefined
+    const payload=JSON.stringify({id:this.id,app:this.app,until:this.app?Date.now()+15000:0,device})
     const base=resolve(this.dataDir,'figures')
     let packs:string[]
     try{

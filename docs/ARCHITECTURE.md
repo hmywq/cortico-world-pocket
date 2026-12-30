@@ -2,7 +2,7 @@
 
 ## v0.8.0 同一手机壳与片库
 
-- 默认壁纸 assets/wallpapers/xingli.webp 随 UI 离线打包。竖屏内容区按 Windows 400×700、网页 412×720 等比适配。原版鲸海作为可选壁纸保留。玻璃效果由 web/glass.css 控制。
+- 默认壁纸 `assets/wallpapers/xingli.webp` 随 UI 离线打包。`scripts/wallpapers.mjs` 只按文件名加载星璃和可选的 `sushifish.webp`，缺少后者时保留海蓝渐层。`web/glass.css` 控制磨砂，`web/themes.css` 按界面风格换肤。用 `pnpm sandbox --preview --sushifish` 预览独立样本。竖屏内容区按 Windows 400×700、网页 412×720 等比适配。原版鲸海作为可选壁纸保留。
 - Windows 只显示 PocketPhone。PhoneLayout 负责屏幕形态、工作区边界与 DPI，EdgeBrowser 始终在同一窗体中。ShellPlayer 通过 Desktop.edge 调用已有网页通道。后台 PocketPlayer 只接受 music 标记，不提供视频窗口或读帧。
 - 浏览器、桌面与面板复用 web/phone.js，shell.js 处理形态，home.js 和 customize.js 处理桌面与商店。应用注册与 UI 命名分离。src/shelf.ts 在原 SQLite 里加独立设置表，旧便签与图像数据继续沿用。
 - 本地播放按影片编号经 Library 校验。目录只由 Windows 原生选择器授权，面板和工具不能传目录路径。最多 12 个目录、5 层子目录、1000 部影片，扫描有 6000 项预算。文件按只读句柄、路径和身份复核后支持单段 Range。上传只写入 pocket/movies。媒体服务绑定随机回环端口，使用随机播放地址，宿主 UI 只允许本地资源。外链通过公网地址校验，HLS 在离线打包的 hls.js 中播放。
@@ -26,9 +26,11 @@ WebUI、沙盒和 Windows WebView2 共享界面。事件驱动波纹、按压与
 
 ## M2 真机对接
 
+- 深深单文件伴随包从原形象的扩展清单选取点按、对屏、五子棋、哼歌、记录、归档六段动画。只请求当前片段的 `anim.webp`，沿用原图坐标和文件内帧时长。图片加载完成才隐藏原图，缺片时按上述顺序回退，缺扩展时保留原绘制。鲸蓝状态标只使用内置图标和短名。深深被戳、拖动或抚摸时，触摸优先，停稳且手机仍在用时可恢复。
+
 - 以 `gemini-pet` 生成独立 `gemini-pet-pocket`，保有 100 段 12,000 帧和原始来源说明。空闲、移动和拖动仍由原绘制器接管。专用适配器在 kit.createBody 的 figure.draw 边界，使用 action-058 中 18～24 帧拿出手机、25～33 帧低头握持，收起时倒放过渡段，避开后续生气表情。手机图标和微光随手部坐标移动。
 - 安装形象只读自身目录。World 原子替换伴随包的 pocket-state.json，只传动作编号、应用和过期时间。手机当前应用优先，休眠时 QQ 演出用 qq，社交提醒用 clock。每 6 秒续期，失联 15 秒失效。形象在可见帧检查，空闲间隔 850 毫秒，使用中 350 毫秒。
-- 双宠原位转向、站稳时 2 像素内的位置校准和不绘制的物理子步保留持机。大步移动、跳跃或离地后，仍有效的同一编号可在停稳 350 毫秒后恢复。戳、拖、睡眠或主动放手机会让当前编号退让。打字、浏览和陪看共用不同频率的点按与抬眼节奏。
+- 双宠原位转向、站稳时 2 像素内的位置校准和不绘制的物理子步保留持机。大步移动、跳跃或离地后，仍有效的同一编号可在停稳 350 毫秒后恢复。睡眠或主动放手机会让当前编号退让，深深以外的形象在戳、拖时也会退让。打字、浏览和陪看共用不同频率的点按与抬眼节奏。
 - 听歌进程只接受校验后的 BV 号、分 P、独立数据目录、本机代理和强制听歌标识。手机收起或管道断开后释放视图。
 - 站方播放器只读公开视频。交互浏览用 pocket/phone/mobile 独立保存站点状态，公开截图用另一份临时浏览环境，面板只加载本地白名单资源。WebView2 通过本机临时代理逐连接校验公网地址，禁用任意宿主对象、网页消息、外部应用跳转和下载。
 - 交互网页使用移动端标识。B 站官方外链播放器与抖音网页使用默认浏览器标识。无链接的 B 站搜索卡按标题和 UP 主核对公开搜索，唯一匹配才播放。切换横屏复用同一视图。普通浏览沿用数据目录下的 `pocket/phone/mobile`，贴边和关窗仅释放视图。公开预览使用独立的 `pocket/phone/public-preview` 隐私模式。网站可自行到期或撤销登录。
@@ -59,10 +61,10 @@ WebUI、沙盒和 Windows WebView2 共享界面。事件驱动波纹、按压与
 
 ## 隔离生成伴随包
 
-只使用本机已有且可信的 API 2 形象目录。默认读取 Gemini，生成 `.sandbox/gemini-pet-pocket/`。第二条命令演示用官方小猫验证通用路径。首次执行一次，本机验收目录这两个包已生成，重复生成遇到同名目录会停止以保护已有内容。
+只使用本机已有且可信的 API 2 形象目录。用参数或环境变量指定原包，输出到 `.sandbox/<原包 ID>-pocket/`，同名目录已存在时停止。下面以深深和官方小猫为例。
 
 ```powershell
-pnpm pack:figure
+pnpm pack:figure '<桌宠数据目录>\figures\shenshen-maid-single'
 $env:POCKET_FIGURE = '<Coopanion 安装目录>\resources\app\node_modules\cortico-world-desktop-pet\web\kitten'
 pnpm pack:figure
 Remove-Item Env:POCKET_FIGURE

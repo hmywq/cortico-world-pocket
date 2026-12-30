@@ -2,6 +2,7 @@ import {lstat,mkdir,open,readdir,realpath,rename,unlink} from 'node:fs/promises'
 import {createWriteStream} from 'node:fs'
 import {basename,dirname,extname,isAbsolute,join,parse,relative,resolve,sep} from 'node:path'
 import {createHash,randomUUID} from 'node:crypto'
+import {Transform} from 'node:stream'
 import {pipeline} from 'node:stream/promises'
 import type {IncomingMessage,ServerResponse} from 'node:http'
 import type {Shelf} from './shelf.ts'
@@ -56,11 +57,14 @@ export class Library {
   private uploads=new Map<string,{name:string,size:number,expires:number}>()
   private formats
   private names
-  constructor(root:string,private shelf:Shelf,audio=false){
+  constructor(root:string,private shelf:Shelf,private audio=false){
     this.formats=audio?audioTypes:types
     this.names=audio?'audio_names':'movie_names'
     this.local=resolve(root,audio?'music':'movies')
     this.roots=audio?[]:shelf.read<Folder[]>('folders',[])
+  }
+  private title(name:string,label?:string){
+    return ((label??basename(name,extname(name))).trim()||(this.audio?'未命名音频':'未命名影片')).slice(0,90)
   }
   folders(){return this.roots.map(f=>({id:f.id,name:basename(f.path)}))}
   async mount(path:string){
@@ -81,7 +85,7 @@ export class Library {
     const next=new Map<string,Entry>(),formats=this.formats
     const labels=this.shelf.read<Record<string,string>>(this.names,{})
     let budget=6000
-    async function visit(root:string,dir:string,depth:number){
+    const visit=async(root:string,dir:string,depth:number)=>{
       await directory(dir)
       for(const d of await readdir(dir,{withFileTypes:true})){
         if(--budget<0||next.size>=1000)return
@@ -92,7 +96,7 @@ export class Library {
         const info=await check(root,path,formats).catch(()=>null)
         if(!info)continue
         const id=key(path+'|'+stamp(info))
-        const title=(labels[d.name]??basename(d.name,extname(d.name))).slice(0,90)
+        const title=this.title(d.name,labels[d.name])
         next.set(id,{path,root,stamp:stamp(info),film:{id,type:'local',title}})
       }
     }
@@ -120,12 +124,20 @@ export class Library {
     await mkdir(this.local,{recursive:true})
     await directory(this.local)
     const name=id+ext(task.name),target=join(this.local,name),tmp=target+'.part'
+    let written=0
+    const limit=new Transform({
+      transform(chunk:Buffer,_encoding,done){
+        written+=chunk.length
+        if(written>task.size)return done(invalid())
+        done(null,chunk)
+      }
+    })
     try{
-      await pipeline(req,createWriteStream(tmp,{flags:'wx',mode:0o600}))
+      await pipeline(req,limit,createWriteStream(tmp,{flags:'wx',mode:0o600}))
       if((await lstat(tmp)).size!==task.size)throw invalid()
       await rename(tmp,target)
       const labels=this.shelf.read<Record<string,string>>(this.names,{})
-      labels[name]=basename(task.name,extname(task.name)).slice(0,90)
+      labels[name]=this.title(task.name)
       this.shelf.save(this.names,labels)
       await this.scan()
       return key(target+'|'+stamp(await check(this.local,target,this.formats)))

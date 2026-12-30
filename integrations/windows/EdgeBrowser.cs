@@ -264,7 +264,11 @@ sealed partial class EdgeBrowser : Panel {
         var result=(Dictionary<string,object>)response["result"];
         return result.ContainsKey("value")?result["value"] as Dictionary<string,object>:null;
     }
+    public void Silence(){
+        if(!disposed&&core!=null){core.IsMuted=true;sound.Text="开声";}
+    }
     async void Sound(){
+        if(phone.Quiet){Silence();return;}
         if(!CanRead()||Visual)return;
         try{
             core.IsMuted=!core.IsMuted;
@@ -281,7 +285,7 @@ sealed partial class EdgeBrowser : Panel {
         }catch{}
     }
     async void Sample(){
-        if(!CanRead()||reading||Visual||!Visible)return;
+        if(!CanRead()||reading||Visual)return;
         int version=generation;
         reading=true;
         try{

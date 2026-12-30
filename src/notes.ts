@@ -3,7 +3,7 @@ import {createHash} from 'node:crypto'
 import {z} from 'zod'
 import type {Track} from './music.ts'
 import {Footprint} from './footprint.ts'
-import {theme} from './album.ts'
+import {theme,type Preset} from './album.ts'
 import {Shelf} from './shelf.ts'
 import {Bookmarks} from './bookmarks.ts'
 
@@ -26,14 +26,14 @@ export class Notes {
   readonly shelf:Shelf
   readonly footprint:Footprint
   readonly bookmarks:Bookmarks
-  constructor(file:string) {
+  constructor(file:string,readonly preset?:Preset) {
     this.db=new DatabaseSync(file)
     this.shelf=new Shelf(this.db)
     this.footprint=new Footprint(this.db)
     this.bookmarks=new Bookmarks(this.db)
     this.db.exec(`PRAGMA busy_timeout=2000;
       CREATE TABLE IF NOT EXISTS favorites(bvid TEXT PRIMARY KEY,title TEXT,author TEXT,duration TEXT);
-      CREATE TABLE IF NOT EXISTS appearance(singleton INTEGER PRIMARY KEY CHECK(singleton=1),mode TEXT,wall TEXT,image TEXT);
+      CREATE TABLE IF NOT EXISTS appearance(singleton INTEGER PRIMARY KEY CHECK(singleton=1),mode TEXT,wall TEXT,image TEXT,style TEXT);
       CREATE TABLE IF NOT EXISTS photo_notes(note INTEGER PRIMARY KEY,photo TEXT);
       CREATE TABLE IF NOT EXISTS handset(singleton INTEGER PRIMARY KEY CHECK(singleton=1), name TEXT NOT NULL);
       CREATE TABLE IF NOT EXISTS sticker_edits(hash TEXT PRIMARY KEY, fields TEXT NOT NULL);
@@ -49,24 +49,34 @@ export class Notes {
         UPDATE search SET body=new.text||' '||new.category||' '||new.tags WHERE rowid=new.id; END;
       CREATE TRIGGER IF NOT EXISTS note_delete AFTER DELETE ON notes BEGIN
         DELETE FROM search WHERE rowid=old.id; END;`)
+    if(!this.db.prepare('PRAGMA table_info(appearance)').all().some(c=>c.name==='style'))
+      this.db.exec('ALTER TABLE appearance ADD COLUMN style TEXT')
   }
   favorites(){
     const extra=this.shelf.read<Record<string,Partial<Track>>>('favorite_info',{})
     return (this.db.prepare('SELECT * FROM favorites ORDER BY rowid DESC').all() as unknown as Track[]).map(t=>({...extra[t.bvid],...t}))
   }
   favorite(t:Track){
-    const extra=this.shelf.read<Record<string,Partial<Track>>>('favorite_info',{})
-    if(this.db.prepare('DELETE FROM favorites WHERE bvid=?').run(t.bvid).changes){
-      if(extra[t.bvid]){delete extra[t.bvid];this.shelf.save('favorite_info',extra)}
-      return
-    }
-    if(this.favorites().length>=100)throw Error('歌单已满，请先移除一首')
-    if(t.bvid.startsWith('ne:'))this.shelf.save('favorite_info',{...extra,[t.bvid]:{artwork:t.artwork,restricted:t.restricted}})
-    this.db.prepare('INSERT INTO favorites VALUES(?,?,?,?)').run(t.bvid,t.title,t.author,t.duration)
+    this.db.exec('BEGIN IMMEDIATE')
+    try{
+      const extra=this.shelf.read<Record<string,Partial<Track>>>('favorite_info',{})
+      if(this.db.prepare('DELETE FROM favorites WHERE bvid=?').run(t.bvid).changes){
+        if(extra[t.bvid]){delete extra[t.bvid];this.shelf.save('favorite_info',extra)}
+      }else{
+        if(Number(this.db.prepare('SELECT count(*) n FROM favorites').get()!.n)>=100)throw Error('歌单已满，请先移除一首')
+        if(t.bvid.startsWith('ne:'))this.shelf.save('favorite_info',{...extra,[t.bvid]:{artwork:t.artwork,restricted:t.restricted}})
+        this.db.prepare('INSERT INTO favorites VALUES(?,?,?,?)').run(t.bvid,t.title,t.author,t.duration)
+      }
+      this.db.exec('COMMIT')
+    }catch(e){if(this.db.isTransaction)this.db.exec('ROLLBACK');throw e}
   }
-  theme(input:unknown={}){return theme(this.db,input)}
+  theme(input:unknown={}){return theme(this.db,input,this.preset)}
   photo(note:number){return this.db.prepare('SELECT photo FROM photo_notes WHERE note=?').get(note)?.photo}
-  get name(){return String(this.db.prepare('SELECT name FROM handset WHERE singleton=1').get()?.name??'口袋手机')}
+  get badgeStyle(){
+    const row=this.db.prepare('SELECT mode,style FROM appearance WHERE singleton=1').get()
+    return {style:(row?.style??this.preset)==='sushifish'?'sushifish':'xingli',mode:row?.mode==='dark'?'dark':'light'}
+  }
+  get name(){return String(this.db.prepare('SELECT name FROM handset WHERE singleton=1').get()?.name??(this.preset==='sushifish'?'鲸海 Pro':'口袋手机'))}
   // Save only fields explicitly edited on the handset. qq-final can flush a
   // stale in-memory index later, including on shutdown.
   stickerEdits(){
@@ -165,7 +175,7 @@ export class Notes {
         result.changed=Number(this.db.prepare('UPDATE notes SET archived=0,category=(SELECT category FROM archive WHERE archive.id=notes.id) WHERE id IN (SELECT id FROM archive)').run().changes)
         this.db.exec('DELETE FROM archive')
       }
-      if(photo&&result.id)this.db.prepare('INSERT INTO photo_notes VALUES(?,?)').run(result.id,photo)
+      if(photo&&result.id)this.db.prepare('INSERT OR REPLACE INTO photo_notes VALUES(?,?)').run(result.id,photo)
       this.db.prepare('INSERT INTO receipts VALUES(?,?,?,?)').run(rev,cmd.requestId,hash,JSON.stringify(result))
       this.db.exec('COMMIT')
       return result

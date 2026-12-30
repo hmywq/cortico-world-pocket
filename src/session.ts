@@ -15,15 +15,15 @@ import type {QqPhone} from './qq-phone.ts'
 import type {Rhythm} from './rhythm.ts'
 import type {Music} from './music.ts'
 import {labels,type Activity} from './footprint.ts'
-import type {Album} from './album.ts'
+import type {Album,Preset} from './album.ts'
 import type {Notes} from './notes.ts'
 import {bookmarkPage,videoUrl,type Page} from './bookmarks.ts'
 import type {Stickers} from './stickers.ts'
 import {Native} from './native.ts'
 import type {Reader} from './reader.ts'
-import {createPhone} from '../integrations/figure-shared/pocket-prop.js'
+import {apps as scenes,createPhone} from '../integrations/figure-shared/pocket-prop.js'
 
-export interface Config {enabled:boolean,consoleUrl:string,localConsole?:boolean,hidePrivate?:boolean,showPrivatePreview?:boolean,galleryDir?:string}
+export interface Config {enabled:boolean,consoleUrl:string,localConsole?:boolean,hidePrivate?:boolean,showPrivatePreview?:boolean,galleryDir?:string,preset?:Preset}
 export type Context={cfg:Config,dataDir:string,botDir:string}
 export type Args=Record<string,unknown>
 export type Payload=Record<string,unknown>
@@ -138,7 +138,7 @@ export class PocketSession {
     if(phase==='putting'||pinned||this.player.state()||this.mobile||this.desktop?.webOpen||['sleep','hidden','drag'].includes(mode))return
     if(!star&&this.badge?.star)return
     this.badge={kind,label:detail?'小电视 · 约片提醒':labels[kind],until:Date.now()+(star?12500:60000),star,detail}
-    if(star&&!this.qq.state()){this.desktop?.open();this.desktop?.command('unfold')}
+    if(star&&!this.qq.state())this.desktop?.open()
     this.syncGesture()
     this.send({type:'badge',badge:this.badge})
     clearTimeout(this.badgeTimer)
@@ -151,10 +151,7 @@ export class PocketSession {
       this.qq.clear()
       return
     }
-    if(show&&opening){
-      this.desktop?.open()
-      this.desktop?.command('unfold')
-    }
+    if(show&&opening)this.desktop?.open()
     this.syncGesture()
     this.send({type:'qq',show:this.preview(show)})
     if(!show&&phase==='rest'&&!this.badge?.star)void this.desktop?.close()
@@ -183,7 +180,6 @@ export class PocketSession {
   beginWatching(allowed=true,keep?:WatchMode){
     const mode=allowed&&!this.ctx.cfg.hidePrivate&&!this.rhythm?.muted?(keep??this.prefer):'quiet'
     this.together.set(mode)
-    this.desktop?.send({type:'edge-mode',mode:this.together.state().mode})
   }
   mode(enabled:boolean|WatchMode){
     const mode=typeof enabled==='boolean'?enabled?'together':'quiet':enabled
@@ -214,22 +210,27 @@ export class PocketSession {
         }
       }
     }
-    if(!this.watchJob&&!this.capturing)this.together.pulse(this.progress())
+    if(!this.desktop?.focusGuard?.quiet&&!this.watchJob&&!this.capturing)this.together.pulse(this.progress())
+  }
+  clearMedia(keepWatching=false){
+    this.watchJob?.abort()
+    if(keepWatching)this.together.resetMedia()
+    else this.together.set(false)
+    if(!this.mobile)return
+    this.seenVideo='';this.mobile=undefined
+    this.send({type:'progress'})
   }
   readonly onMedia=(media?:Media,key?:string)=>{
     if(key&&!this.cinema?.matches(key,media))return
-    if(this.mobile&&!media){
-      this.watchJob?.abort()
-      this.together.set(false)
+    if(!media){
+      if(this.mobile)this.clearMedia()
+      return
     }
-    if(!media&&this.mobile)this.seenVideo=''
-    const changed=media?.paused!==this.mobile?.paused||media?.ended!==this.mobile?.ended
+    const changed=media.paused!==this.mobile?.paused||media.ended!==this.mobile?.ended
     this.mobile=media
     if(changed)this.send({type:'progress'})
-    if(media){
-      if(!key&&media.bvid&&media.frames&&!this.seenVideo&&!this.together.state().enabled)this.beginWatching()
-      this.cinema?.sample(media);this.sample()
-    }
+    if(!key&&media.bvid&&media.frames&&!this.seenVideo&&!this.together.state().enabled)this.beginWatching()
+    this.cinema?.sample(media);this.sample()
   }
   progress():Progress|null{
     if(this.mobile){
@@ -248,7 +249,7 @@ export class PocketSession {
     return decodeShot(await this.desktop.edge({kind:'frame',on:auto},signal))
   }
   async capture(signal:AbortSignal,manual=false){
-    if(!manual&&(this.ctx.cfg.hidePrivate||this.prefer==='quiet'))throw Error('已安静挂播，自动抓拍已停用')
+    if(!manual&&(this.ctx.cfg.hidePrivate||this.prefer==='quiet'||this.rhythm?.muted))throw Error('已安静挂播，自动抓拍已停用')
     if(this.capturing||this.watchJob)throw Error('正在读取画面')
     const page=manual&&this.desktop?.webOpen&&!this.mobile
     if(page&&(!this.desktop?.page||this.ctx.cfg.hidePrivate))throw Error('当前网页不允许抓拍')
@@ -320,11 +321,16 @@ export class PocketSession {
     }
     this.send({type:'phone',state})
   })
+  syncDevice(){
+    if(!this.db)return
+    const {style,mode}=this.db.badgeStyle
+    this.gesture.configure(this.ctx.cfg.hidePrivate?'口袋手机':this.db.name,style,mode)
+  }
   private syncGesture(){
     const {phase,app}=this.phone.state()
     const visible=phase==='rest'?this.qq.state()?.app??(this.badge?.star?this.badge.kind==='clock'?'clock':'starpost':''):phase==='putting'?'':app
     const target=this.life&&!this.standalone?visible:''
-    this.gesture.sync(target,!!target)
+    this.gesture.sync(target&&!Object.hasOwn(scenes,target)?'home':target,!!target)
     if(!visible||!this.life){
       clearInterval(this.modeTimer);this.modeTimer=undefined
     }else if(!this.modeTimer&&this.ctx.cfg.consoleUrl){

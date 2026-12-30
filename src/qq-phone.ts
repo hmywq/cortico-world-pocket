@@ -85,6 +85,7 @@ export class QqPhone {
         if(this.stopped)return
         if(this.account!==next.account){
           if(this.account){this.cursor=undefined;this.since=new Date().toISOString()}
+          this.picked='';this.requests.clear();s.cinema.dates.clearInvite()
           this.threads.clear();this.selected='';this.inbox=new InboxFile();changed=true
         }
         this.account=next.account
@@ -165,6 +166,7 @@ export class QqPhone {
     if(arg.op==='privacy'){
       const {on}=hide.parse(arg)
       this.masked=!!this.s.ctx.cfg.hidePrivate||on
+      if(this.masked)this.picked=''
       if(!this.s.ctx.cfg.hidePrivate)this.s.store.shelf.save('qq_mask',on)
       this.s.cinema.dates.clearInvite()
       this.s.qq.stop()

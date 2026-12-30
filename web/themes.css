@@ -1,0 +1,194 @@
+/* Wall and handset style are independent. A missing portrait leaves the water gradient visible. */
+.screen{
+ --fish-portrait:url("/sushifish.webp");
+ --coast:radial-gradient(ellipse 94% 64% at 92% 0%,#6cd4df80,transparent 70%),
+   radial-gradient(ellipse 112% 65% at 8% 91%,#0b968a80,transparent 62%),
+   linear-gradient(154deg,#123354,#195886 36%,#0a2c51 73%,#071c35)
+}
+.screen[data-wall=sushifish],.swatches [data-wall=sushifish]{
+ --deep:#092341;--zenith:#174679;--rim:#abeee6;--sea:#126291;--far:#469fb9;--ray:#aefff1
+}
+.screen[data-wall=sushifish] .wallArt{display:none}
+.screen[data-wall=sushifish] .wall:before,.swatches [data-wall=sushifish] i{
+ background:var(--fish-portrait) 45% 37%/cover no-repeat,var(--coast)
+}
+.swatches [data-wall=sushifish] i{background-position:45% 28%,center,center,center}
+/* Leave room for the face without changing icon order, hit targets or saved Dock slots. */
+.screen[data-app=home][data-wall=sushifish] #view .appgrid{row-gap:clamp(8px,1.8cqh,14px)}
+.screen[data-app=home][data-wall=sushifish] #view .appgrid:before{content:"";grid-column:2/span 2;grid-row:1/span 2;pointer-events:none}
+.screen[data-app=home][data-wall=sushifish] #buddySlot[hidden]+.appgrid:before{grid-row:2/span 2}
+@container (aspect-ratio < 6/5){
+ .screen[data-app=home][data-wall=sushifish] #view .appgrid .tile{width:clamp(34px,18cqh - 74px,54px)}
+ .screen[data-app=home][data-wall=sushifish] #view .appgrid [data-launch]{gap:5px}
+}
+@container (min-aspect-ratio:6/5){
+ .screen[data-wall=sushifish]>.wall:before{background-position:45% 29%,center,center,center}
+ .screen[data-app=home][data-wall=sushifish] #view .appgrid{grid-template-columns:repeat(7,minmax(0,1fr))}
+ .screen[data-app=home][data-wall=sushifish] #view .appgrid:before{grid-column:3/span 2}
+}
+.screen[data-wall=sushifish] #view .customize .wallSample{height:158px;align-items:end;padding-bottom:8px}
+.screen[data-wall=sushifish] .wallSample .wall:before{background-position:45% 41%,center,center,center}
+.screen[data-wall=sushifish] .wall:before{content:"";position:absolute;inset:0;filter:blur(var(--fog))}
+.screen[data-wall=sushifish] .wall:after{
+ background:linear-gradient(#051e3c5c,transparent 34%,transparent 62%,#04162b80),radial-gradient(ellipse,transparent 36%,rgb(3 18 40 / var(--shade)))
+}
+.phoneEmblem{display:grid;place-items:center}
+.styleChoice{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px;background:var(--soft);border-radius:16px;padding:4px;margin:9px 0 15px}
+.screen #view .styleChoice button{border:0;background:transparent;color:var(--ink);padding:10px 3px;white-space:nowrap}
+.screen #view .styleChoice button[aria-pressed=true]{color:white;background:var(--purple);box-shadow:0 2px 5px #09274026}
+.styleChoice svg.lucide{width:17px;height:17px}
+.screen #view .swatches button[aria-pressed=true]{color:var(--accent)}
+
+/* Porcelain, midnight and the always-dark theatre. Keep white labels on deep action surfaces. */
+.screen[data-style=sushifish]{
+ --base:#f2f8fb;--surface:#fcfeff;--ink:#102d45;--muted:#426178;--line:#cbdfe9;--edge:#ffffffde;
+ --accent:#165e92;--aqua:#0f877d;--soft:#dff2f7;--purple:#165e92;--light:var(--soft);--dock:#103859;
+ --shadow:0 5px 15px #092f4b14;--frost:blur(17px) saturate(145%);
+ --edge-lit:inset 0 1px 1px #fff9,inset 0 -1px 2px #81b4c433,0 8px 22px -11px #0b3b5740;
+ --backing:color-mix(in srgb,var(--base) calc(69% + var(--panel-alpha)*.28),transparent);
+ --halo:color-mix(in srgb,var(--accent) 18%,transparent);
+ --current:linear-gradient(120deg,#155887,#116d79);
+ --tide:radial-gradient(ellipse at 98% 5%,#4acac15c,transparent 58%),linear-gradient(124deg,#0a2950,#125989 57%,#096c70);
+ --pearl:radial-gradient(circle at 72% 19%,#e8ffffad 0 5%,transparent 7%),radial-gradient(circle at 24% 72%,#7bead658,transparent 50%),linear-gradient(145deg,#328dbe,#0b4475);
+ color:var(--ink);background:var(--base);accent-color:var(--accent)
+}
+.screen[data-style=sushifish]:is([data-mode=dark],[data-app=cinema]){
+ --base:#0b1728;--surface:#13263e;--ink:#eefaff;--muted:#acc9da;--line:#33506a;--edge:#b8e6ff30;
+ --accent:#6ed8ff;--aqua:#2fd3a0;--soft:#193e58;--purple:#15648e;--dock:#071b31;
+ --edge-lit:inset 0 1px 1px #b7eeff30,inset 0 -1px 2px #71cddd14,0 8px 18px -9px #020d1fb3;
+ --tide:radial-gradient(ellipse at 100% 0%,#34afb944,transparent 65%),linear-gradient(124deg,#0a2141,#11456d 60%,#085358)
+}
+.phone:has(>.screen[data-style=sushifish]){background:linear-gradient(140deg,#49697d,#0a1c2f 51%,#245064);border-color:#86a9bd;box-shadow:inset 0 0 0 1px #ddf8ff99,0 0 0 2px #fff8,0 24px 48px -21px #10395875}
+.native .phone:has(>.screen[data-style=sushifish]){background:#0b1728;box-shadow:none}
+.screen[data-style=sushifish] #view,.screen[data-style=sushifish] :is(.bookStrip,.fastMoods){scrollbar-color:var(--line) transparent}
+.screen[data-style=sushifish] button:hover{color:var(--accent);background:var(--soft)}
+.screen[data-style=sushifish] :focus-visible{outline-color:var(--accent)}
+.screen[data-style=sushifish] :is(input,select,textarea){color:var(--ink);background:var(--surface);border-color:var(--line)}
+.screen[data-style=sushifish] #view :is(input[type=range],input[type=checkbox]){accent-color:var(--aqua)}
+.screen[data-style=sushifish] button.primary,.screen[data-style=sushifish] #view .shopItem button.primary{
+ color:white;background:var(--current);border-color:transparent;box-shadow:0 4px 12px -5px #0c536e66
+}
+.screen[data-style=sushifish] #view :is(.deviceCard,.shopHero,.hero,.visitHero,.qqHead,.readingClock),.screen[data-style=sushifish] .boot{
+ color:white;background:var(--tide);box-shadow:var(--edge-lit)
+}
+.screen[data-style=sushifish] :is(.deviceCard,.boot):before{
+ content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+ background:radial-gradient(circle at 83% 22%,#dafbff70 0 2px,transparent 3px),
+  radial-gradient(circle at 86% 16%,#a7fbec52 0 4px,transparent 5px),
+  repeating-radial-gradient(ellipse 85% 92% at 76% 156%,transparent 0 12px,#a1ffef26 13px,transparent 14px 22px)
+}
+.screen[data-style=sushifish] :is(.boot,.deviceCard) .phoneEmblem svg{color:#acfcf4;filter:drop-shadow(0 3px 7px #072b4877)}
+.screen[data-style=sushifish] #view :is(.deviceCard,.shopHero,.hero) :is(p,small){color:#dcf9ff;opacity:1}
+.screen[data-style=sushifish] #toast{background:var(--ink);color:var(--base);box-shadow:var(--shadow)}
+.screen[data-style=sushifish] .curtain{background:#041a3066}
+
+/* Home, widgets, history and music. */
+.screen[data-style=sushifish] .dock{background:color-mix(in srgb,var(--dock) var(--panel-alpha),transparent);border-color:#cef6ff65;box-shadow:inset 0 1px 1px #e1ffff80,inset 0 -1px 1px #79cddd44,0 9px 25px -8px #031a33a3}
+.screen[data-style=sushifish] .status .modelName{background:#061c32d9;color:white;box-shadow:inset 0 1px 1px #dbffff4f,0 4px 11px -6px #07182690}
+.screen[data-style=sushifish] .status .modelName:before,.screen[data-style=sushifish] .sky small i{background:#57e4c3;box-shadow:0 0 7px #58ffe699}
+.screen[data-style=sushifish][data-night=true] .status .modelName:before{background:#70bdff}
+.screen[data-style=sushifish][data-playing=true] .status .modelName:before{background:#95f8ff}
+.screen[data-style=sushifish] #buddySlot{background:linear-gradient(105deg,#092345cc,#0d5365bb)}
+.screen:not([data-style=sushifish]) .puff.whale,.screen[data-style=sushifish] .puff:not(.whale){display:none}
+.screen[data-style=sushifish] .whisper{background:#d6faf4;color:#124855}
+.screen[data-style=sushifish] .sky:before{background:linear-gradient(94deg,#062744d9,#0e36587d 47%,transparent 78%)}
+.screen[data-style=sushifish] .tone0{--hi:#fbd390;--tone:#cd7843;--inkTone:#8c4c23}
+.screen[data-style=sushifish] .tone1{--hi:#61baef;--tone:#175393;--inkTone:#164877}
+.screen[data-style=sushifish] .tone2{--hi:#68d9ef;--tone:#116ba7;--inkTone:#105583}
+.screen[data-style=sushifish] .tone4{--hi:#75ddc9;--tone:#0f716d;--inkTone:#105e61}
+.screen[data-style=sushifish] .tone5{--hi:#70a9d4;--tone:#16426c;--inkTone:#155486}
+.screen[data-style=sushifish] .tone6{--hi:#ffb393;--tone:#bc544a}
+.screen[data-style=sushifish] .tone8{--hi:#86d9dc;--tone:#207194}
+.screen[data-style=sushifish] .tone9{--hi:#95bace;--tone:#344f6d}
+.screen[data-style=sushifish] .dayBars i{background:color-mix(in srgb,var(--accent) 25%,transparent)}
+.screen[data-style=sushifish] .dayBars .day{background:color-mix(in srgb,var(--aqua) 28%,transparent)}
+.screen[data-style=sushifish] .dayBars .used{background:linear-gradient(#56bee8,#2371a9)}
+.screen[data-style=sushifish] .dayBars .used.day{background:linear-gradient(#49dfbe,#0c857f)}
+.screen[data-style=sushifish] .artwork{background:radial-gradient(ellipse at 70% 0,#98f7ef7a,transparent 64%),linear-gradient(130deg,#1c7798,#0a294a);box-shadow:var(--shadow)}
+.screen[data-style=sushifish] .artwork i{background:radial-gradient(circle,#042340 0 5%,#56cabc 6% 24%,transparent 25%),repeating-radial-gradient(#07243e88 0 1px,#183d5555 2px 3px),conic-gradient(#04162a,#95cbd9,#05192c,#5584a2,#04162a)}
+.screen[data-style=sushifish] #now progress::-webkit-progress-value{background:linear-gradient(90deg,var(--accent),var(--aqua))}
+.screen[data-style=sushifish] .postIcon{background:var(--pearl)}
+.screen[data-style=sushifish] .touchDot{background:#efffff;border-color:#50cefc;box-shadow:0 1px 6px #0d68989c}
+.screen[data-style=sushifish] .touchDot.pet{background:#c0fff4;border-color:#29bac9}
+.screen[data-style=sushifish] .touchDot:before,.screen[data-style=sushifish] .touchDot:after{box-shadow:0 0 0 1.5px #68ddff,0 0 9px #a4f5ff;background:#7cdcff3b}
+.screen[data-style=sushifish] .touchDot b{background:linear-gradient(90deg,transparent,#43cbec)}
+
+/* Search, study, switches, filters and stickers. */
+.screen[data-style=sushifish] .searchBar{background:var(--surface);color:var(--muted);border-color:var(--line)}
+.screen[data-style=sushifish] .searchBar input{background:transparent}
+.screen[data-style=sushifish] .searchBar:after{box-shadow:0 0 0 2px var(--accent),0 4px 14px var(--halo)}
+.screen[data-style=sushifish] :is(#find input,#lookup input,#rename input,#memoryDraft):focus{outline-color:var(--accent);box-shadow:0 3px 12px var(--halo)}
+.screen[data-style=sushifish] #view :is(.blank,.journal>svg,.snippet small,.docHead small,.boundary,.line,.chips button,.stickerCount,.stickerTile small,.emptyStickers,.stickerSheet label),
+.screen[data-style=sushifish] #view :is(#playing small,#saveBook:disabled){color:var(--muted)}
+.screen[data-style=sushifish] #view :is(.blank,.fastMoods,.stickerTile),.screen[data-style=sushifish] :is(#books,#seen,#memoryDetail){background:var(--surface);border-color:var(--line);box-shadow:var(--shadow)}
+.screen[data-style=sushifish] #view :is(#saveBook,#docBody h4,.emptyStickers svg){color:var(--accent)}
+.screen[data-style=sushifish] #view :is(.quick button,.bookStrip button,.models button,.tools button.active,.snippet em,.playItem,.tag,.moodStrip button,.fastMoods button),
+.screen[data-style=sushifish] #view #multi,.screen[data-style=sushifish] .choiceGrid button{
+ color:var(--accent);background:var(--soft);border-color:var(--line)
+}
+.screen[data-style=sushifish] #view :is(.models,.chips,.moodStrip,.shelves) button[aria-pressed=true],
+.screen[data-style=sushifish] #view .choiceGrid button[aria-pressed=true],
+.screen[data-style=sushifish] #view :is(#autoWatch[aria-pressed=true],.fastMoods button:hover,.quick button:first-child),
+.screen[data-style=sushifish] .choiceGrid button[aria-pressed=true]{background:var(--current);color:white;border-color:transparent;box-shadow:var(--shadow)}
+.screen[data-style=sushifish] #view #playing:not([hidden]){background:var(--soft)}
+.screen[data-style=sushifish] #companionPrefs i,.screen[data-style=sushifish] #view .visits input[type=checkbox]{background:#70899d}
+.screen[data-style=sushifish] #companionPrefs [aria-checked=true] i,.screen[data-style=sushifish] #view .visits input[type=checkbox]:checked{background:var(--aqua)}
+.screen[data-style=sushifish] :is(.stickerHead,.stickerSheet){background:linear-gradient(145deg,var(--soft),var(--surface))}
+.screen[data-style=sushifish] :is(.stickerCount strong,.emptyStickers h3,.stickerSheet h3){color:var(--ink)}
+.screen[data-style=sushifish] .stickerTile span{background:var(--base)}
+.screen[data-style=sushifish] #view .stickerTile:hover{border-color:var(--accent)}
+.screen[data-style=sushifish] #view .stickerTile[aria-pressed=true]{background:var(--soft);border-color:var(--accent);box-shadow:inset 0 0 0 1px var(--accent)}
+.screen[data-style=sushifish] .selecting+.stickerGrid .stickerTile[aria-pressed=true]:before{background:var(--purple)}
+.screen[data-style=sushifish] .gameCover.four{background:var(--tide)}
+.screen[data-style=sushifish] :is(.gameArt.four,.four .board){background:linear-gradient(135deg,#278dbc,#114779);box-shadow:inset 0 2px 3px #fff6,0 5px #0a345b,0 11px 20px -8px #04182a77}
+.screen[data-style=sushifish] .four .point:before,.screen[data-style=sushifish] .gameArt.four i[data-piece="0"]{background:#08233e}
+
+/* Inbox and the transient QQ conversation both use the same outgoing bubble. */
+.screen[data-style=sushifish] #qqStage{background:radial-gradient(ellipse at 88% 80%,var(--soft),transparent 62%),linear-gradient(155deg,var(--soft),var(--base) 55%,var(--surface));color:var(--ink)}
+.screen[data-style=sushifish] #qqStage header small{color:var(--accent);background:var(--surface)}
+.screen[data-style=sushifish] #view .qqHead button[aria-pressed=true]{color:#104871;background:#f2feff}
+.screen[data-style=sushifish] #view #qqContacts [aria-pressed=true]{border-color:var(--accent)}
+.screen[data-style=sushifish] :is(.conversation,.composer,.qqTray,.qqHistory .left p){color:var(--ink);background:var(--surface);border-color:var(--edge);box-shadow:var(--shadow)}
+.screen[data-style=sushifish] #qqStage :is(.conversation small,.chatBody time){color:var(--muted)}
+.screen[data-style=sushifish] #qqStage :is(.qqFace,.qqPhase,header button){color:var(--accent)}
+.screen[data-style=sushifish] #qqStage .composer span{color:var(--ink)}
+.screen[data-style=sushifish] :is(.composer b,.starFace,.qqBadge,.avatar.a3){background:var(--pearl);box-shadow:var(--shadow)}
+.screen[data-style=sushifish] .starFace svg.lucide{width:21px;height:21px}
+.screen[data-style=sushifish] .qqHistory .right:before{content:"≈";font-size:20px;background:var(--pearl)}
+.screen[data-style=sushifish] :is(.qqBubble,.qqHistory .right p,#qqMessages article.mine p){background:var(--current);color:white;box-shadow:0 5px 12px -7px #092d49a6}
+.screen[data-style=sushifish] .composer span.typing:after{background:var(--aqua)}
+.screen[data-style=sushifish] .composer b.sending:after{border-color:var(--aqua)}
+.screen[data-style=sushifish] .qqGrid>div{background:var(--base)}
+.screen[data-style=sushifish] .qqGrid .picked{background:var(--soft);border-color:var(--accent);box-shadow:0 0 0 3px var(--halo)}
+.screen[data-style=sushifish] .qqTray .picked b{background:var(--purple)}
+.screen[data-style=sushifish] .qqTray .finger{border-color:#4fc5e6;box-shadow:0 0 0 5px #65daf055,0 0 14px 4px #80eee4}
+.screen[data-style=sushifish] .qqTray .finger:after{background:linear-gradient(#49d6ed,transparent)}
+
+/* Cinema stays in night mode even if the rest of the handset is light. */
+.screen[data-style=sushifish][data-app=cinema]:after{background:radial-gradient(ellipse at 12% 0,#124367e8,transparent 60%),linear-gradient(152deg,#0b2036f2,#06111ff7)}
+.screen[data-style=sushifish][data-app=cinema] #pin{color:var(--ink)}
+.screen[data-style=sushifish] #view .cinema :is(.theatreTabs,.memo,.playbar){background:color-mix(in srgb,var(--surface) var(--panel-alpha),transparent);box-shadow:var(--edge-lit)}
+.screen[data-style=sushifish] #view .cinema :is(.theatreTabs,.pairs) button{color:var(--muted)}
+.screen[data-style=sushifish] #view .cinema button[aria-pressed=true]{color:#0a2a42;background:linear-gradient(120deg,#d5f5ff,#83e8de)}
+.screen[data-style=sushifish] :is(.marquee,.dateHero,.reelMenu header,.dateCard.appointment){background:var(--tide)}
+.screen[data-style=sushifish] .marquee:before{background:repeating-radial-gradient(circle,#062742 0 6px,#1b6483 7px 9px);box-shadow:0 -7px 24px #76eee5}
+.screen[data-style=sushifish] .marquee:after{
+ background:radial-gradient(circle at 50% 22%,#144b69 0 12%,transparent 13%),radial-gradient(circle at 77% 50%,#144b69 0 12%,transparent 13%),
+  radial-gradient(circle at 50% 77%,#144b69 0 12%,transparent 13%),radial-gradient(circle at 23% 50%,#144b69 0 12%,transparent 13%),linear-gradient(140deg,#e2faff,#7becdf 66%,#2fa2bf);
+ box-shadow:inset -6px -2px 5px #3187a8,0 7px 10px #06213b88,0 0 0 2px #b2faff
+}
+.screen[data-style=sushifish] .beam{background:linear-gradient(110deg,transparent 24%,#a1fffc4f)}
+.screen[data-style=sushifish] #view .marquee #resume{color:#0c4866;background:#ecffff}
+.screen[data-style=sushifish] #view .cinema :is(#quickReel,#featured,#importFilm,#movieSearch button){background:var(--current)}
+.screen[data-style=sushifish] #view .cinema :is(input:not([type=range]),select,#togetherFilm){background:#061929ac;border-color:var(--line)}
+.screen[data-style=sushifish] .cinema input::placeholder,.screen[data-style=sushifish] .cinema :is(.dropFilm,.dateCard small,.reelMenu p){color:var(--muted)}
+.screen[data-style=sushifish] .cinema :is(.dateHero,.reelMenu header) :is(svg,small){color:#bafef3}
+.screen[data-style=sushifish] .cinema .cover{background:linear-gradient(145deg,#4eabbc,#174778 61%,#116c73)}
+.screen[data-style=sushifish] .cinema .art1{background:linear-gradient(145deg,#176376,#e59875)}
+.screen[data-style=sushifish] .cinema .art2{background:linear-gradient(145deg,#1388a0,#65cbbf)}
+.screen[data-style=sushifish] .cinema .art3{background:linear-gradient(145deg,#124877,#5b9edf)}
+.screen[data-style=sushifish] .cinema .cover:before{background:#06294688}
+.screen[data-style=sushifish] .cinema :is(.projection,select option){background:#071a2d}
+.screen[data-style=sushifish] #view .playbar input[type=range],.screen[data-style=sushifish] .reelBox progress{accent-color:var(--accent)}
+.screen[data-style=sushifish] .reelBox progress::-webkit-progress-value{background:var(--accent)}
+.screen[data-style=sushifish] #playTip{color:var(--ink)}

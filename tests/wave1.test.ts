@@ -56,6 +56,23 @@ it('升级保留设备名、完整应用和旧表，装卸不丢历史、不泄�
    expect(JSON.stringify(w.tools())).toBe(schema)
  }finally{await stop()}
 })
+it('卸载听歌后面板不能唤起或操作播放器，原站另需浏览器',async()=>{
+ const {w,install,stop}=await setup()
+ const official={op:'official',bvid:'ne:1'}
+ try{
+   await install('browser',false)
+   await expect(w.panel('music',official)).rejects.toThrow('请先安装浏览器')
+   await install('music',false)
+   const before=w.phone.state()
+   for(const arg of [{op:'list'},{op:'search',q:'海风',source:'local'},{op:'play',bvid:'ne:1'},
+     {op:'playlist'},{op:'resume'},{op:'next'},{op:'prev'},{op:'import',name:'歌.mp3',size:2},official]){
+     await expect(w.panel('music',arg),arg.op).rejects.toThrow('请先安装听歌')
+   }
+   expect(w.phone.state()).toEqual(before)
+   await install('music',true)
+   expect(await w.panel('music',{op:'list'})).toMatchObject({status:'idle',local:[]})
+ }finally{await stop()}
+})
 it('新装仅推荐集，自定义应用图标持久、网址仅供隔离视口，插件上架与注册分开',async()=>{
  const {w,call,install,start,stop}=await setup()
  try{

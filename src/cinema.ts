@@ -70,6 +70,7 @@ export class Cinema {
   audioImport(name:string,size:number){return this.server.audioUpload(this.audio.prepare(name,size))}
   close(){this.dates.stop();this.end();this.server.close()}
   async mount(folder:string){await this.library.mount(folder);this.initialized=true}
+  get activeKey(){return this.now?.key}
   get title(){return this.now?.film.title===this.now?.film.bvid?'':this.now?.film.title}
   get reel(){return this.now?.reel}
   get inline(){return !!this.now&&this.now.mode==='clean'&&this.now.film.type!=='bili'}
@@ -97,11 +98,12 @@ export class Cinema {
     if(keep!=='reel')this.reels.clear()
     if(keep!=='room')this.room.leave()
     if(!this.now)return
+    const watch=keep==='reel'&&this.now.reel?this.s.together.state().mode:undefined
     this.s.send({type:'cinema-stop',key:this.now.key})
-    this.s.watchJob?.abort()
+    this.s.clearMedia(watch!==undefined)
     this.pending?.finish()
-    this.now=undefined;this.server.clear()
-    this.s.onMedia();this.s.together.set(false);this.flush()
+    this.now=undefined;this.server.clear();this.flush()
+    return watch
   }
   photo(id:string){return this.shelf.read<{title:string,seconds:number}|null>('still:'+id,null)}
   associate(id:string,seconds:number){
@@ -172,11 +174,9 @@ export class Cinema {
     if(this.s.player.state())await this.s.player.close()
     const reuse=this.now&&!this.inline&&(site||film.type==='bili')&&this.s.desktop?.webOpen
     if(!this.s.life||opening!==this.opening)throw noFilm()
-    const keep=this.now?.reel&&reel?this.s.together.state().mode:undefined
-    this.end(reel?'reel':show?'room':undefined)
+    const keep=this.end(reel?'reel':show?'room':undefined)
     if(!reuse)this.s.desktop?.leave()
     this.s.phone.open('cinema','小电视 · '+film.title)
-    this.s.desktop?.command('unfold')
     if(reel)this.s.desktop?.command('portrait')
     else if(show)this.s.desktop?.command('theater')
     if(film.url&&new URL(film.url).hostname==='www.douyin.com')this.s.desktop?.command('portrait')
@@ -194,7 +194,7 @@ export class Cinema {
     this.s.display('cinema',{action:'screening',key:state.key})
     if(reel||show)this.s.send({type:'shape',shape:reel?'portrait':'theater'})
     if(this.s.desktop&&!this.inline){
-      try{await this.site(src);if(this.now===state)this.s.desktop.send({type:'edge-mode',mode:this.s.together.state().mode})}
+      try{await this.site(src);if(!reuse&&this.now===state)this.s.desktop.send({type:'edge-mode',mode:this.s.together.state().mode})}
       catch(error){if(this.now===state){this.end();this.s.desktop.leave()}throw error}
     }
     return state
@@ -252,9 +252,16 @@ export class Cinema {
       case 'reels':{
         if(this.s.phone.state().app!=='cinema')this.s.present('cinema')
         const q=a.q??this.s.rhythm?.interests.preferred('video')
-        const result=await this.reels.open(a.source==='local'?{source:'local'}:q&&a.source!=='featured'?{source:'bili',q:q+' 竖屏'}:{source:'featured'})
+        const online=q&&a.source!=='featured'?{source:'bili',q:q+' 竖屏'}:{source:'featured'}
+        let result=await this.reels.open(a.source==='local'?{source:'local'}:online)
+        const fallback=a.source==='local'&&(result as Args)?.empty===true
+        if(fallback){
+          signal.throwIfAborted()
+          result=await this.reels.open(online)
+        }
         if(!result||'empty' in (result as Args))throw Error('没有可刷的片子')
-        return {ok:true,channel:this.reel?.label,title:this.title,watch:this.s.together.state().mode}
+        return {ok:true,channel:this.reel?.label,title:this.title,watch:this.s.together.state().mode,
+          ...(fallback?{hint:'本地片库为空，已切换到'+this.reel?.label}:{})}
       }
       case 'next':case 'prev':{
         if(!this.reel)throw noFilm()
@@ -280,7 +287,10 @@ export class Cinema {
     switch(a.op){
       case 'list':return {interest:this.s.rhythm?.interests.preferred('video'),films:await this.scan(a.refresh===true),folders:this.library.folders(),history:this.log,books:this.books,
         now:this.now,watch:this.s.together.state().mode,enabled:this.s.together.state().enabled,native:!!this.s.desktop}
-      case 'unmount':this.end();await this.library.unmount(z.uuid().parse(a.id));return true
+      case 'unmount':{
+        const folder=z.uuid().parse(a.id)
+        this.s.desktop?.leave();this.end();await this.library.unmount(folder);return true
+      }
       case 'import':return {url:this.server.upload(this.library.prepare(z.string().max(255).parse(a.name),z.number().parse(a.size)))}
       case 'play':return this.play(a)
       case 'dates':return this.dates.panel(a)

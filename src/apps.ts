@@ -14,14 +14,14 @@ const installed=[
   {id:'memory',name:'记忆',icon:'library',actions:{journal:'核对原生记忆目录状态，读写用原生工具'}},
   {id:'stickers',name:'表情',icon:'smile',actions:{sticker_info:'查看数量与情绪分类',pick:'emotion? q? 按情绪或短别名挑图，复制标记给 QQ'}},
   {id:'album',name:'相册',icon:'images',actions:{photos:'do:list offset? / wallpaper id / caption id text requestId?',capture:'抓拍当前视频帧'}},
-  {id:'music',name:'听歌',icon:'music-2',actions:{song:'do:search q source?=auto|netease|bili|local / play 或 favorite bvid / create name / add 或 remove list bvid / list 或 playlist list? / mode mode=order|loop|one|shuffle / pause resume prev next stop。按心情挑歌'}},
+  {id:'music',name:'听歌',icon:'music-2',actions:{song:'do:search q source?=auto|netease|bili|local / play 或 favorite bvid / create name / add 或 remove list bvid / list list? / playlist list? from?=favorites|playlist|local / mode mode=order|loop|one|shuffle / pause resume prev next stop。按心情挑歌'}},
   {id:'footprint',name:'足迹',icon:'footprints',actions:{footprint:'do:today / recent 近七日，仅活动摘要'}},
   {id:'cinema',name:'小电视',icon:'tv-minimal-play',actions:{cinema:'do: reels q? 或 source=local / next / prev / list offset? / search q / play id 或 bvid / shape mode=portrait|landscape|theater / note text / frame / history / books / dates / pause / resume / stop / douyin / quiet / invite'}},
   {id:'qq',name:'QQ',icon:'message-circle',actions:{messages:'do:unread / refresh / focus 定位未读'}},
   {id:'study',name:'口袋书房',icon:'book-open',actions:{study:'do:state / start minutes=25 / free / pause / resume / finish'}},
   {id:'arcade',name:'口袋游乐厅',icon:'gamepad-2',actions:{arcade:'do:games 列游戏 / solo game=gomoku|four|three|pairs|自研编号 / versus game=gomoku|four 与主人下 / state / move cell 从0数格或列 version? / resign / again / leave'}},
   {id:'store',name:'应用商店',icon:'shopping-bag',actions:{apps:'offset? 已安装',library:'offset? 浏览商店与安装状态'}},
-  {id:'about',name:'设置',icon:'smartphone',actions:{appearance:'do:state / theme mode=light|dark / style blur? shade? opacity? glass? / label id name / interests / rhythm / quiet / shape mode',rename:'name',set_wallpaper:'wall=xingli/mist/aurora/sunset/dust'}}
+  {id:'about',name:'设置',icon:'smartphone',actions:{appearance:'do:state / theme mode=light|dark / style blur? shade? opacity? glass? / label id name / interests / rhythm / quiet / shape mode',rename:'name',set_wallpaper:'wall=xingli/sushifish/mist/aurora/sunset/dust'}}
 ] as const
 const key=z.string().regex(/^[a-z][a-z0-9_-]{0,23}$/)
 const label=z.string().trim().min(1).max(16)
@@ -70,6 +70,12 @@ export class PhoneApps {
     return this.catalog().filter(a=>a.installed).map(({id,name,icon,web,plugin})=>({
       id,name,icon,...web?{web}:{},...plugin?{plugin}:{}
     }))
+  }
+  menu(){
+    const core:string[]=[]
+    const extra:string[]=[]
+    for(const {id,name} of this.list())(base.has(id)?core:extra).push(id+' '+name)
+    return {core,extra}
   }
   has(id:string):boolean{return id==='home'||this.known(id)&&!this.disabled.has(id)}
   install(id:string,on:boolean){

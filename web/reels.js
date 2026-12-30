@@ -1,5 +1,5 @@
 import {modePicker,watchSelection} from './watch.js'
-import {captureFrame,time,webFrame} from './controls.js'
+import {captureFrame,time,webFrame,guardedSound} from './controls.js'
 
 export function reelMenu(ui,call,{folders,films,tools,interest},refresh,library){
  const {$,bind,esc,toast,icon,drawIcons}=ui
@@ -37,7 +37,7 @@ const wheels=new WeakMap()
 export function swipe(box,move,tap){
  let start
  const keys=e=>{
-   if(!box.isConnected||e.repeat||e.altKey||e.ctrlKey||!['ArrowUp','ArrowDown'].includes(e.key))return
+   if(!box.isConnected||box.closest('[hidden]')||e.repeat||e.altKey||e.ctrlKey||!['ArrowUp','ArrowDown'].includes(e.key))return
    e.preventDefault();move(e.key==='ArrowDown'?1:-1)
  }
  const doc=box.ownerDocument
@@ -75,25 +75,32 @@ export function reelPlayer(ui,shape,state,back){
  const b=(id,ic,label)=>'<button id="'+id+'" aria-label="'+label+'">'+icon(ic)+'<small>'+label+'</small></button>'
  scene('口袋刷刷','<section class="cinema reelScreen"><div class="reelBox" aria-label="竖屏短视频">'+
    (local?'<video playsinline preload="auto" muted disablepictureinpicture></video>':'')+
-   '<div class="reelTop">'+b('reelBack','chevron-left','返回')+'<strong>口袋刷刷</strong><small>'+(reel.index+1)+' / '+reel.total+'</small></div>'+
+   '<div class="reelTop">'+b('reelBack','chevron-left','返回')+b('reelHome','house','主屏幕')+'<strong>口袋刷刷</strong><small>'+(reel.index+1)+' / '+reel.total+'</small></div>'+
    '<aside>'+b('reelPrev','arrow-up','上一条')+b('reelNext','arrow-down','下一条')+
    (local?b('reelToggle','pause','暂停')+b('reelSound','volume-x','开声')+'<button id="reelSpeed" aria-label="切换倍速">1×</button>'+
     b('reelSnap','camera','抓拍')+modePicker(state.watch):'')+'</aside>'+
    '<footer><small>'+esc(reel.stroll?'空闲小憩 · 静音':reel.label)+'</small><strong>'+esc(film.title)+'</strong><span></span></footer>'+
    '<progress value="0" max="1"></progress></div></section>',0)
  const box=$('.reelBox'),v=$('.reelBox video'),progress=$('.reelBox progress'),tip=$('.reelBox footer span')
- let busy=false,closed=false,last=-Infinity
+ let busy=false,closed=false,last=-Infinity,sound
  function move(dir){
    if(busy||closed)return
    busy=true
    void call('chrome',{key,action:dir>0?'next':'prev'}).catch(()=>toast('这条暂时没打开')).finally(()=>{busy=false})
  }
- bind('#reelBack',back);bind('#reelPrev',()=>move(-1));bind('#reelNext',()=>move(1))
+ bind('#reelBack',back);bind('#reelHome',()=>ui.openTab('home'));bind('#reelPrev',()=>move(-1));bind('#reelNext',()=>move(1))
  function toggle(){if(v)v.paused?void v.play().catch(()=>toast('轻点播放')):v.pause()}
  const stop=swipe(box,move,toggle)
  if(reel.direction)animate(box,[{transform:'translateY('+(reel.direction*18)+'%)',opacity:.6},{transform:'none',opacity:1}],170)
  if(v){
-   v.muted=true;v.volume=.35
+   v.volume=.35
+   const audio=$('#reelSound')
+   sound=guardedSound(v,ui.quiet,()=>{
+     audio.disabled=!!ui.quiet?.()
+     const label=audio.disabled?'后台静音':v.muted?'开声':'静音'
+     audio.setAttribute('aria-label',label)
+     audio.innerHTML=icon(v.muted?'volume-x':'volume-2')+'<small>'+label+'</small>';drawIcons()
+   },true)
    const pulse=(force=false)=>{
      if(!v.isConnected||closed||v.readyState<2||!v.videoWidth)return
      const duration=Number.isFinite(v.duration)?v.duration:0,seconds=v.currentTime
@@ -117,11 +124,7 @@ export function reelPlayer(ui,shape,state,back){
      v.playbackRate=({1:1.25,1.25:1.5,1.5:2,2:1})[v.playbackRate]||1
      $('#reelSpeed').textContent=v.playbackRate+'×'
    })
-   bind('#reelSound',()=>{
-     v.muted=!v.muted
-     $('#reelSound').innerHTML=icon(v.muted?'volume-x':'volume-2')+'<small>'+(v.muted?'开声':'静音')+'</small>'
-     drawIcons()
-   })
+   bind(audio,()=>{if(!ui.quiet?.())v.muted=!v.muted})
    bind('#reelSnap',async()=>{await api('capture');toast('剧照已保存')})
    watchSelection($,call,toast)
    v.src=state.src;void v.play().catch(()=>{tip.textContent='轻点播放继续'})
@@ -129,7 +132,7 @@ export function reelPlayer(ui,shape,state,back){
    try{box.prepend(webFrame(state.src,film.title));tip.textContent='在 Windows 手机上可自动连播与抓拍'}
    catch(e){tip.textContent=e.message}
  }
- return {key,frame:e=>{if(!closed&&e.key===key)captureFrame(v,e,call)},close(){
+ return {key,quiet:()=>sound?.(),frame:e=>{if(!closed&&e.key===key)captureFrame(v,e,call)},close(){
    closed=true;stop()
    if(v){v.pause();v.removeAttribute('src');v.load()}
    box.querySelector('iframe')?.remove()

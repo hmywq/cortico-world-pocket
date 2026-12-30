@@ -1,4 +1,5 @@
 import { apps, phoneMotion } from './pocket-prop.js'
+import {statusFade,deviceInfo} from './status-badge.js'
 
 // The original pack owns all ordinary drawing. Only replace its content while the hands are busy.
 // action-058 18–24 draws the phone, 25–33 looks down at it. Later frames contain the game reaction.
@@ -6,7 +7,11 @@ export function geminiKit(kit,base,state) {
   return {...kit,createBody(host,options){
     const figure=options.figure, draw=figure.draw.bind(figure)
     let normal,group,image,screen,icon,shine,dot,phase='',since=0,prev=-1,lastFace,reaction=0
+    let screenFade,iconFade,screenMode,lastIcon
     function init(parent){
+      screenFade?.cancel();iconFade?.cancel()
+      screenMode=lastIcon=undefined
+      prev=-1
       const node=()=>parent.ownerDocument.createElementNS('http://www.w3.org/2000/svg','g')
       normal=node();group=node()
       group.setAttribute('data-pocket','')
@@ -19,7 +24,21 @@ export function geminiKit(kit,base,state) {
         '<path fill="none" stroke="#fff8fe" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.65"/>'+
         '<circle cx="-12" cy="5" r="2" fill="#a8ffff"/></g>'
       image=group.firstChild;screen=group.lastChild;shine=screen.firstChild;icon=screen.children[3];dot=screen.lastChild
+      screenFade=statusFade(screen);iconFade=statusFade(icon)
       parent.append(normal,group)
+    }
+    function showScreen(mode){
+      if(mode===screenMode)return
+      const visible=screenMode==='active'
+      screenMode=mode
+      if(mode==='hidden'){
+        screen.setAttribute('display','none')
+        screenFade.to(0);iconFade.cancel()
+      }else{
+        screen.removeAttribute('display')
+        if(mode==='putting')screenFade.to(0,80,visible?1:0)
+        else screenFade.to(1,140,0)
+      }
     }
     figure.draw=(parent,face,frame)=>{
       if(!normal||normal.parentNode!==parent)init(parent)
@@ -31,6 +50,7 @@ export function geminiKit(kit,base,state) {
       }
       if(!s.held||frame.t<reaction||!['idle','sit','stand','look'].includes(frame.mode)){
         normal.removeAttribute('display');group.setAttribute('display','none')
+        showScreen('hidden')
         return draw(normal,face,frame)
       }
       normal.setAttribute('display','none');group.removeAttribute('display')
@@ -42,11 +62,12 @@ export function geminiKit(kit,base,state) {
         image.setAttribute('href',new URL('anim/action-058/f_'+String(f).padStart(4,'0')+'.webp',base).href)
         prev=f
       }
-      if(f<22){screen.setAttribute('display','none');return}
-      screen.removeAttribute('display')
+      if(f<22){showScreen('hidden');return}
+      const wasActive=screenMode==='active'
+      showScreen(phase==='putting'?'putting':'active')
       const y=[205,205,205,201,198,197,197,196,196,196,196,196][f-22]
       screen.setAttribute('transform','translate(318 '+y+') scale(-1 1)')
-      icon.setAttribute('d',({
+      const path=({
         clock:'M0 -6a6 6 0 1 0 .01 0M0 -4V0L3 2',
         notes:'M-5 -4H5M-5 0H5M-5 4H1',
         qq:'M-6 6L-5 3Q-7 1 -7 -1Q-7 -6 0 -6T7 -1Q7 4 0 4H-2ZM-3 -1h.1M0 -1h.1M3 -1h.1',
@@ -57,23 +78,30 @@ export function geminiKit(kit,base,state) {
         starpost:'M-7 -5H7V5H-7ZM-7 -5L0 1L7 -5',
         about:'M0 -6a6 6 0 1 0 .01 0M0 -3v.2M-1 0H0V3M-1.4 3H1.4',
         video:'M-3 -5L5 0 -3 5Z',browser:'M0 -6a6 6 0 1 0 .01 0M-5 0H5M0 -6Q6 0 0 6Q-6 0 0 -6'
-      })[s.app]??'M0 -7Q1 -1 7 0Q1 1 0 7Q-1 1 -7 0Q-1 -1 0 -7Z')
-      shine.setAttribute('opacity',String(.09+.09*tap))
-      dot.setAttribute('cx',String(s.app==='qq'&&sway>0?12:-12))
-      dot.setAttribute('cy',String(s.app==='browser'?4-8*tap:5))
-      dot.setAttribute('r',String(1+tap*(s.app==='video'?0.45:1.4)))
+      })[s.app]??'M0 -7Q1 -1 7 0Q1 1 0 7Q-1 1 -7 0Q-1 -1 0 -7Z'
+      if(lastIcon!==path){
+        lastIcon=path
+        icon.setAttribute('d',path)
+        if(wasActive&&screenMode==='active')iconFade.to(1,100,.55)
+      }
+      const reduced=screenFade.reduced, pulse=reduced?0:tap
+      shine.setAttribute('opacity',String(.09+.09*pulse))
+      dot.setAttribute('cx',String(!reduced&&s.app==='qq'&&sway>0?12:-12))
+      dot.setAttribute('cy',String(s.app==='browser'?4-8*pulse:5))
+      dot.setAttribute('r',String(1+pulse*(s.app==='video'?0.45:1.4)))
     }
     return kit.createBody(host,options)
   }}
 }
 
-// A sandboxed installed figure may only read its own files. A lease never carries notes, URLs or text.
-export function followSignal(asset,phone){
-  let next=0,reading=false,seen='',dismissed='',until=0
+// Only a short device label and palette may accompany a scene. No chat, notes or media.
+export function followSignal(asset,phone,profile){
+  const shenshen=profile?.kind==='shenshen'
+  let device,next=0,reading=false,seen='',dismissed='',until=0
   const life=new AbortController()
   function dismiss(){dismissed=seen;until=0}
   return {
-    dismiss,
+    dismiss,get device(){return device},
     step(){
       const now=Date.now()
       if(until&&now>=until){until=0;phone.close()}
@@ -84,14 +112,17 @@ export function followSignal(asset,phone){
           if(life.signal.aborted||!s||typeof s.id!=='string')return
           const same=seen===s.id
           seen=s.id
-          if(!s.id||typeof s.app!=='string'||!Object.hasOwn(apps,s.app)||!Number.isFinite(s.until)||s.until<=Date.now()){
+          const known=typeof s.app==='string'&&(Object.hasOwn(apps,s.app)||(shenshen&&['reels','game'].includes(s.app)))
+          if(!s.id||!known||!Number.isFinite(s.until)||s.until<=Date.now()){
             if(!same||until)phone.close()
             until=0
             return
           }
           if(dismissed===s.id)return
           const {phase,mode}=phone.state()
+          if(shenshen&&mode==='drag')return
           if(['drag','hidden','sleep'].includes(mode))return dismiss()
+          device=deviceInfo(s.device)
           until=s.until
           // Only a reset needs recovery. open() already waits for 350 ms of stillness.
           if(!same||phase==='rest')phone.open(s.app,'',true)

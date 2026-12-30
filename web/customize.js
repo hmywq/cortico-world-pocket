@@ -1,5 +1,8 @@
 import {tile,sortedApps,defaults} from './home.js'
 import {fileData} from './life.js'
+import pkg from '../package.json' with {type:'json'}
+
+export const phoneVersion='v'+pkg.version
 
 async function thumbnail(file){
  const image=new Image()
@@ -45,7 +48,12 @@ export function customization(ui,home){
    bind('#saveApp',async()=>{skin.names[id]=$('#appName').value.trim()||item.name;await update()})
    bind('#iconPick',()=>area.querySelector('[type=file]').click())
    area.querySelector('[type=file]').onchange=async e=>{
-     try{skin.icons[id]=await thumbnail(e.target.files[0]);await update()}catch(err){toast(err.message)}
+     try{
+       const file=e.target.files?.[0]
+       if(!file)return
+       skin.icons[id]=await thumbnail(file)
+       await update()
+     }catch(err){toast(err.message)}finally{e.target.value=''}
    }
    bind('#clearIcon',async()=>{delete skin.icons[id];delete skin.names[id];await update()})
    for(const [btn,offset] of [['prevIcon',-1],['nextIcon',1]]){
@@ -67,6 +75,7 @@ export function customization(ui,home){
    }
    bind('#hideIcon',async()=>{
      skin.hidden=hidden?skin.hidden.filter(a=>a!==id):[...skin.hidden,id]
+     if(!hidden&&slot>=0)skin.dock[slot]=null
      await update()
    })
    $('#slot').onchange=async e=>{
@@ -77,7 +86,7 @@ export function customization(ui,home){
    }
    bind('#resetSkin',async()=>{
      await home.save(defaults())
-     await life.setTheme({wall:'xingli',mode:'light'})
+     await life.setTheme({reset:true})
      style();toast('已恢复默认桌面')
    })
    drawIcons()
@@ -87,7 +96,7 @@ export function customization(ui,home){
    if(!current(key))return
    const rank=a=>['study','arcade'].includes(a.id)?-1:Number(a.installed)
    const cards=list.filter(i=>!i.system).sort((a,b)=>rank(a)-rank(b))
-   scene('应用商店','<section class="store"><div class="shopHero">'+icon('shopping-bag')+'<div><b>口袋手机 · v1.0.0</b><small>卸载保留数据，可随时装回</small></div></div>'+
+   scene('应用商店','<section class="store"><div class="shopHero">'+icon('shopping-bag')+'<div><b>口袋手机 · '+phoneVersion+'</b><small>卸载保留数据，可随时装回</small></div></div>'+
     '<button id="customApp">'+icon('plus')+' 添加自定义应用</button><form id="addWeb" hidden><input name="name" required maxlength="16" placeholder="应用名称"><input type="url" required name="url" placeholder="公开网页 https://…">'+
     '<div class="row"><select name="icon" aria-label="图标"><option value="globe-2">地球</option><option value="heart">爱心</option><option value="compass">指南针</option><option value="smile">笑脸</option><option value="sparkles">星光</option></select><button type="button" id="webIcon">选图</button>'+fileInput+'<button class="primary">添加</button></div></form>'+
     '<div class="row"><b>功能中心</b><small>已安装 '+cards.filter(a=>a.installed).length+' 个</small></div>'+

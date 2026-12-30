@@ -1,13 +1,13 @@
 import {notesView} from './notes.js'
 import {companionView} from './buddy.js'
 import {arcadeView} from './arcade.js'
-import {shell} from './shell.js'
+import {shell,focusControls,focusSetting} from './shell.js'
 import {inboxView} from './inbox.js'
 import {interestsView} from './interests.js'
 import {rhythmView} from './rhythm.js'
 import {duel} from './sticker-tools.js'
 import {homeScreen} from './home.js'
-import {customization} from './customize.js'
+import {customization,phoneVersion} from './customize.js'
 import {cinemaView} from './cinema.js'
 import {browserView} from './browser.js'
 import {lifeView} from './life.js'
@@ -28,16 +28,16 @@ function tick(){
  setTimeout(tick,60000-Date.now()%60000)
 }
 tick()
-const reduced=()=>window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+const reduced=()=>!!view.ownerDocument.defaultView.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 const title=id=>id==='home'?'主屏幕':installed.find(app=>app.id===id)?.name??'应用'
 const elastic='cubic-bezier(.22,1.35,.32,1)'
-const smooth='cubic-bezier(.23,1,.32,1)'
+const smooth='cubic-bezier(.22,1,.36,1)'
 const icon=name=>'<i data-lucide="'+name+'"></i>'
 const drawIcons=()=>icons(root)
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'})[c])
 const date=ms=>new Date(ms).toLocaleString('zh-CN',{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit',hour12:false})
 const time=ms=>new Date(ms).toLocaleTimeString('zh-CN',{hour:'2-digit',minute:'2-digit',hour12:false,timeZone:'Asia/Shanghai'})
-let active='home',phone={phase:'rest',held:false},pinned=detached,noticeTimer,version=0,screenKey=0
+let active='home',phone={phase:'rest',held:false},folded=false,pinned=detached,noticeTimer,version=0,screenKey=0
 let interaction=0,latest=0
 const activity=view.ownerDocument.createElement('div')
 activity.className='activity'
@@ -68,11 +68,15 @@ function touchPoint(x,y,pet=false){
  const anim=dot.animate([{opacity:1},{opacity:1,offset:.43},{opacity:0}],{duration:quick?290:pet?740:380})
  anim.oncancel=anim.onfinish=()=>dot.remove()
 }
+let launchPoint
 screen.addEventListener('pointerdown',e=>{
  const btn=e.target.closest('button')
  if(btn&&!btn.disabled){
+   if(btn.matches('[data-open],[data-tab],#up,#device,.gesture')){
+     const r=view.getBoundingClientRect()
+     launchPoint={at:performance.now(),origin:(e.clientX-r.left)+'px '+(e.clientY-r.top)+'px'}
+   }
    touchPoint(e.clientX,e.clientY)
-   animate(btn.querySelector('.tile'),[{transform:'scale(.93)'},{transform:'scale(1.08,.96)'},{transform:'none'}],255)
  }
 },{passive:true})
 function highlight(label,selector){
@@ -100,9 +104,9 @@ function welcome(){
  if(reduced())return
  $('.boot')?.remove()
  const boot=view.ownerDocument.createElement('div');boot.className='boot'
- boot.innerHTML=icon('orbit')+'<strong data-name>'+esc(deviceName)+'</strong>'
+ boot.innerHTML=life.emblem()+'<strong data-name>'+esc(deviceName)+'</strong>'
  screen.append(boot);drawIcons()
- const anim=boot.animate([{opacity:1,transform:'scale(.97)'},{opacity:1,transform:'scale(1)',offset:.6},{opacity:0,transform:'translateY(-12px)'}],{duration:660})
+ const anim=boot.animate([{opacity:1,transform:'scale(.97)'},{opacity:1,transform:'scale(1)',offset:.6},{opacity:0,transform:'translateY(-12px)'}],{duration:275,easing:smooth})
  anim.oncancel=anim.onfinish=()=>boot.remove()
 }
 if(!desktop&&!detached)for(const name of ['pointerdown','input','wheel','keydown'])root.addEventListener(name,()=>{
@@ -137,6 +141,15 @@ function editPin(next){
  $('#pin').setAttribute('aria-pressed',String(pinned))
  $('#pin span').textContent=pinned?'已固定':'固定'
 }
+let cinema
+const focus=focusControls(root,api,bind,state=>{takeLabel();cinema?.quiet(state.quiet)})
+const backstage=()=>phone.held&&focus.state().quiet&&phone.phase!=='putting'
+const takeover=()=>folded&&phone.phase!=='rest'&&phone.phase!=='putting'||backstage()
+function takeLabel(){
+ const label=takeover()?'展开接管':browser.watching?'关闭播放':phone.phase==='rest'||phone.phase==='putting'?'掏出手机':'放回手机'
+ const span=$('#take span')
+ if(span.textContent!==label)span.textContent=label
+}
 function phoneUpdate(state){
  if(state.phase==='drawing'&&!phone.held&&!desktop){
    welcome()
@@ -148,17 +161,30 @@ function phoneUpdate(state){
  phone=state
  $('#phase').textContent=phases[state.phase]
  $('#measure').textContent=state.line||((state.held?'正在使用':'手机休眠')+' · '+($('#body')?.dataset.engine??'本地模式'))
- $('#take span').textContent=browser.watching?'关闭播放':state.phase==='rest'||state.phase==='putting'?'掏出手机':'放回手机'
+ takeLabel()
  onState(state)
 }
-function scene(label,content,direction=1){
+let sceneMotion,lastScene
+function scene(label,content,direction){
  $('#title').textContent=label
  view.innerHTML=content;view.scrollTop=0;drawIcons()
- if(direction)animate(view,[{transform:'scale('+(direction===1?.945:1.035)+')',opacity:.25},{transform:'none',opacity:1}],220)
+ const changed=lastScene!==screenKey
+ if(content.includes('class="skeleton"'))return
+ lastScene=screenKey
+ if(changed&&direction!==0){
+   sceneMotion?.cancel()
+   const back=active==='home'
+   sceneMotion=animate(view,[{transform:back?'translateY(-4px) scale(1.015)':'translateY(5px) scale(.968)',opacity:.55},
+     {transform:'none',opacity:1}],back?172:222)
+ }
 }
 function openTab(tab,manual=true,picks){
  if($('.curtain')||!['home',...installed.map(i=>i.id)].includes(tab))return
- if(active==='cinema'&&tab!=='cinema')cinema.release()
+ if(!picks&&active==='cinema'&&tab==='cinema'&&cinema.visible())return
+ cinema.hide()
+ sceneMotion?.cancel()
+ view.style.transformOrigin=manual&&launchPoint&&performance.now()-launchPoint.at<750?launchPoint.origin:'50% 45%'
+ launchPoint=undefined
  companion.leave()
  stickers.disconnect()
  const key=++screenKey
@@ -166,7 +192,6 @@ function openTab(tab,manual=true,picks){
  life.pageChange(tab)
  activity.textContent=''
  $('#up').hidden=tab==='home'
- bind('#up',()=>openTab('home'))
  for(const item of root.querySelectorAll('nav button'))item.setAttribute('aria-current',String(item.dataset.tab===tab))
  if(manual&&!detached&&!picks?.bvid)void api('preview-app',{app:tab}).catch(e=>toast(e.message))
  $('#source').textContent=({home:lab?'隔离沙盒':'本机手机',clock:'原生闹钟',notes:'临时便签 · 不写入记忆',browser:'手机浏览',memory:'原生记忆与交接',about:'设备名称'})[tab]??title(tab)
@@ -185,12 +210,13 @@ async function studyPage(key){
  companion.study('')
 }
 async function aboutPage(){
- const models=['iPhone 17 Pro','小米 15 Ultra','红米 K90','iQOO 15','星海 Pro']
- scene('桌面与本机','<button id="visits">'+icon('moon')+' 主动逛手机与勿扰 '+icon('chevron-right')+'</button><button id="interests">'+icon('heart')+' 她的兴趣 '+icon('chevron-right')+'</button><section id="companionPrefs" class="glass"></section><section class="glass" id="walls"></section><section id="personal" class="customize"></section><div class="deviceCard">'+icon('orbit')+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 v1.1.0 · Windows</small></div>'+
+ const common=['iPhone 17 Pro','小米 15 Ultra','红米 K90']
+ const models=data.preset==='sushifish'?['鲸海 Pro','深海 Ultra',...common]:[...common,'iQOO 15','星海 Pro']
+ scene('桌面与本机',focusSetting()+'<button id="visits">'+icon('moon')+' 主动逛手机与勿扰 '+icon('chevron-right')+'</button><button id="interests">'+icon('heart')+' 她的兴趣 '+icon('chevron-right')+'</button><section id="companionPrefs" class="glass"></section><section class="glass" id="walls"></section><section id="personal" class="customize"></section><div class="deviceCard">'+life.emblem()+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 '+phoneVersion+' · Windows</small></div>'+
   '<form id="rename"><label>名称或型号<input name="name" maxlength="32" required value="'+esc(deviceName)+'"></label>'+
   '<div class="models" role="group" aria-label="快捷型号">'+models.map(name=>'<button type="button" data-model="'+name+'">'+name+'</button>').join('')+'</div>'+
   '<button class="primary" type="submit">'+icon('check')+' 保存名称</button></form>')
- life.wallpaper();custom.style();void companion.refresh()
+ focus.mount();life.wallpaper();custom.style();void companion.refresh()
  bind('#interests',()=>interestsView(ui,aboutPage))
  bind('#visits',()=>rhythmView(ui,aboutPage))
  const form=$('#rename')
@@ -243,7 +269,7 @@ async function demoAlarm(a={}){
    await clockPage(screenKey,data)
  }else toast('已核对沙盒闹钟')
 }
-life=lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,openTab,current:key=>key===screenKey,animate})
+life=lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,openTab,current:key=>key===screenKey,animate,hasApp:id=>installed.some(app=>app.id===id)})
 const stickers=stickerView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,highlight,current:key=>key===screenKey})
 const qq=qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate})
  const data=await api('state')
@@ -260,12 +286,14 @@ const qq=qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate})
      bubble.id='liveBubble';bubble.setAttribute('role','status')
      $('.appbar').after(bubble)
    }
+   if(label&&bubble.textContent!==label)animate(bubble,[{opacity:.4,transform:'translateY(3px)'},{opacity:1,transform:'none'}],155)
    bubble.hidden=!label
    bubble.textContent=label||''
  }
  live(data.activity)
  await life.init(data)
  const ui={$,root,api,view,desktop,life,screen,tool,esc,icon,drawIcons,scene,bind,toast,openTab,animate,
+   quiet:()=>focus.state().quiet,mirror:!desktop&&!detached,
    current:k=>k===screenKey,apps:()=>installed,rev:()=>version,revision:n=>version=n,rename:()=>setDevice(deviceName)}
  const companion=ui.companion=companionView(ui)
  const notes=notesView(ui,editPin,date),memoryPage=memoryView(ui),arcade=arcadeView(ui)
@@ -273,32 +301,34 @@ const qq=qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate})
  const shellUI=shell(ui,data),home=homeScreen(ui),custom=customization(ui,home)
  const inbox=inboxView(ui),qqPage=inbox.open
  if(data.unread)inbox.badge(data.unread)
- const cinema=cinemaView(ui,shellUI)
+ cinema=cinemaView(ui,shellUI)
+ focus.update(data.focusGuard);focus.mount()
  await home.load()
  function navigation(){
-   const nav=[['home','house','首页'],...installed.filter(a=>['clock','notes','browser','memory'].includes(a.id)).map(a=>[a.id,a.icon,a.id==='browser'?'浏览':a.name])]
+   const nav=[['home','house','主屏幕'],...installed.filter(a=>['clock','notes','browser','memory'].includes(a.id)).map(a=>[a.id,a.icon,a.id==='browser'?'浏览':a.name])]
    $('nav').innerHTML=nav.map(([id,ic,name])=>'<button data-tab="'+id+'">'+icon(ic)+esc(name)+'</button>').join('')
    for(const [id] of nav)bind('[data-tab="'+id+'"]',()=>openTab(id))
    drawIcons()
  }
  navigation()
+ $('#up').setAttribute('aria-label','返回主屏幕')
+ $('#up').title='返回主屏幕'
+ bind('#up',()=>openTab('home'))
  bind('#device',()=>openTab('about'))
  bind('#help',()=>$('#guide').showModal())
  bind('#pin',async()=>{editPin(!pinned);await api('pin',{pin:pinned})})
  bind('#take',async()=>{
-   if(browser.watching)await tool('act',{op:'close'})
+   if(takeover())await api('window',{command:'unfold'})
+   else if(browser.watching)await tool('act',{op:'close'})
    else if(phone.phase==='rest'||phone.phase==='putting')await tool('act',{op:'open'})
    else await tool('act',{op:'close'})
  })
  bind('#demo',()=>demoAlarm())
  bind('#write',async()=>{await api('demo-write');toast('已模拟原生记忆动作')})
  editPin(pinned);drawIcons()
- version=data.rev;phoneUpdate(data.phone)
+ version=data.rev;folded=!!data.desktop?.folded;phoneUpdate(data.phone)
 if(desktop)editPin(data.phone.pinned)
-if(desktop){
- animate(screen,[{transform:'translateY(24px) scale(.94)',opacity:.55},{transform:'none',opacity:1}],275,elastic)
- if(!data.qq&&!data.badge?.star)welcome()
-}
+if(desktop&&!data.qq&&!data.badge?.star&&!focus.state().quiet&&!folded)welcome()
 const isEditing=()=>!!$('.match,.pairing:focus-within,#minutes:focus,#edit, #memoryDetail, .curtain, .stickerHead.selecting, #rename input:focus,.store input:focus,.customize input:focus,.cinema input:focus,.visits,.inbox:focus-within')||!!$('#taste,#newList:focus-within')||!!$('#qqText')?.value||!!$('#rename')&&$('#rename input').value!==deviceName
 async function follow(e){
  if(!e||e.sequence<=latest||detached)return
@@ -336,8 +366,11 @@ listen(e=>{
   browser.event(e)
   if(e.type==='apps'){
     installed=e.apps;navigation()
+    if(!installed.some(app=>app.id==='cinema'))cinema.release(false)
     if(active==='home'||!installed.some(a=>a.id===active))void openTab('home',false)
   }
+  if(e.type==='focusGuard')focus.update(e.focusGuard)
+  if(e.type==='window-state'&&typeof e.folded==='boolean'){folded=e.folded;takeLabel()}
   if(e.type==='phone')phoneUpdate(e.state)
   if(e.type==='video')phoneUpdate(phone)
   if(e.type==='receipt')showReceipt(e)

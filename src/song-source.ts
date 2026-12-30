@@ -7,7 +7,7 @@ const track=z.object({bvid:trackId,title:z.string().min(1).max(160),author:z.str
   artwork:z.string().max(400).optional(),restricted:z.boolean().optional()})
 export type Track=z.infer<typeof track>
 export const normal=(s:string)=>s.normalize('NFKC').toLowerCase().replace(/[^\p{L}\p{N}]/gu,'')
-const terms=(q:string)=>q.split(/[\s·《》-]+/).map(normal).filter(Boolean)
+export const terms=(q:string)=>q.split(/[\s·《》-]+/).map(normal).filter(Boolean)
 const notSong=/教程|教学|翻弹|伴奏|纯人声提取|合集|串烧|盘点|解说|歌单|小时|鬼畜|二创|整活|串讲|混剪|剪辑|填词|恶搞|吐槽|游戏实况|reaction|访谈|翻译|考古|karaoke|playlist|instrumental|修复版?对比|故事背景|解析|扒谱|卡点|仿唱|时隔|爷青回|听说|变速|加速|慢速|remix|ai翻唱/
 export function rank(q:string,items:unknown[]){
   const words=terms(q)
@@ -46,6 +46,27 @@ export function parseSongs(q:string,input:unknown){
   }
   return [...out.values()].sort((a,b)=>Number(words.includes(normal(b.title)))-Number(words.includes(normal(a.title)))).slice(0,12)
 }
+export function parseLyrics(text:string){
+  const limit=500,lines:{start:number,line:string}[]=[]
+  for(const raw of text.split('\n',limit)){
+    let body=raw.trim()
+    const starts:number[]=[]
+    // 只展开行首连续的时间戳，展开后的总句数也受限。
+    while(body.startsWith('[')){
+      const m=/^\[(\d{1,3}):([0-5]?\d(?:\.\d+)?)\]\s*/.exec(body)
+      if(!m)break
+      if(lines.length+starts.length<limit)starts.push(Number(m[1])*60+Number(m[2]))
+      body=body.slice(m[0].length)
+    }
+    if(!starts.length||!body||/^(?:\[[a-z]+:[^\]]*\]\s*)+$/i.test(body))continue
+    const line=body.slice(0,90)
+    for(const start of starts)lines.push({start,line})
+    if(lines.length===limit)break
+  }
+  lines.sort((a,b)=>a.start-b.start)
+  return lines.map((l,i)=>({...l,end:lines[i+1]?.start??l.start+6}))
+}
+
 export class SongSource{
   constructor(private client=new PublicClient()){}
   private async json(path:string,signal:AbortSignal){
@@ -76,10 +97,6 @@ export class SongSource{
   async lyrics(id:string,signal:AbortSignal){
     if(!/^ne:[1-9]\d{0,14}$/.test(id))return []
     const data=await this.json('song/lyric?lv=1&tv=-1&kv=-1&id='+id.slice(3),signal)
-    const lines=String(data.lrc?.lyric??'').split('\n').slice(0,500).flatMap(l=>{
-      const m=/^\[(\d{1,3}):(\d{1,2}(?:\.\d+)?)\](.+)$/.exec(l)
-      return m?[{start:Number(m[1])*60+Number(m[2]),line:m[3].trim().slice(0,90)}]:[]
-    })
-    return lines.map((l,i)=>({...l,end:lines[i+1]?.start??l.start+6}))
+    return parseLyrics(String(data.lrc?.lyric??''))
   }
 }

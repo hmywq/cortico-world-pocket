@@ -84,19 +84,27 @@ export class GameRegistry{
     if(data.cells.length%game.columns||data.disabled?.some(i=>i>=data.cells.length))throw Error('棋盘尺寸无效')
     return data
   }
+  private fail(message:string):never{
+    this.clear();this.notify()
+    throw Error(message+'，已返回大厅')
+  }
   start(id:string){
     const game=this.games.get(id)
     if(!game||this.playing)throw Error('请先回大厅选择有效游戏')
-    const run=game.start(),view=this.validate(game,run.view())
-    if(view.result)throw Error('开局状态无效')
-    this.current={game,run,view,id:randomUUID(),moves:0}
+    try{
+      const run=game.start(),view=this.validate(game,run.view())
+      if(view.result||typeof run.move!=='function')throw Error('开局状态无效')
+      this.current={game,run,view,id:randomUUID(),moves:0}
+    }catch{this.fail('小游戏开局失败')}
   }
   move(cell:number,version:number,id:string){
     const c=this.current
     if(!c||c.id!==id||version!==c.moves+1||c.view.result||!Number.isInteger(cell)||cell<0||
       cell>=c.view.cells.length||c.view.disabled?.includes(cell))throw Error('请核对棋盘')
-    c.run.move(cell)
-    c.view=this.validate(c.game,c.run.view());c.moves++
+    try{
+      c.run.move(cell)
+      c.view=this.validate(c.game,c.run.view());c.moves++
+    }catch{this.fail('小游戏运行异常')}
     if(c.view.result)this.record(c.game.name,c.view.result)
   }
 }

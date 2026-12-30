@@ -129,7 +129,8 @@ export class Reader {
   }
   async musicVideos(q:string,signal:AbortSignal){
     this.bili??=new (await import('./surf/bili.ts')).BiliClient()
-    const op=this.client.operation({requestTimeoutMs:5000,maxDownloadBytes:1400000},signal)
+    // A cold search can include guest setup, navigation metadata and the two search scopes.
+    const op=this.client.operation({requestTimeoutMs:8000,maxDownloadBytes:1400000},signal)
     try{
       const page=await this.bili.search(q,1,op,true)
       return page.units.flatMap(u=>u.kind==='result'?[u.value]:[])
@@ -216,7 +217,7 @@ export class Reader {
             target=source.url;saved=source.pdf
           }else{
             const {cursor,key}=this.cache.pageCursor(a.pageRef,a.cursor,config)
-            return this.page(cursor,key,a.kind)
+            return this.page(cursor,key,a.kind,a.offset)
           }
         }
         return store(await documentPage(target!,a,op,visual,saved))
@@ -281,8 +282,10 @@ export class Reader {
     const projection=pack(take,lo)
     if(!fits(take,lo)||!projection.text&&take===start&&(start<rows.length||at<body.length))throw Error('单条材料过大，无法继续阅读')
     const partText=body.slice(at,at+24000).replace(/\[(?:L\d*)?$|[\ud800-\udbff]$/,'')
+    // The panel and the shorter model projection stop at different positions in this snapshot.
+    const next=at+partText.length<body.length?at+partText.length:undefined
     return {...meta,...linked(partText,links),items:rows.slice(start),offset:at,
-      next:at+partText.length<body.length?at+partText.length:undefined,
+      next,nextCursor:next==null?undefined:after(row,next),
       more:!linkedPage&&m.nextBatch!=null?batch:undefined,projection,attachment:image}
   }
 }
