@@ -25,6 +25,9 @@ sealed partial class PocketPhone {
         if(core!=null)core.IsMuted=Quiet;
         if(Quiet&&browser!=null)browser.Silence();
         Report(new {type="focus",reason=focus.Reason,quiet=Quiet,enabled=focus.Enabled});
+        // A normal work sample can mute immediately without cutting the final frames of a user fold.
+        // A fullscreen, presentation or unknown sample must remove every surface immediately.
+        if(!take&&folded&&frames.Enabled&&transition=="fold"&&focus.HandleAllowed)return;
         if(Quiet){
             folded=true;
             Park();PublishBounds();
