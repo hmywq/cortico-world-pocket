@@ -6,6 +6,7 @@ import {createHash} from 'node:crypto'
 // Each reviewed public art asset is bound to its path and exact bytes.
 const approvedArt=new Map([
  ['assets/wallpapers/xingli.webp','d5986864134cfc4a4839b9d7de28758e83fb32ef88b7c9c7fbe4b472a10ca801'],
+ ['assets/wallpapers/sushifish.webp','f68a50a5657c9f1dbebcce485a140dd446d20618fb20a663e26f9edd13d17a92'],
  ['assets/home.png','814053a9e66f0a0073a53f3dfab398a630f22dcb0d8a16809124ba8bdbd18796'],
  ['assets/night.png','2153be7f004638495fb5bf0ca82870c5acfbeebcbc0b82308b3816fb9adf78a0'],
  ['assets/album.png','83cec2210d15781537a5794ff5fde5e99091017ba34c5a9077c2e43dbeb84293']

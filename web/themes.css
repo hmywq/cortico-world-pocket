@@ -10,8 +10,24 @@
 }
 .screen[data-wall=sushifish] .wallArt{display:none}
 .screen[data-wall=sushifish] .wall:before,.swatches [data-wall=sushifish] i{
- background:var(--fish-portrait) center/cover no-repeat,var(--coast)
+ background:var(--fish-portrait) 45% 37%/cover no-repeat,var(--coast)
 }
+.swatches [data-wall=sushifish] i{background-position:45% 28%,center,center,center}
+/* Leave room for the face without changing icon order, hit targets or saved Dock slots. */
+.screen[data-app=home][data-wall=sushifish] #view .appgrid{row-gap:clamp(8px,1.8cqh,14px)}
+.screen[data-app=home][data-wall=sushifish] #view .appgrid:before{content:"";grid-column:2/span 2;grid-row:1/span 2;pointer-events:none}
+.screen[data-app=home][data-wall=sushifish] #buddySlot[hidden]+.appgrid:before{grid-row:2/span 2}
+@container (aspect-ratio < 6/5){
+ .screen[data-app=home][data-wall=sushifish] #view .appgrid .tile{width:clamp(34px,18cqh - 74px,54px)}
+ .screen[data-app=home][data-wall=sushifish] #view .appgrid [data-launch]{gap:5px}
+}
+@container (min-aspect-ratio:6/5){
+ .screen[data-wall=sushifish]>.wall:before{background-position:45% 29%,center,center,center}
+ .screen[data-app=home][data-wall=sushifish] #view .appgrid{grid-template-columns:repeat(7,minmax(0,1fr))}
+ .screen[data-app=home][data-wall=sushifish] #view .appgrid:before{grid-column:3/span 2}
+}
+.screen[data-wall=sushifish] #view .customize .wallSample{height:158px;align-items:end;padding-bottom:8px}
+.screen[data-wall=sushifish] .wallSample .wall:before{background-position:45% 41%,center,center,center}
 .screen[data-wall=sushifish] .wall:before{content:"";position:absolute;inset:0;filter:blur(var(--fog))}
 .screen[data-wall=sushifish] .wall:after{
  background:linear-gradient(#051e3c5c,transparent 34%,transparent 62%,#04162b80),radial-gradient(ellipse,transparent 36%,rgb(3 18 40 / var(--shade)))
