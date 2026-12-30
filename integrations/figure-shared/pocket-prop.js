@@ -4,7 +4,7 @@ const profiles = new Map([
   ['gemini-pet', { kind:'frames' }],
   ...['coo','kitten','whale'].map(id => [id, { kind:'bubble' }])
 ])
-export const profileFor = id => profiles.get(id) ?? { kind:'bubble' }
+export const profileFor = id => profiles.get(id) ?? { kind:/^shenshen(?:-|$)/.test(id)?'shenshen':'bubble' }
 export const delay = { settle:350, draw:260, put:200, use:90000 }
 export const phases = { rest:'已收起', waiting:'等待停稳', drawing:'掏出手机', using:'正在操作', putting:'收起手机' }
 export const apps = { home:'口袋手机', study:'口袋书房', arcade:'口袋游乐厅', clock:'闹钟', notes:'便签', browser:'浏览器', video:'一起看', cinema:'小电视', store:'应用商店', memory:'原生记忆', qq:'消息', stickers:'表情', album:'相册', music:'听歌', footprint:'足迹', starpost:'星邮', about:'本机' }

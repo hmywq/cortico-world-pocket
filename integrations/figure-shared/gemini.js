@@ -68,7 +68,8 @@ export function geminiKit(kit,base,state) {
 }
 
 // A sandboxed installed figure may only read its own files. A lease never carries notes, URLs or text.
-export function followSignal(asset,phone){
+export function followSignal(asset,phone,profile){
+  const shenshen=profile?.kind==='shenshen'
   let next=0,reading=false,seen='',dismissed='',until=0
   const life=new AbortController()
   function dismiss(){dismissed=seen;until=0}
@@ -84,13 +85,15 @@ export function followSignal(asset,phone){
           if(life.signal.aborted||!s||typeof s.id!=='string')return
           const same=seen===s.id
           seen=s.id
-          if(!s.id||typeof s.app!=='string'||!Object.hasOwn(apps,s.app)||!Number.isFinite(s.until)||s.until<=Date.now()){
+          const known=typeof s.app==='string'&&(Object.hasOwn(apps,s.app)||(shenshen&&['reels','game'].includes(s.app)))
+          if(!s.id||!known||!Number.isFinite(s.until)||s.until<=Date.now()){
             if(!same||until)phone.close()
             until=0
             return
           }
           if(dismissed===s.id)return
           const {phase,mode}=phone.state()
+          if(shenshen&&mode==='drag')return
           if(['drag','hidden','sleep'].includes(mode))return dismiss()
           until=s.until
           // Only a reset needs recovery. open() already waits for 350 ms of stillness.

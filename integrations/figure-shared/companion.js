@@ -8,11 +8,13 @@ export async function attachXingli(base,opts,makeFigure,external) {
 export async function attachBody(id,base,opts,makeFigure,external) {
   const {host,kit}=opts
   const profile=profileFor(id)
-  const prop=profile.kind==='frames'?null:mountProp(host.root,profile)
+  const shenshen=profile.kind==='shenshen'
+  const prop=shenshen?(await import('./shenshen.js')).mountShenshen(kit,host.root,base)
+    :profile.kind==='frames'?null:mountProp(host.root,profile)
   let lastStatus=null, lastMode='',stageState,body,held=false, priorStill=false,airborne=false
   const own=!external && createPhone(s=>{stageState=s;drawProp()})
   const current=()=>external?external():stageState??own.state()
-  const signal=own && opts.asset && base.pathname?.endsWith('-pocket/') ? followSignal(opts.asset,own) : null
+  const signal=own && opts.asset && base.pathname?.endsWith('-pocket/') ? followSignal(opts.asset,own,profile) : null
   const pose=animatePose(current,()=>performance.now())
   if(profile.kind==='rig'){
     const figure=await makeFigure(base,{...opts,kit:poseKit(kit,pose)})
@@ -24,7 +26,8 @@ export async function attachBody(id,base,opts,makeFigure,external) {
     body=kit.createBody(host,{figure})
   }else{
     // Delegate with the original receiver. API 2 allows immutable bodies and optional methods.
-    const source=await makeFigure(base,profile.kind==='frames'?{...opts,kit:geminiKit(kit,base,current)}:opts)
+    const adapter=shenshen?prop.kit:profile.kind==='frames'?geminiKit(kit,base,current):kit
+    const source=await makeFigure(base,{...opts,kit:adapter})
     body={get z(){return source.z},words:source.words}
     for(const name of ['toStage','travelTarget','layout','step','do','set','resize','walk','move','stopWalk','pointer','drop','place','shift','cue','talk','setScheme','dispose']){
       if(typeof source[name]==='function')body[name]=source[name].bind(source)
@@ -34,11 +37,11 @@ export async function attachBody(id,base,opts,makeFigure,external) {
   function drawProp(){
     if(!body)return
     const s=current(), l=body.layout()
-    const active=s.held && l && !mobile(l.mode??'idle') && !l.pressing
+    const active=s.held && l && !mobile(l.mode??'idle') && !l.pressing && (!shenshen||(!airborne&&s.phase!=='putting'))
     if(active!==held) {held=active;set({still:held||priorStill})}
     if(!prop)return
     if(!active){prop.update({...s,held:false},0,0);return}
-    if(profile.kind==='bubble'){
+    if(shenshen||profile.kind==='bubble'){
       const {W,H}=host.bounds()
       const x=l.bubble?.x??l.x??W/2,y=l.bubble?.y??l.box?.y??H/2
       prop.update(s,Math.min(W-78,Math.max(78,x)),Math.max(40,y-6))
@@ -82,7 +85,8 @@ export async function attachBody(id,base,opts,makeFigure,external) {
       if(own&&key==='do'&&first==='pocket'){if(!own.state().owned)own.open('home');return true}
       if(own&&key==='do'&&first==='pocketoff'){signal?.dismiss();own.close();return true}
       if((key==='place'||key==='shift')&&minorPlacement(key,args))return call(...args)
-      if(key==='pointer'&&first==='down'||key==='drop'||key==='do'&&first==='sleep')signal?.dismiss()
+      const touched=(key==='pointer'&&first==='down')||key==='drop'
+      if((touched&&!shenshen)||(key==='do'&&first==='sleep'))signal?.dismiss()
       if(key==='pointer'?first==='down':key!=='do'||['walk','run','sleep','jump','dance','hop'].includes(first))interrupt()
       return call(...args)
     }
@@ -96,7 +100,7 @@ export async function attachBody(id,base,opts,makeFigure,external) {
       const l=body.layout()
       const mode=l?.pressing?'drag':airborne?'air':l?.mode??'idle'
       if(lastMode!==mode){
-        if(['drag','sleep','hidden'].includes(mode))signal?.dismiss()
+        if((mode==='drag'&&!shenshen)||mode==='sleep'||mode==='hidden')signal?.dismiss()
         lastMode=mode;own.pose(mode)
       }
     }
