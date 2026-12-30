@@ -129,7 +129,8 @@ export class Reader {
   }
   async musicVideos(q:string,signal:AbortSignal){
     this.bili??=new (await import('./surf/bili.ts')).BiliClient()
-    const op=this.client.operation({requestTimeoutMs:5000,maxDownloadBytes:1400000},signal)
+    // A cold search can include guest setup, navigation metadata and the two search scopes.
+    const op=this.client.operation({requestTimeoutMs:8000,maxDownloadBytes:1400000},signal)
     try{
       const page=await this.bili.search(q,1,op,true)
       return page.units.flatMap(u=>u.kind==='result'?[u.value]:[])

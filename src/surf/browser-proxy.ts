@@ -1,6 +1,6 @@
 import { createServer, request } from 'node:http';
 import type { Socket } from 'node:net';
-import { validatePublicUrl, type ReadOperation } from './network.ts';
+import { ReadError, validatePublicUrl, type ReadOperation } from './network.ts';
 
 /** HTTPS stays encrypted between Chromium and the origin; DNS and sockets belong to one read. */
 export async function createBrowserProxy(operation: ReadOperation) {
@@ -34,7 +34,7 @@ export async function createBrowserProxy(operation: ReadOperation) {
   server.on('connection', track);
   server.on('connect', (incoming, downstream, head) => {
     void (async () => {
-      if (!/^[a-z\d.-]+:443$/i.test(incoming.url ?? '')) throw Error();
+      if (!/^[a-z\d.-]+:443$/i.test(incoming.url ?? '')) throw new ReadError('address_denied', '目标地址或端口不允许。');
       const upstream = track(await operation.connect(`https://${incoming.url}`));
       if (downstream.destroyed) { upstream.destroy(); return; }
       downstream.once('close', () => upstream.destroy());
@@ -43,7 +43,11 @@ export async function createBrowserProxy(operation: ReadOperation) {
       if (head.length) upstream.write(head);
       downstream.pipe(upstream);
       upstream.pipe(downstream);
-    })().catch(() => downstream.destroy());
+    })().catch(error => {
+      if (downstream.destroyed || !downstream.writable) return;
+      if (!(error instanceof ReadError) || error.kind !== 'address_denied') return downstream.destroy();
+      downstream.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\nContent-Length: 0\r\n\r\n', () => downstream.destroy());
+    });
   });
   const abort = () => { for (const socket of sockets) socket.destroy(); };
   operation.signal.addEventListener('abort', abort, { once: true });

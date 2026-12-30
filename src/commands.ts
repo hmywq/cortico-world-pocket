@@ -9,6 +9,7 @@ import {biliHome,bookmarkAction,bookmarkPage,openBookmark,playerUrl,videoUrl} fr
 import {receipt} from './reader.ts'
 import {estimateTokens} from './surf/snapshots.ts'
 import {appPage,backgroundQuiet,explainEmpty,menuCap} from './menu.ts'
+import {correction,selection} from './guide.ts'
 import type {Args,Payload,PocketSession} from './session.ts'
 
 export type Api='act'|'read'|'app'
@@ -27,6 +28,10 @@ async function screen(session:PocketSession,signal:AbortSignal):Promise<Payload>
   if(id==='qq')return {ok:true,app:id,actions:builtin.actions,unread:session.inbox.privacy?0:session.inbox.unread,
     hint:'手机未读只计数。用 QQ 原生 qq_inbox 查收、qq_send 回复，无需重复发送。'}
   if(id==='memory')return {ok:true,app:id,actions:builtin.actions,mode:'主人面板查改，桌宠沿用原生记忆工具'}
+  if(id==='music'&&session.music){
+    const {status,seconds,source,muted}=session.music.state()
+    return {ok:true,app:id,actions:builtin.actions,status,seconds,source,muted}
+  }
   const video=id==='browser'?session.progress():null
   if(video)return {ok:true,app:id,video:session.ctx.cfg.hidePrivate?{title:'视频'}:{...video,title:video.title.slice(0,30)},cowatch:session.together.state().mode,
     actions:{...session.apps.has('album')?{capture:'保存到相册'}:{},watch:'当前帧',cowatch:'on=false',bookmark:'do:save/remove/list',...(session.mobile?{wide:'on',snapshot:'编号',tap:'id',leave:'退出网页'}:{close:'关闭播放'})}}
@@ -146,6 +151,8 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
     }else if(args.kind==='cinema'){
       if(!session.apps.has('cinema'))throw Error('应用未安装')
       result=await session.cinema.action(args,signal)
+      if(['search','list'].includes(String(args.do))&&Array.isArray(result.items))
+        Object.assign(result,selection('cinema',result.items))
       cap=650
     }else if(args.kind==='set_wallpaper'){
       const a=z.strictObject({kind:z.literal('set_wallpaper'),wall}).parse(args)
@@ -204,13 +211,15 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
       if(['sleep','hidden','drag'].includes(session.phone.state().mode)&&!['stop','pause'].includes(op))throw Error('请在桌宠停稳后打开')
       session.present('music')
       const data=await session.music!.run({op,...params},signal)
-      session.send({type:'songs',search:op==='search',list:params.list??params.name})
+      session.send({type:'songs',search:op==='search',searchSource:data.searchSource,list:params.list??params.name})
       const selected=data.playlists.find(x=>x.name===params.list)
       const rows=op==='search'?data.results:params.from==='local'?data.local:selected?.items??data.favorites
       cap=500
-      result={ok:true,status:data.status,mode:data.mode,source:data.source,hint:data.hint,
-        lists:data.playlists.map(l=>l.name),items:rows.filter(t=>!session.ctx.cfg.hidePrivate||!t.bvid.startsWith('local:')).map(({title,bvid,author,duration,restricted})=>
-          ({bvid,title:title.slice(0,28),author:author.slice(0,24),duration,...restricted?{restricted:true}:{}}))}
+      const items=rows.filter(t=>!session.ctx.cfg.hidePrivate||!t.bvid.startsWith('local:')).map(({title,bvid,author,duration,restricted})=>
+        ({bvid,title:title.slice(0,28),author:author.slice(0,24),duration,...restricted?{restricted:true}:{}}))
+      result={ok:true,status:data.status,seconds:data.seconds,muted:data.muted,mode:data.mode,source:data.source,hint:data.hint,
+        ...(['search','list','playlist'].includes(op)?{items,...selection('song',items)}:{example:{op:'state'}}),
+        ...(op==='search'?{searchSource:data.searchSource}:{lists:data.playlists.map(l=>l.name)})}
     }else if(args.kind==='capture'){
       if(Object.keys(args).length!==1)throw Error('抓拍只接受当前视频')
       result=await session.capture(signal)
@@ -271,9 +280,10 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
   }catch(error){
     failed=true
     if(args.op==='play'&&!session.player.state()&&session.phone.state().app==='video')session.phone.open('browser','未能启动播放')
-    const message=api==='app'?'应用暂未完成操作，请核对动作和参数':error instanceof Error?error.message:'操作未完成'
+    const message=api==='app'?'应用暂未完成操作，请核对动作和参数':error instanceof z.ZodError?'参数不匹配，请照 example 调用':error instanceof Error?error.message:'操作未完成'
     result={ok:false,error:(/ENOENT|EACCES|fetch failed|ECONNREFUSED|SQLITE|[A-Z]:\\/i.test(message)?'资料暂不可用，请核对连接和权限':message).slice(0,120)}
   }
+  if(failed&&life&&result.error!=='录屏保护已开启')Object.assign(result,correction(session,args.kind??args.op,args.app))
   // UI owns the full result. The model gets a bounded and separately projected view.
   const view=projected??result
   // An empty row projection can omit items entirely. Text, images and cursors still count as content.

@@ -2,6 +2,7 @@ using System;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Net;
 using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -18,7 +19,32 @@ static class WebSurface {
         Uri u;
         return Uri.TryCreate(address,UriKind.Absolute,out u)&&(u.Scheme=="https"||u.Scheme=="http")
             &&u.IsDefaultPort&&u.UserInfo.Length==0&&!u.IsLoopback&&u.HostNameType==UriHostNameType.Dns
-            &&u.Host.Contains(".")&&!Regex.IsMatch(u.Host,@"(^|\.)(localhost|localdomain|local|lan|home|internal|onion)\.?$",RegexOptions.IgnoreCase);
+            &&u.Host.Contains(".")&&!Regex.IsMatch(u.Host,@"(^|\.)(localhost|localdomain|local|lan|home|internal|onion|invalid)\.*$",RegexOptions.IgnoreCase);
+    }
+    // Resolve the outer URL before navigating. A redirect from an HTTPS document to HTTP
+    // can be rejected before WebResourceRequested gets the chance to inspect that hop.
+    public static string MusicUrl(string location){
+        Uri u;
+        if(!Public(location)||!Uri.TryCreate(location,UriKind.Absolute,out u)||
+           !Regex.IsMatch(u.Host,@"\Am[a-z0-9-]*\.music\.126\.net\z")||u.Fragment.Length!=0)
+            throw new InvalidDataException();
+        return new UriBuilder(u){Scheme="https",Port=-1}.Uri.AbsoluteUri;
+    }
+    public static async Task<string> ResolveMusic(string address,string proxy){
+        var request=(HttpWebRequest)WebRequest.Create(address);
+        request.Method="HEAD";
+        request.AllowAutoRedirect=false;
+        request.Proxy=new WebProxy(proxy,false);
+        request.UserAgent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36";
+        using(var timeout=new System.Threading.CancellationTokenSource(4500))
+        using(timeout.Token.Register(request.Abort))
+        using(var response=(HttpWebResponse)await request.GetResponseAsync()){
+            switch((int)response.StatusCode){
+                case 301:case 302:case 303:case 307:case 308:
+                    return MusicUrl(response.Headers[HttpResponseHeader.Location]);
+                default:throw new InvalidDataException();
+            }
+        }
     }
     public static void Protect(CoreWebView2 core,string localAudio=null,string audioDocument=null,string audioSource=null){
         var s=core.Settings;
@@ -35,14 +61,14 @@ static class WebSurface {
             string url=e.Request.Uri;
             if(audioDocument!=null){
                 if(url==audioDocument&&e.Request.Method=="GET"){
-                    var bytes=System.Text.Encoding.UTF8.GetBytes("<!doctype html><meta charset=utf-8><audio autoplay preload=auto src='"+audioSource+"'></audio>");
+                    var bytes=System.Text.Encoding.UTF8.GetBytes("<!doctype html><meta charset=utf-8><audio autoplay preload=auto src='"+WebUtility.HtmlEncode(audioSource)+"'></audio>");
                     e.Response=core.Environment.CreateWebResourceResponse(new MemoryStream(bytes),200,"OK","Content-Type: text/html; charset=utf-8\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer");
                     return;
                 }
                 Uri u;
                 bool allow=localAudio!=null?url==localAudio:
                     Public(url)&&Uri.TryCreate(url,UriKind.Absolute,out u)&&u.Scheme=="https"&&
-                    (u.Host=="music.163.com"||u.Host.EndsWith(".music.126.net",StringComparison.Ordinal));
+                    Regex.IsMatch(u.Host,@"\Am[a-z0-9-]*\.music\.126\.net\z");
                 if(url!="about:blank"&&(!allow||e.Request.Method!="GET"&&e.Request.Method!="HEAD"))
                     e.Response=core.Environment.CreateWebResourceResponse(null,403,"Blocked","");
                 return;

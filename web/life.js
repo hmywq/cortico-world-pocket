@@ -120,7 +120,7 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
  const book=songbook({$,api,esc,icon,bind,toast,drawIcons},control)
  const art=()=>'<span class="artwork">'+(song.cover?'<img alt="" src="'+esc(song.cover)+'">':'<i></i>')+'</span>'
  const playing=()=>song.status==='playing'
- const line=()=>song.status==='error'?'暂时无法播放，点按重试':song.status==='loading'?'正在连接…':song.line||song.track?.author||'搜索歌曲'
+ const line=()=>song.status==='error'?(song.hint||'暂时无法播放，点按重试'):song.status==='loading'?'正在连接…':song.line||song.track?.author||'搜索歌曲'
  const button=(op,ic,label)=>'<button data-music="'+op+'" aria-label="'+label+'" title="'+label+'">'+icon(ic)+'</button>'
  const controls=()=>button(playing()?'pause':'resume',playing()?'pause':'play',playing()?'暂停':'播放')+button('next','skip-forward','下一首')
  const mini=()=>'<button data-open="music" class="songLink">'+art()+'<span><b>'+esc(song.track?.title||'听歌')+'</b><small>'+esc(line())+'</small></span></button><div class="deck">'+wave+(song.track?controls():button('pick','play','选一首'))+'</div>'

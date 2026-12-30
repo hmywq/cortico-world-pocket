@@ -46,7 +46,7 @@ export function validatePublicUrl(input: string): URL {
   const hostname = url.hostname.toLowerCase().replace(/\.$/, '');
   if (!['http:', 'https:'].includes(url.protocol) || url.username || url.password
     || isIP(hostname.replace(/^\[|\]$/g, '')) || !hostname.includes('.')
-    || /(^|\.)(localhost|local|localdomain|internal|lan|home|onion)$/.test(hostname))
+    || /(^|\.)(localhost|local|localdomain|internal|lan|home|onion|invalid)\.*$/.test(hostname))
     throw new ReadError('address_denied', '只允许公开域名，不能读取本地、IP 或带账号信息的地址。');
   url.hostname = hostname;
   return url;

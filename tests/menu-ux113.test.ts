@@ -38,6 +38,54 @@ async function lab(hidePrivate=false){
   return {world,call,open,reader,player,setDesktop}
 }
 
+it('新机的每一页都有可照抄的下一步，按示例搜歌、选片、落子、看相册和便签',async()=>{
+  const {world,call,open,reader}=await lab()
+  const first=await call({op:'state'})
+  expect(first.example).toMatchObject({op:'open',app:'music'})
+  expect((await open()).example).toEqual(first.example)
+  const track={title:'晴天',author:'测试',bvid:'ne:123',duration:'2:00'}
+  vi.spyOn(reader.songs,'search').mockResolvedValue([track])
+  vi.spyOn(reader,'read').mockResolvedValue({items:[{bvid:'BV1234567890',title:'雪山'}]} as never)
+  for(const {id} of world.apps.list()){
+    const page=await open(id)
+    expect(page.hint,id).toBeTruthy()
+    expect(page.example?.op,id).toBeTruthy()
+    expect((await call({op:'state'})).example,id).toEqual(page.example)
+  }
+  const songs=await call((await call(first.example)).example,500)
+  expect(songs.example).toEqual({op:'song',args:{do:'play',bvid:track.bvid}})
+  const films=await call((await open('cinema')).example,650)
+  expect(films.example).toEqual({op:'cinema',args:{do:'play',bvid:'BV1234567890'}})
+  const game=await call((await open('arcade')).example,440)
+  expect(game.id).toBe('three')
+  expect((await call(game.example,440)).moves).toBe(1)
+  await call({op:'arcade',args:{do:'leave'}},440)
+  for(const id of ['album','notes']){
+    const result=await call((await open(id)).example,420)
+    expect(result).toMatchObject({ok:true,items:[]})
+  }
+})
+
+it('容错不混用内层 op 和 do，不放行错页、私有操作或冒名扩展',async()=>{
+  const {world,call,reader}=await lab()
+  const search=vi.spyOn(reader.songs,'search').mockResolvedValue([])
+  for(const raw of [{op:'music',do:'search',q:'晴天'},{op:'song',args:{op:'search',q:'晴天'}},
+    {do:'song',args:{do:'search',q:'晴天'}},{op:'song',do:'search',args:{q:'晴天'}}]){
+    expect((await call(raw as Request,500)).ok).toBe(true)
+  }
+  expect(search).toHaveBeenCalledTimes(4)
+  const invalid=await call({op:'song',args:{op:'play',do:'search',q:'冲突'}})
+  expect(invalid).toMatchObject({ok:false,example:{op:'song',args:{do:'search'}}})
+  expect(search).toHaveBeenCalledTimes(4)
+  expect(await call({op:'song',args:{do:'search'}})).toMatchObject({ok:false,example:{op:'song',args:{do:'search',q:'晴天'}}})
+  expect(await call({op:'photos',args:{do:'list'}})).toMatchObject({ok:false,example:{op:'open',app:'album'}})
+  expect((await call({op:'song',args:{op:'refresh'}})).ok).toBe(false)
+  expect((await call({op:'song',app:'album',args:{do:'search',q:'x'}})).ok).toBe(false)
+  expect((await call({op:'cowatch',args:{on:true}})).ok).toBe(false)
+  expect((await call({op:'save',text:'x',rev:0,requestId:'bad'} as Request)).ok).toBe(false)
+  expect((await world.panel('state') as {rev:number}).rev).toBe(0)
+})
+
 it('state、open 和收起后的菜单可用 next 浏览全部已安装项',async()=>{
   const {world,call,open}=await lab()
   const schema=JSON.stringify(world.tools())

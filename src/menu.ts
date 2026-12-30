@@ -1,5 +1,6 @@
 import {estimateTokens} from './surf/snapshots.ts'
 import {safeTitle} from './footprint.ts'
+import {pageGuide} from './guide.ts'
 import type {Args,Payload,PocketSession} from './session.ts'
 
 export const menuCap=200
@@ -18,7 +19,8 @@ const short:Record<string,string>={
   go:'url',snapshot:'',type:'id q',swipe:'direction?',bili:'q',search:'q',page:'url/pageRef',
   comments:'bvid',subtitles:'bvid',play:'bvid',watch:'当前帧',cowatch:'on=false',bookmark:'do:save/remove/list/open',
   cinema:'do:reels q? / search q / list / play id|bvid / shape mode / next prev / history books dates',
-  song:'do:search q / play|favorite bvid / create name / list / playlist / mode / pause resume next prev stop'
+  song:'do:search q source?=auto|netease|bili|local / play|favorite bvid / create name / list / playlist / mode / pause resume next prev stop',
+  arcade:'do:games / solo game=three|pairs|gomoku|four / versus game / state / move cell version? / resign again leave'
 }
 function compactActions(actions:unknown){
   if(!actions||typeof actions!=='object')return actions
@@ -55,7 +57,7 @@ export function appPage(s:PocketSession,offset=0,screen?:Payload){
   const list=[...core,...extra]
   const apps:string[]=[]
   const next=(value:number)=>({op:'apps',args:{offset:value}})
-  const base:Payload=screen?{...screen,summary:summary(s,screen),switch:'open app=home 回主屏，或换下列 id'}:{ok:true}
+  const base:Payload=screen?{...pageGuide(s,String(screen.app??'home')),...screen,summary:summary(s,screen),switch:'open app=home 回主屏，或换下列 id'}:{ok:true}
   function fits(page:string[],i:number){
     const more=i<list.length?{next:next(i)}:{}
     return estimateTokens(JSON.stringify({...base,apps:page,...more}))<=menuCap
@@ -68,6 +70,9 @@ export function appPage(s:PocketSession,offset=0,screen?:Payload){
       base.video={title,bvid,page,paused,currentTime}
     }
     if(!fits(core,core.length))base.switch='open app=home 或应用id'
+    if(!fits(core.slice(0,1),1)&&base.actions&&!Array.isArray(base.actions)){
+      base.actions=Object.fromEntries(Object.keys(base.actions).map(key=>[key,short[key]??'']))
+    }
   }
   // Reserve the exact cursor before adding each item, including the last built-in.
   for(let i=offset;i<list.length;i++){
@@ -124,7 +129,9 @@ export function explainEmpty(result:Payload,args:Args,cap:number){
     else hint='收藏暂无歌曲。用 song 传 args={"do":"search","q":"歌名"} 搜歌'
   }else if(empty.includes('elements'))hint='当前没有可操作的页面元素'
   else hint=emptyHints[kind]
-  const explained={...result,hint:hint??(existing||'当前没有可显示的条目')}
+  const example=kind==='cinema'&&args.do==='list'?{op:'cinema',args:{do:'search',q:'雪山'}}:
+    kind==='song'?{op:'song',args:{do:'search',q:'晴天',...(args.source==='bili'?{source:'netease'}:{})}}:undefined
+  const explained={...result,hint:hint??(existing||'当前没有可显示的条目'),...(example?{example}:{})}
   if(estimateTokens(JSON.stringify(explained))<=cap)return explained
   const {lists,...compact}=explained as Payload
   if(estimateTokens(JSON.stringify({...compact,more:true}))<=cap)return {...compact,more:true}

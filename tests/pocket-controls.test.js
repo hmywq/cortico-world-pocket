@@ -10,6 +10,20 @@ function bind(selector,fn){
 }
 const ui={$,esc:String,icon:()=>'',bind,drawIcons:()=>{}}
 
+it('听歌重开和桌宠换源后，选择框显示真实搜索源，不随播放状态复位',()=>{
+ const book=songbook(ui,vi.fn())
+ const data={query:'晴天',searchSource:'bili',results:[],favorites:[],local:[],playlists:[]}
+ document.body.innerHTML=book.html(data.query)
+ book.init(data)
+ expect($('#musicSource').value).toBe('bili')
+ book.select({search:true,searchSource:'netease'})
+ book.render({...data,searchSource:'netease'})
+ expect($('#musicSource').value).toBe('netease')
+ $('#musicSource').value='local'
+ book.render({...data,status:'playing'})
+ expect($('#musicSource').value).toBe('local')
+})
+
 it.each([true,false])('导入片单成功与否（%s）均允许重选同名文件',async success=>{
  document.body.innerHTML='<main data-app="cinema"></main>'
  const view=$('main'),toast=vi.fn()

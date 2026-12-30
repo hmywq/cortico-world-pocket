@@ -4,6 +4,8 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 
 ## 使用顺序
 
+回执的 `example` 是可交给同一工具的参数对象，`next` 仍用于翻页。外层 `op` 选动作，子动作统一写在 `args.do`。例如听歌用 `{"op":"song","args":{"do":"search","q":"晴天"}}`，而打开听歌页用 `{"op":"open","app":"music"}`。搜索结果的示例会带上实际编号。播放中用 `state` 看听歌页的 `status`、`seconds` 和 `muted`，只有进度大于零才会报 playing。参数冲突、错页或不支持的动作不会自动执行。
+
 1. `{"op":"state"}` 返回当前页、简短状态和应用目录。收起时也能查菜单。有 `next` 时按原对象继续翻页。
 2. `{"op":"open","app":"home"}` 回主屏，省略 app 也可。桌面隐藏图标仍保留应用。
 3. `{"op":"open","app":"notes"}` 切到便签，回执含版本和动作。动作参数放在 args 下。内置动作允许省略 app，显式指定时必须匹配。扩展动作须指定 app。空页查看 hint。

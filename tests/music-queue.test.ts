@@ -7,6 +7,7 @@ import type {Library} from '../src/library.ts'
 import {Rhythm} from '../src/rhythm.ts'
 import type {PocketSession} from '../src/session.ts'
 import {execute} from '../src/commands.ts'
+import {ReadError} from '../src/surf/network.ts'
 
 const songs=['晨雾','星光','月色'].map((title,i)=>({title,author:'小舟',duration:'3:00',bvid:'ne:'+(i+1)}))
 const local=songs.map((t,i)=>({title:t.author+' - '+t.title,id:String(i).repeat(24),type:'local' as const}))
@@ -104,6 +105,18 @@ it('整列播放本地音乐时回执跟随曲库，录屏保护隐藏本地曲�
  expect((await play()).data).toMatchObject({source:'本地',items:local.map(f=>({bvid:'local:'+f.id}))})
  cfg.hidePrivate=true
  expect((await play()).data.items).toEqual([])
+})
+
+it('访客限制、网络超时和无匹配结果分别提示，查询来源保留在页面',async()=>{
+ const {music,reader}=setup()
+ const request={op:'search',q:'晴天',source:'bili'}
+ const query=vi.spyOn(reader,'musicVideos')
+ query.mockRejectedValueOnce(new ReadError('timeout','超时'))
+ expect(await music.run(request)).toMatchObject({searchSource:'bili',hint:expect.stringContaining('超时')})
+ query.mockRejectedValueOnce(new ReadError('access_denied','访客受限'))
+ expect((await music.run(request)).hint).toContain('受限')
+ query.mockResolvedValueOnce([])
+ expect((await music.run(request)).hint).toContain('未找到')
 })
 
 it.each(['playlist','favorites','local','results'])('自主听歌从 %s 开播后顺着原队列切歌',async from=>{

@@ -9,6 +9,33 @@ const entry={bvid,aid:1,title:'模拟课程',author:'小云',duration:'2:00'}
 const nav={wbi_img:{img_url:'https://img.test/'+ 'a'.repeat(32)+'.png',sub_url:'https://img.test/'+ 'b'.repeat(32)+'.png'}}
 const guest={b_3:'test-3',b_4:'test-4'}
 
+it.each([-352,0,-412,429])('听歌仅在分区 -352 时用同一访客补一次公开搜索，次次受限即停止 (%i)',async code=>{
+ const client=new PublicClient(),reader=new Reader(client)
+ const sent:(string|null)[]=[],visitors=new Set<string>()
+ const operation=client.operation.bind(client)
+ vi.spyOn(client,'operation').mockImplementation((limits,signal)=>{
+   const op=operation(limits,signal)
+   vi.spyOn(op,'get').mockImplementation(async(url,options={})=>{
+     const u=new URL(url),search=u.pathname.endsWith('/type')
+     if(search){
+       sent.push(u.searchParams.get('tids'))
+       visitors.add(requestHeaders(options,u).cookie)
+       expect(u.searchParams.get('keyword')).toBe('晴天')
+     }
+     const body=!search?{code:0,data:u.pathname.endsWith('/spi')?guest:nav}:
+       sent.length===1&&[0,-352].includes(code)?{code:-352}:
+       {code,data:{result:[{...entry,title:'晴天'}]}}
+     return {url,status:search&&code===429?429:200,headers:{},body:Buffer.from(JSON.stringify(body))}
+   })
+   return op
+ })
+ const result=reader.musicVideos('晴天',new AbortController().signal)
+ if(code===0)expect(await result).toMatchObject([{bvid,title:'晴天'}])
+ else await expect(result).rejects.toMatchObject({kind:'access_denied'})
+ expect(sent).toEqual([0,-352].includes(code)?['3',null]:['3'])
+ expect(visitors.size).toBe(1)
+})
+
 const track=(bytes:Buffer)=>field(1,field(3,bytes))
 const subtitleUrl=field(5,'https://i.hdslb.com/sub')
 const chinese=track(Buffer.concat([field(3,'zh-Hans'),subtitleUrl]))

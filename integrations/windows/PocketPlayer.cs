@@ -17,7 +17,7 @@ sealed class PocketPlayer : Form {
     readonly string address, storage, proxy;
     readonly bool direct,local;
     CoreWebView2 core;
-    bool busy, closing, observed, released,guarded,userMuted,checkFocus;
+    bool busy, closing, observed, released,guarded,userMuted,checkFocus,paused;
     readonly TaskCompletionSource<bool> drained = new TaskCompletionSource<bool>();
     CoreWebView2Environment environment;
     [System.Runtime.InteropServices.DllImport("user32.dll")]
@@ -31,6 +31,7 @@ sealed class PocketPlayer : Form {
         if (((args.Length!=5&&args.Length!=6) || args[4]!="music") || !Regex.IsMatch(args[0], @"\A(?:BV[0-9a-zA-Z]{10}|ne:[1-9]\d{0,14}|http://127\.0\.0\.1:[1-9]\d{0,4}/media/[a-f0-9-]{36}/audio/[0-9a-f]{24})\z") ||
             !int.TryParse(args[1], out part) || part < 1 || part > 10000 || !Path.IsPathRooted(args[2])) return;
         SetProcessDPIAware();
+        System.Net.ServicePointManager.SecurityProtocol=System.Net.SecurityProtocolType.Tls12;
         Console.SetOut(new StreamWriter(Console.OpenStandardOutput(),new UTF8Encoding(false)){AutoFlush=true});
         Console.SetIn(new StreamReader(Console.OpenStandardInput(),Encoding.UTF8));
         Application.EnableVisualStyles();
@@ -79,20 +80,37 @@ sealed class PocketPlayer : Form {
         catch(IOException){Close();}
     }
     async void OpenPlayer(){
+        string stage="environment";
         try{
             var options=local?new CoreWebView2EnvironmentOptions("--no-proxy-server"):WebSurface.Options(proxy);
             options.AdditionalBrowserArguments+=" --autoplay-policy=no-user-gesture-required";
             var env=await CoreWebView2Environment.CreateAsync(null,storage+(local?"-local":""),options);
             if(closing)return;
-            await view.EnsureCoreWebView2Async(env);
-            if(closing)return;
             environment=env;
             environment.BrowserProcessExited+=(s,e)=>drained.TrySetResult(true);
+            stage="controller";
+            await view.EnsureCoreWebView2Async(env);
+            if(closing)return;
+            stage="settings";
             core=view.CoreWebView2;
             guarded=guarded||checkFocus&&FocusGuard.Read()!="clear";
             core.IsMuted=guarded||userMuted;
+            stage="script";
+            await core.AddScriptToExecuteOnDocumentCreatedAsync("document.addEventListener('loadedmetadata',e=>{if(e.target instanceof HTMLMediaElement)e.target.volume=0.25},true)");
+            if(closing)return;
+            Report(new {ready=true}); // WebView ready; only advancing media samples count as playback.
+            stage="navigation";
             string document=direct?(local?address+"/player":"https://pocket.invalid/music"):null;
-            WebSurface.Protect(core,local?address:null,document,address);
+            string source=address;
+            if(direct&&!local){
+                try{source=await WebSurface.ResolveMusic(address,proxy);}
+                catch{
+                    if(!closing)Report(new {error="source"});
+                    return;
+                }
+                if(closing)return;
+            }
+            WebSurface.Protect(core,local?address:null,document,source);
             core.NewWindowRequested+=(s,e)=>e.Handled=true;
             core.NavigationStarting+=(s,e)=>{
                 if(direct){e.Cancel=e.Uri!=document;return;}
@@ -104,12 +122,15 @@ sealed class PocketPlayer : Form {
                 if(!e.IsSuccess&&!closing){Report(new { error="navigation" });}
             };
             core.ProcessFailed+=(s,e)=>{if(!closing){Report(new {error="runtime"});}};
-            await core.AddScriptToExecuteOnDocumentCreatedAsync("document.addEventListener('loadedmetadata',e=>{if(e.target instanceof HTMLMediaElement)e.target.volume=0.25},true)");
-            if(closing)return;
+            opened=DateTime.UtcNow;
             core.Navigate(document??address);
-            Report(new {ready=true});
             clock.Start();
-        }catch{if(!closing){Report(new {error="webview"});Close();}}
+        }catch(Exception ex){
+            if(!closing){
+                Report(new {error="webview",stage=stage,code=ex.GetBaseException().HResult.ToString("X8")});
+                Close();
+            }
+        }
     }
     async void Command(string op){
         if(closing)return;
@@ -128,8 +149,8 @@ sealed class PocketPlayer : Form {
             }else{
                 string js;
                 switch(op){
-                  case "play":js="v.play().catch(()=>{})";break;
-                  case "pause":js="v.pause()";break;
+                  case "play":paused=false;opened=DateTime.UtcNow;js="v.play().catch(()=>{})";break;
+                  case "pause":paused=true;js="v.pause()";break;
                   default:return;
                 }
                 await core.ExecuteScriptAsync("(()=>{const v=document.querySelector('video,audio');if(v){"+js+"}})()");
@@ -154,13 +175,13 @@ sealed class PocketPlayer : Form {
             var m=json.Deserialize<Media>(raw);
             if(m!=null&&m.width<0){clock.Stop();Report(new {error="no-media"});return;}
             if(m==null||m.width==0){
-                if((DateTime.UtcNow-opened).TotalSeconds>12){Report(new {error="no-media"});}
+                if(!paused&&(DateTime.UtcNow-opened).TotalSeconds>12){clock.Stop();Report(new {error="no-media"});}
                 return;
             }
             if(direct&&!local&&m.duration>0&&m.duration<=35){clock.Stop();Report(new {error="no-media"});return;}
             if(!observed){
                 observed=true;
-                await core.ExecuteScriptAsync("document.querySelectorAll('video,audio').forEach(v=>{v.volume="+volume+"/100;v.muted=false})");
+                await core.ExecuteScriptAsync("document.querySelectorAll('video,audio').forEach(v=>{v.volume="+volume+"/100;v.muted=false;"+(paused?"v.pause()":"if(v.paused&&!v.ended)v.play().catch(()=>{})")+"})");
                 if(closing)return;
             }
             bool audio=core.IsDocumentPlayingAudio&&!core.IsMuted&&!m.muted&&m.volume>0;

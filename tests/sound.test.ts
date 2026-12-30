@@ -7,6 +7,25 @@ import {Reader} from '../src/reader.ts'
 import type {Player,Video} from '../src/player.ts'
 
 const track={title:'晨雾',author:'小舟',duration:'04:01',bvid:'BV1234567890'}
+it('B 站点播暂停再恢复仍有首帧截止时间，失败不留残音，也不记作听过',async()=>{
+ vi.useFakeTimers()
+ const db=new Notes(':memory:'),reader=new Reader(),heard=vi.fn()
+ db.favorite(track)
+ vi.spyOn(reader,'lyrics').mockResolvedValue([])
+ const player:Player={open:vi.fn(async()=>{}),state:()=>null,frame:vi.fn(),control:vi.fn(),close:vi.fn(async()=>{})}
+ const music=new Music(player,reader,db,vi.fn(),heard)
+ try{
+   await music.run({op:'play',bvid:track.bvid})
+   await music.run({op:'pause'})
+   await vi.advanceTimersByTimeAsync(15000)
+   expect(music.state().status).toBe('paused')
+   await music.run({op:'resume'})
+   await vi.advanceTimersByTimeAsync(15000)
+   expect(music.state()).toMatchObject({status:'error',hint:expect.stringMatching(/B 站.*网易云/),seconds:0})
+   expect(player.close).toHaveBeenCalled()
+   expect(heard).not.toHaveBeenCalled()
+ }finally{await music.close();db.close();vi.useRealTimers()}
+})
 it('去除无关结果、教程翻弹和合集，原唱优先于路人翻唱',()=>{
  const items=['教程','翻弹','伴奏','合集','翻唱','原唱 官方 MV'].map((s,i)=>({...track,bvid:'BV123456789'+i,title:'晨雾 '+s}))
  expect(rank('小舟 晨雾',[...items,{...track,title:'另一首'}]).map(t=>t.title)).toEqual(['晨雾 原唱 官方 MV','晨雾 翻唱'])

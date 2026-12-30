@@ -52,6 +52,7 @@ export function songbook({$,api,esc,icon,bind,toast,drawIcons},control){
  }
  function init(data){
    source=data.results.length||data.query?'results':'favorites'
+   $('#musicSource').value=data.searchSource||'auto'
    adding=null;last=''
    $('#order').onchange=e=>control({op:'mode',mode:e.target.value}).catch(e=>toast(e.message))
    bind('#playShelf',()=>control({op:'playlist',...(source==='playlist'?{list:selected}:source==='local'?{from:'local'}:{})}))
@@ -94,5 +95,11 @@ export function songbook({$,api,esc,icon,bind,toast,drawIcons},control){
    '</select><button id="makeList">新建歌单</button><button id="audioImport">导入音频</button><input id="audioFile" multiple type="file" hidden accept=".mp3,.m4a,.wav,.flac,.ogg"></div>'+
    '<form id="newList" hidden><div class="row"><input id="listName" maxlength="24" placeholder="歌单名称" required><button class="primary">创建</button></div></form>'+
    '<section id="pickList" class="glass" hidden></section><div id="musicShelves" class="chips"></div><button id="playShelf">播放歌单</button><div id="songs"></div>'
- return {html,init,render,select:e=>{if(e.search)source='results';else if(e.list){selected=e.list;source='playlist'}}}
+ function select(e){
+   if(e.search){
+     source='results'
+     if($('#musicSource'))$('#musicSource').value=e.searchSource||'auto'
+   }else if(e.list){selected=e.list;source='playlist'}
+ }
+ return {html,init,render,select}
 }

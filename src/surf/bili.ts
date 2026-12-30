@@ -94,6 +94,8 @@ export function signWbi(params: Record<string, string | number>, images: WbiImag
   return query + '&w_rid=' + createHash('md5').update(query + mixin).digest('hex');
 }
 
+class MusicPartitionLimited extends ReadError {}
+
 export class BiliClient {
   private covers = new Map<string,string>();
   cover(bvid:string) { return this.covers.get(bvid); }
@@ -111,6 +113,8 @@ export class BiliClient {
     let result: Record<string, unknown>;
     try { result = object(JSON.parse(response.body.toString('utf8'))); }
     catch { throw new ReadError('protocol_error', '平台返回了无法解析的响应。'); }
+    if (cookie && result.code === -352 && new URL(url).searchParams.get('tids') === '3')
+      throw new MusicPartitionLimited('access_denied', 'B站音乐分区暂不可用。');
     if (search && (result.v_voucher || (result.data as { v_voucher?: unknown } | null)?.v_voucher || result.code === -352 || result.code === -412))
       throw new ReadError('access_denied', 'B站搜索需要验证。' + searchFallback);
     if (result.code !== undefined && !Number.isInteger(result.code)) throw new ReadError('protocol_error', '平台响应代码格式发生变化。');
@@ -312,8 +316,17 @@ export class BiliClient {
       if (!biliVisitorCookie.test(cookie)) throw new ReadError('protocol_error', '未取得B站公开访客标识。' + searchFallback);
       this.visitor = { cookie, expiresAtMs: Date.now() + 3600000 };
     }
-    const url = await this.signed(operation, '/x/web-interface/wbi/search/type', { keyword: query, search_type: 'video', page, page_size: 20, ...(music?{tids:3}:{}) });
-    const result = await this.json(operation, url, host => host === 'api.bilibili.com', true, this.visitor.cookie);
+    const { cookie } = this.visitor;
+    const fetchPage = async (partition: boolean) => {
+      operation.signal.throwIfAborted();
+      const url = await this.signed(operation, '/x/web-interface/wbi/search/type', { keyword: query, search_type: 'video', page, page_size: 20, ...(partition ? { tids: 3 } : {}) });
+      return this.json(operation, url, host => host === 'api.bilibili.com', true, cookie);
+    };
+    // Keep a single guest identity, deadline and byte budget. Never retry a general search.
+    const result = await fetchPage(music).catch(error => {
+      if (!music || !(error instanceof MusicPartitionLimited)) throw error;
+      return fetchPage(false);
+    });
     const data = object(result.data);
     const entries = data.numResults === 0 ? [] : data.result;
     if (!Array.isArray(entries)) throw new ReadError('protocol_error', 'B站未返回可用的视频列表。' + searchFallback);

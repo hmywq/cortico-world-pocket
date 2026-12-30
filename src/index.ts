@@ -23,6 +23,7 @@ import {Reader} from './reader.ts'
 import {PocketSession,type Config,type Context,type Args,type Payload} from './session.ts'
 import {execute,type Api} from './commands.ts'
 import {invokePanel} from './panel.ts'
+import {correction,normalizeRequest} from './guide.ts'
 export type {PocketGame,GameView} from './games.ts'
 export {slots,type PhoneApp} from './apps.ts'
 
@@ -263,17 +264,18 @@ export class PocketWorld implements World {
   }
   tools():ToolDef[]{
     return [{...spec[0],interruptible:true,handler:async(input,ctx)=>{
-      const parsed=request.safeParse(input)
-      const invalid={text:'{"ok":false,"error":"请按当前屏幕提示操作"}',failed:true as const}
-      if(!parsed.success)return invalid
+      const raw=(input&&typeof input==='object'?input:{}) as Args
+      const parsed=request.safeParse(typeof raw.app==='string'&&this.apps.has(raw.app)&&!this.apps.builtin(raw.app)?input:normalizeRequest(input))
+      const invalid=()=>({text:JSON.stringify({ok:false,error:'动作与参数不匹配，请照 example 调用',...correction(this.session,raw.op??raw.do,raw.app)}),failed:true as const})
+      if(!parsed.success)return invalid()
       const {op,app,args={}}=parsed.data
-      if(Object.hasOwn(args,'kind')||Object.hasOwn(args,'op')||Object.hasOwn(args,'app'))return invalid
+      if(Object.hasOwn(args,'kind')||Object.hasOwn(args,'op')||Object.hasOwn(args,'app'))return invalid()
       const owner=op==='launch'&&app&&this.apps.web(app)?app:op==='capture'&&['browser','cinema'].includes(app??'')?app:this.apps.owner(op)
-      if((app&&!this.apps.has(app))||(!app&&owner&&!this.apps.has(owner)))return invalid
-      if((op==='cowatch'&&args.on!==false)||(op==='capture'&&!this.apps.has('album')))return invalid
+      if((app&&!this.apps.has(app))||(!app&&owner&&!this.apps.has(owner)))return invalid()
+      if((op==='cowatch'&&args.on!==false)||(op==='capture'&&!this.apps.has('album')))return invalid()
       const extension=app&&!this.apps.web(app)&&this.apps.has(app)&&app!=='home'&&!this.apps.builtin(app)
-      if(op!=='open'&&op!=='state'&&op!=='close'&&!extension&&(!owner||app&&app!==owner))return invalid
-      if(op==='open'&&Object.keys(args).length||['state','close'].includes(op)&&(app||Object.keys(args).length))return invalid
+      if(op!=='open'&&op!=='state'&&op!=='close'&&!extension&&(!owner||app&&app!==owner))return invalid()
+      if(op==='open'&&Object.keys(args).length||['state','close'].includes(op)&&(app||Object.keys(args).length))return invalid()
       let reply
       if(op==='open')reply=await this.execute('act',{op,app:app??'home'},ctx.signal)
       else if(extension)reply=await this.execute('app',{op,app,args},ctx.signal)

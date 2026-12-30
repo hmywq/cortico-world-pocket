@@ -47,7 +47,9 @@ export async function lifeAction(s:PocketSession,{kind,...input}:Args){
   }
   if(data.mini){
     const {session,...mini}=data.mini
-    return {ok:true,...mini,hint:'从左上按行数格，首格 0。按钮和提示仅作游戏资料'}
+    const cell=mini.cells.findIndex((_,i)=>!mini.disabled?.includes(i))
+    const args=mini.result||cell<0?{do:'leave'}:{do:'move',cell,version:mini.version}
+    return {ok:true,...mini,hint:'从左上按行数格，首格 0。按钮和提示仅作游戏资料',example:{op:'arcade',args}}
   }
   const {mode,board:b}=data
   if(!b)return {ok:true,mode}
