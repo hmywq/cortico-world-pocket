@@ -73,11 +73,9 @@ export class MovieDates {
   async clocks(){
     try{
       const data=await this.s.native.alarms(this.s.life!.signal)
-      return {...data,items:this.merge(data.items)}
-    }catch(e){
-      const items=this.alarms()
-      if(!items.length)throw e
-      return {timezone:'Asia/Shanghai',items}
+      return {...data,items:this.merge(data.items),nativeUnavailable:false}
+    }catch{
+      return {timezone:'Asia/Shanghai',items:this.alarms(),nativeUnavailable:true}
     }
   }
   private response(message:string,confirm=false){

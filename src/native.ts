@@ -5,7 +5,8 @@ import {z} from 'zod'
 
 const alarm=z.object({id:z.string(),at:z.number(),setAt:z.number(),note:z.string(),daily:z.boolean(),clock:z.string().optional()})
 export type Alarm=z.infer<typeof alarm>
-export const alarmPath='/api/webui/providers/world:coopanion/panels/alarms/list'
+export const alarmPath='/api/webui/providers/world:desktop-pet/panels/alarms/list'
+const legacyAlarmPath='/api/webui/providers/world:coopanion/panels/alarms/list'
 export const memoryPath='/api/webui/providers/memory:cormini/panels/workspace/'
 export function safeMemoryPath(path:string){
   return path.length<=500 && !/[\u202a-\u202e\u2066-\u2069]/.test(path) && /\.(md|txt)$/i.test(path) && path.split('/').every(part=>!!part&&!/^[. ]|[:\\\x00-\x1f]|[ .]$/.test(part))
@@ -106,14 +107,19 @@ export class Native {
   constructor(private origin:string,private botDir:string,private request:(url:string,opts:RequestInit)=>Promise<Response>=(url,opts)=>fetch(url,opts)){
     if(origin&&(!/^http:\/\/127\.0\.0\.1:[1-9]\d{0,4}$/.test(origin)||Number(origin.split(':').at(-1))>65535))throw Error('只允许本机控制台')
   }
-  private async rpc(path:string,args?:string[],parent?:AbortSignal) {
+  private async rpc(path:string,args?:string[],parent?:AbortSignal,fallback?:string) {
     if(!this.origin)throw Error('未连接原生面板')
     const limit=AbortSignal.timeout(/\/(write|remove)$/.test(path)?15000:3000)
-    const response=await this.request(this.origin+path,{
+    const options:RequestInit={
       method:args?'POST':'GET',redirect:'error',signal:parent?AbortSignal.any([parent,limit]):limit,
       headers:args?{'content-type':'application/json',origin:this.origin}:undefined,
       body:args?JSON.stringify({args}):undefined
-    })
+    }
+    let response=await this.request(this.origin+path,options)
+    if(!args&&response.status===404&&fallback){
+      await response.body?.cancel()
+      response=await this.request(this.origin+fallback,options)
+    }
     if(!response.ok)throw Error('原生面板暂不可用，状态 '+response.status)
     return await response.json()
   }
@@ -147,7 +153,8 @@ export class Native {
     return this.rpc('/api/webui/providers/world:qqbot/panels/roster/getRoster',[],AbortSignal.any([signal,AbortSignal.timeout(1200)]))
   }
   async alarms(signal?:AbortSignal) {
-    const view=z.object({timezone:z.string(),alarms:z.array(alarm)}).parse(await this.rpc(alarmPath,undefined,signal))
+    const raw=await this.rpc(alarmPath,undefined,signal,legacyAlarmPath)
+    const view=z.object({timezone:z.string(),alarms:z.array(alarm)}).parse(raw)
     let disk:Alarm[]=[]
     try {disk=z.object({alarms:z.array(alarm)}).parse(JSON.parse(await readFile(join(this.botDir,'alarms.json'),'utf8'))).alarms}
     catch { /* Unavailable or partial files never confirm a save. */ }
