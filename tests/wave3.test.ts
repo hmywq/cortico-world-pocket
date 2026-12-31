@@ -110,7 +110,7 @@ it('挂载仅按已授权的目录编号取片，上一条循环，播放结束�
    expect(await call('list')).toMatchObject({now:undefined,folders:[],films:[]})
  }finally{desktop.mockRestore()}
 })
-it('空闲刷片需显式选择，遵守勿扰、冷却并在第三条停止，不唤醒模型',async()=>{
+it('空闲只建议看短片，不自动开播，遵守勿扰与冷却，不唤醒模型',async()=>{
  const {s,w,pushEvent,root,call}=await setup()
  const dir=join(root,'movies');mkdirSync(dir)
  for(let i=0;i<4;i++)writeFileSync(join(dir,i+'.mp4'),'test')
@@ -118,17 +118,19 @@ it('空闲刷片需显式选择，遵守勿扰、冷却并在第三条停止，�
  const desktop=vi.spyOn(s,'desktop','get').mockReturnValue({open(){},leave(){},close(){},command(){},send(){},state(){}} as never)
  expect((await w.panel('rhythm') as any).reels).toBe(false)
  await w.panel('rhythm',{value:{enabled:true,qq:false,cinema:false,reels:true}})
- const now=Date.now()+86400000
- const day=new Date(now);day.setUTCHours(4)
- expect(s.rhythm!.tick(+day+12*3600000)).toBeUndefined()
- expect(s.rhythm!.tick(+day)).toBe('reels')
- for(let i=0;i<3;i++){
-   await vi.waitFor(async()=>expect((await call('list')).now?.reel).toMatchObject({index:i,stroll:true}))
-   const {now}=await call('list')
-   await call('progress',{key:now.key,media:{...media,ended:true,paused:true}})
- }
- expect((await call('list')).now.reel.index).toBe(2)
- w.phone.reset();expect(s.rhythm!.tick(+day+60000)).toBeUndefined()
+ const queue=vi.fn()
+ s.host!.pushDeferred=queue
+ vi.useFakeTimers({toFake:['Date']})
+ vi.setSystemTime(new Date(Date.now()+86400000).setUTCHours(16))
+ s.rhythm!.tick(Date.now())
+ expect(queue).not.toHaveBeenCalled()
+ vi.setSystemTime(Date.now()+12*3600000)
+ s.rhythm!.tick(Date.now())
+ expect(queue.mock.calls[0][0].render()).toContain('竖屏短片')
+ s.rhythm!.tick(Date.now()+60000)
+ expect(queue).toHaveBeenCalledOnce()
+ expect(s.phone.state().phase).toBe('rest')
+ expect((await call('list')).now).toBeUndefined()
  expect(pushEvent).not.toHaveBeenCalled();desktop.mockRestore()
 })
 it('双机只允许公开 BV 和分 P，禁止透传网址、路径及账户字段',async()=>{
@@ -193,9 +195,10 @@ it('舞台检测只读取已激活实例的主副位和端口，双端就绪免�
  expect(readdirSync(d)).toEqual([])
  await vi.waitFor(async()=>expect((await b.call('list')).now?.cinemaSession.partner).toBe('星星'))
 })
-it('原生提醒只读核时，本机约片重启后提前提醒，到点开播且不重复触发',async()=>{
+it('原生提醒只读核时，本机约片重启后只提醒一次，点开播才播放',async()=>{
  const {w,s,dates,start,events,call,pushEvent}=await setup()
  vi.useFakeTimers({toFake:['Date','setTimeout','clearTimeout']})
+ vi.setSystemTime(new Date('2026-12-31T04:00:00Z'))
  const at=Date.now()+360000
  const input={items,at,alarm:'a1',partner:'小月',remind:true}
  const alarm={at,setAt:Date.now(),id:'a1',note:'原生提醒',verified:true,daily:false}
@@ -210,6 +213,9 @@ it('原生提醒只读核时，本机约片重启后提前提醒，到点开播�
  expect(events.filter(e=>e.message?.includes('还有 5 分钟'))).toHaveLength(1)
  expect(s.badge).toMatchObject({kind:'clock',detail:expect.stringContaining('小月')})
  await vi.advanceTimersByTimeAsync(300001)
+ expect((await call('list')).now).toBeUndefined()
+ expect(w.phone.state().phase).toBe('rest')
+ await dates('start',{id:(await dates('list')).plans[0].id})
  expect((await call('list')).now.film).toMatchObject(items[0])
  expect((await dates('list')).plans[0].done).toBe(true)
  expect(events.filter(e=>e.message?.startsWith('开播提醒'))).toHaveLength(1)

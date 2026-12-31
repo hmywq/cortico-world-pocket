@@ -173,7 +173,7 @@ it('小游戏重开返回无效棋盘时清掉上局，通知大厅且不重复�
  expect(notify).toHaveBeenCalledOnce()
  expect(record).toHaveBeenCalledOnce()
 })
-it('自主棋可完整结算，兴趣引导、轻分享冷却、即时勿扰和模型限权',async()=>{
+it('棋类灵感不自动开局，主动选择后可结算，轻分享冷却、即时勿扰和模型限权',async()=>{
  const {s,w,call}=await setup()
  const queue=vi.fn()
  s.host!.pushDeferred=queue
@@ -182,12 +182,16 @@ it('自主棋可完整结算，兴趣引导、轻分享冷却、即时勿扰和�
  const config={enabled:true,qq:false,cinema:false,games:true,share:true}
  await w.panel('rhythm',{value:config})
  await w.panel('interests',{op:'pin',kind:'game',label:'五子棋'})
- expect(s.rhythm!.tick(Date.now()+720000)).toBe('games')
- await vi.advanceTimersByTimeAsync(2500)
- expect(s.arcade.activity?.game).toBe('gomoku')
+ vi.advanceTimersByTime(720000)
+ expect(queue).toHaveBeenCalledOnce()
+ expect(queue.mock.calls[0][0].render()).toContain('五子棋')
+ expect(s.arcade.activity).toBeUndefined()
+ queue.mockClear()
+ await call('open',{},'arcade')
+ await call('arcade',{do:'solo',game:'gomoku'})
  expect(await w.panel('arcade',{op:'state'})).toMatchObject({petSolo:true})
  expect((await w.panel('state') as any).activity).toContain('五子棋')
- await vi.advanceTimersByTimeAsync(62000)
+ await call('arcade',{do:'resign'})
  expect(s.store.footprint.list({}).items.some(i=>i.title.includes('五子棋'))).toBe(true)
  expect(queue).toHaveBeenCalledOnce()
  expect(queue.mock.calls[0][0].render()).toContain('一局结束')

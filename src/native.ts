@@ -123,12 +123,13 @@ export class Native {
     if(!response.ok)throw Error('原生面板暂不可用，状态 '+response.status)
     return await response.json()
   }
-  async petActive(signal:AbortSignal){
+  async petActive(signal:AbortSignal,directory?:(rows:unknown)=>void){
     if(!this.origin)return true // Offline figure lab, no console to consult.
     try{
       const data=await this.rpc('/api/worlds',undefined,AbortSignal.any([signal,AbortSignal.timeout(900)]))
+      if(!signal.aborted)directory?.(data?.worlds)
       return Array.isArray(data?.worlds)&&data.worlds.some((w:{id:string,status:string})=>w.id==='desktop-pet'&&w.status==='active')
-    }catch{return false}
+    }catch{if(!signal.aborted)directory?.([]);return false}
   }
   async emotion(signal:AbortSignal):Promise<unknown>{
     if(!this.origin)return

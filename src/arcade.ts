@@ -48,7 +48,7 @@ export class Arcade {
     this.s.send({type:'arcade'})
   }
   stop(){
-    this.epoch++;this.s.games.clear();this.link.close();clearTimeout(this.timer);this.petGame=false;this.auto=false
+    this.epoch++;this.s.games.clear();this.link.close();clearTimeout(this.timer);this.petGame=false
     this.mode='idle';this.pending=undefined;this.code=undefined;this.board=undefined;this.id='';this.choice=undefined;this.seat=1
   }
   private offline(){
@@ -99,23 +99,14 @@ export class Arcade {
     }
     this.notify()
     clearTimeout(this.timer)
-    if(solo&&next.result===undefined&&(next.turn===2||this.auto)){
+    if(solo&&next.result===undefined&&next.turn===2){
       this.timer=setTimeout(()=>{
-        if(this.board===next&&(this.mode==='solo'||this.mode==='versus')&&(next.turn===2||this.auto))
+        if(this.board===next&&(this.mode==='solo'||this.mode==='versus')&&next.turn===2)
           this.commit(next.turn,{op:'move',cell:robot(next)})
-      },this.mode==='versus'?1700:this.auto?470:360).unref()
+      },this.mode==='versus'?1700:360).unref()
     }
     return true
   }
-  private auto=false
-  async stroll(game:Game){
-    const state=await this.panel({op:'solo',game},true)
-    if(this.board!==state.board||!this.board)return
-    this.auto=true
-    this.commit(1,{op:'move',cell:robot(this.board)})
-  }
-  takeOver(){this.auto=false}
-  finishStroll(){if(this.auto){this.stop();this.notify()}}
   async panel(raw:unknown,pet=false){
     const a=input.parse(raw)
     if(a.op==='state')return this.state()
@@ -142,7 +133,6 @@ export class Arcade {
       if(!b||!['solo','versus','online'].includes(this.mode)||a.session!==this.id||b.version!==a.version||
         !advance(b,seat,a.action,this.mode!=='online'))throw Error('回合已变化，请核对棋盘')
       if(!pet&&this.mode==='solo')this.petGame=false
-      this.takeOver()
       if(this.mode==='online'&&this.seat===2){
         if(this.pending)throw Error('等待主位确认')
         this.pending=a.action
@@ -155,7 +145,7 @@ export class Arcade {
     const epoch=this.epoch
     try{
       if(a.op==='solo'||a.op==='versus'){
-        this.mode=a.op;this.id=randomUUID();this.board=start(a.game);this.petGame=pet;this.auto=false
+        this.mode=a.op;this.id=randomUUID();this.board=start(a.game);this.petGame=pet
       }else{
         const stage=a.op==='stage'?await this.s.native.stage(this.s.life!.signal):undefined
         if(epoch!==this.epoch)throw Error('配对已取消')

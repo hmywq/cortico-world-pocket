@@ -34,9 +34,9 @@ export class MovieDates {
     if(Number.isFinite(next)&&this.s.life)this.timer=setTimeout(()=>this.tick(),Math.min(2147483647,Math.max(0,next-Date.now()))).unref()
   }
   private notice(message:string){
+    if(this.s.away.busy||this.s.rhythm?.noInvites||this.s.companion.busy)return
     this.s.send({type:'cinema-notice',message})
-    const current=this.s.phone.state()
-    if(current.phase==='rest')this.s.showBadge('clock',true,message)
+    this.s.showReminder(message)
   }
   private tick(){
     if(!this.s.life)return
@@ -54,11 +54,6 @@ export class MovieDates {
       if(!this.s.apps.has('cinema')||this.s.ctx.cfg.hidePrivate||now-p.at>300000)continue
       this.s.record('clock')
       this.notice('开播提醒 · '+note(p))
-      const phone=this.s.phone.state()
-      if(this.room.busy||this.s.mobile||this.s.desktop?.webOpen||this.s.player.state()||this.s.qq.state()||
-         phone.pinned||['sleep','hidden','drag'].includes(phone.mode)||this.s.ctx.cfg.hidePrivate||
-         phone.held&&!['home','clock','cinema'].includes(phone.app))continue
-      void this.room.start('我',p.items).catch(()=>this.notice('已到开播时间，请在约片页手动打开'))
     }
     this.persist()
     this.s.send({type:'cinema-room'})

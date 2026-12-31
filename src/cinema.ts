@@ -89,7 +89,7 @@ export class Cinema {
     if(!item)return
     item.seconds=m.ended?0:m.seconds;item.duration=m.duration
     if(m.ended||Date.now()-this.saved>=5000)this.flush()
-    if(this.now?.reel&&m.ended)void this.reels.move(1,true).catch(()=>this.failed())
+    if(this.now?.reel&&m.ended)void this.reels.move(1).catch(()=>this.failed())
     if(this.now?.cinemaSession)this.room.sample(m)
   }
   private failed(){this.s.send({type:'window-error',message:'未能打开下一条，请检查片源'})}

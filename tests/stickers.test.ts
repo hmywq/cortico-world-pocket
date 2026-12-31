@@ -24,6 +24,7 @@ async function setup(dir='emoji',empty=false){
  }
  w=new PocketWorld({botDir:root,dataDir:root,cfg:{enabled:true,consoleUrl:''}})
  await w.start({} as WorldHost)
+ await w.panel('rhythm',{value:{start:0,end:0}})
  const panel=(method:string,arg={})=>w.panel(method,arg) as Promise<any>
  const list=()=>panel('stickers')
  const disk=()=>JSON.parse(readFileSync(index,'utf8'))

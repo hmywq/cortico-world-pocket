@@ -35,7 +35,7 @@ export async function dateRoom(ui,call,{history,books},refresh){
    (alarms.length?'<select id="dateAlarm" aria-label="使用原生提醒时间"><option value="">自选时间</option>'+alarms.map((a,i)=>'<option value="'+i+'">原生闹钟 · '+stamp(a.at)+'</option>').join('')+'</select>':'')+
    '<input type="datetime-local" aria-label="开播时间" id="dateAt" value="'+value(Date.now()+1800000)+'">'+
    '<label class="early"><input type="checkbox" id="dateRemind">提前 5 分钟提醒</label>'+
-   '<button id="saveDate" class="accent">'+icon('alarm-clock')+' 存入手机闹钟</button><small>北京时间 · 到点打开小影院，不自动发 QQ</small></section>'+
+   '<button id="saveDate" class="accent">'+icon('alarm-clock')+' 存入手机闹钟</button><small>北京时间 · 到点只在手机内提醒，点「开播」再看</small></section>'+
    '<section class="dateCard"><b>03　加入同看</b>'+
    (stage?'<button id="autoPair">按舞台主副位自动配对</button>':'')+
    '<div class="row"><input id="joinCode" aria-label="配对码" maxlength="48" autocomplete="off" placeholder="对方的一次性配对码"><button id="joinMovie">加入</button></div>'+

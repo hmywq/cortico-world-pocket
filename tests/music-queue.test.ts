@@ -4,7 +4,6 @@ import {Notes} from '../src/notes.ts'
 import {Reader} from '../src/reader.ts'
 import type {Player,Video} from '../src/player.ts'
 import type {Library} from '../src/library.ts'
-import {Rhythm} from '../src/rhythm.ts'
 import type {PocketSession} from '../src/session.ts'
 import {execute} from '../src/commands.ts'
 import {ReadError} from '../src/surf/network.ts'
@@ -119,7 +118,7 @@ it('访客限制、网络超时和无匹配结果分别提示，查询来源保�
  expect((await music.run(request)).hint).toContain('未找到')
 })
 
-it.each(['playlist','favorites','local','results'])('自主听歌从 %s 开播后顺着原队列切歌',async from=>{
+it.each(['playlist','favorites','local','results'])('手动选曲从 %s 开播后顺着原队列切歌',async from=>{
  vi.useFakeTimers({toFake:['setTimeout','clearTimeout','setInterval','clearInterval','Date']})
  const {music,db,progress,search}=setup()
  const page=await music.run({op:'list'})
@@ -131,29 +130,15 @@ it.each(['playlist','favorites','local','results'])('自主听歌从 %s 开播�
    for(const {bvid} of songs.slice(0,2))await music.run({op:'add',list:'夜读',bvid})
  }
  if(from==='results'){
-   db.shelf.save('visit_index',2)
    search.mockResolvedValue(songs)
+   await music.run({op:'search',q:'小舟',source:'netease'})
  }
- const state=()=>null,run=vi.spyOn(music,'run'),close=vi.fn()
- const rhythm=new Rhythm({
-   life:new AbortController(),ctx:{cfg:{}},store:db,music,desktop:{},apps:{has:()=>true},
-   games:{state},qq:{state},player:{state},arcade:{finishStroll:vi.fn()},together:{state:()=>({enabled:false})},
-   phone:{state:()=>({phase:'rest',mode:'idle',app:'music'}),close},present:vi.fn()
- } as unknown as PocketSession)
- try{
-   rhythm.state({enabled:true,qq:false,cinema:false,music:true,discover:from==='results',start:0,end:0})
-   rhythm.interests.panel({op:'pin',kind:'music',label:'小舟'})
-   expect(rhythm.tick(Date.now()+720000)).toBe('music')
-   await new Promise(resolve=>setImmediate(resolve))
-   const [first,second]=from==='local'?page.local:songs
-   expect(run).toHaveBeenLastCalledWith({op:'play',bvid:first.bvid,from,...(from==='playlist'?{list:'夜读'}:{})},expect.any(AbortSignal))
-   expect(music.state().track).toEqual(first)
-   await progress(1)
-   await vi.advanceTimersByTimeAsync(31000)
-   expect(close).not.toHaveBeenCalled()
-   await progress(180,true)
-   expect(music.state().track).toEqual(second)
-   rhythm.state({quiet:true})
-   expect(close).toHaveBeenCalledOnce()
- }finally{rhythm.stop()}
+ const [first,second]=from==='local'?page.local:songs
+ await music.run({op:'play',bvid:first.bvid,from,...(from==='playlist'?{list:'夜读'}:{})})
+ expect(music.state().track).toEqual(first)
+ await progress(1)
+ await vi.advanceTimersByTimeAsync(31000)
+ expect(music.state().track).toEqual(first)
+ await progress(180,true)
+ expect(music.state().track).toEqual(second)
 })

@@ -73,6 +73,7 @@ it('原生设置、改时和取消后只读回查，失败时不沿用旧列表'
  }
  try{
   await world.start({} as WorldHost)
+  await world.panel('rhythm',{value:{start:0,end:0}})
   world.subscribe(event=>{if(event.type==='alarms')events.push(event)})
   expect(await world.panel('alarms')).toMatchObject({items:[]})
   expect(await refresh([first],'alarm_set')).toMatchObject({items:[{...first,verified:true}]})
@@ -116,10 +117,13 @@ it('API 6 固定单一工具，启动、原生旁路、停止和重开',async()=
   off()
   expect(loads).toMatchObject([{kind:'page',mode:'auto'},{kind:'page',mode:'visual'}])
   const tick=(running:string[])=>w.onRunPhase({state:'tools',running,enteredAt:'2026-12-27'})
-  tick(['alarm_set']); expect(w.phone.state().app).toBe('clock')
-  tick(['write_file']);expect(w.phone.state().app).toBe('clock')
+  await w.panel('rhythm',{value:{start:0,end:0}})
+  tick(['alarm_set']); expect(w.phone.state().app).toBe('browser')
+  tick(['write_file']);expect(w.phone.state().app).toBe('browser')
+  tick([]);w.phone.reset()
+  const time=vi.spyOn(Date,'now').mockReturnValue(Date.now()+120001)
   await w.panel('catalog',{op:'install',id:'memory',on:true})
-  tick([]);tick(['write_file']);expect(w.phone.state().app).toBe('memory')
+  try{tick(['write_file']);expect(w.phone.state().app).toBe('memory')}finally{time.mockRestore()}
   tick(['read_file']);expect(w.phone.state().app).toBe('memory')
   tick([]);w.phone.reset()
   w.outputTap().onEvent({type:'response.output_item.done',item:{type:'function_call',name:'pet_act',arguments:'{"actions":["pocket"]}'}} as never)

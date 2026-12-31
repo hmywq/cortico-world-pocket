@@ -7,6 +7,7 @@ import {Cowatch,type Progress,type WatchMode} from './cowatch.ts'
 import {decodeShot,type Media} from './edge.ts'
 import {deployment,type Desktop} from './desktop.ts'
 import type {Inspect} from './vision.ts'
+import {WorldActivity} from './world-activity.ts'
 import {Gesture} from './gesture.ts'
 import type {Player} from './player.ts'
 import {PhoneApps} from './apps.ts'
@@ -14,7 +15,7 @@ import {QqStage} from './qq.ts'
 import type {QqPhone} from './qq-phone.ts'
 import type {Rhythm} from './rhythm.ts'
 import type {Music} from './music.ts'
-import {labels,type Activity} from './footprint.ts'
+import type {Activity} from './footprint.ts'
 import type {Album,Preset} from './album.ts'
 import type {Notes} from './notes.ts'
 import {bookmarkPage,videoUrl,type Page} from './bookmarks.ts'
@@ -44,6 +45,11 @@ export class PocketSession {
   stickers?:Stickers
   inbox!:QqPhone
   rhythm?:Rhythm
+  private waitingLink=false
+  readonly away=new WorldActivity(()=>{
+    if(this.waitingLink&&this.away.busy)this.phone.close()
+    this.send({type:'world-activity'})
+  })
   readonly native:Native
   inspect?:Inspect
   readonly player:Player
@@ -105,8 +111,14 @@ export class PocketSession {
     if(!app){
       this.send({type:'apps',apps:this.apps.list()})
       if(!this.apps.has(this.phone.state().app)&&this.phone.state().app!=='video')this.present('home','open')
-    }else this.present(app,action)
+    }else this.follow(app,action)
   })
+  follow(app:string,action?:string){
+    if(this.ctx.cfg.hidePrivate||this.qq.state()||!this.rhythm?.allowPopup())return
+    this.phone.open(app)
+    this.waitingLink=this.phone.state().phase==='waiting'
+    this.display(app,{action})
+  }
   present(app:string,action='open'){
     this.phone.open(app,'',!!this.player.state())
     this.display(app,{action})
@@ -130,31 +142,33 @@ export class PocketSession {
     if(!this.badge)return
     this.badge=undefined
     this.send({type:'badge'})
-    this.syncGesture()
-    if(!this.qq.state()&&this.phone.state().phase==='rest')void this.desktop?.close()
   }
-  showBadge(kind:Activity,star:boolean,detail?:string){
-    const {phase,pinned,mode}=this.phone.state()
-    if(phase==='putting'||pinned||this.player.state()||this.mobile||this.desktop?.webOpen||['sleep','hidden','drag'].includes(mode))return
-    if(!star&&this.badge?.star)return
-    this.badge={kind,label:detail?'小电视 · 约片提醒':labels[kind],until:Date.now()+(star?12500:60000),star,detail}
-    if(star&&!this.qq.state())this.desktop?.open()
-    this.syncGesture()
+  showReminder(detail:string){
+    // The appointment remains available in the calendar. A reminder owns no window or gesture.
+    if(this.away.busy||this.rhythm?.noInvites||this.companion.busy||this.qq.state()||this.phone.state().phase!=='rest')return
+    this.badge={kind:'clock',label:'小电视 · 约片提醒',until:Date.now()+12500,star:true,detail}
     this.send({type:'badge',badge:this.badge})
     clearTimeout(this.badgeTimer)
-    this.badgeTimer=setTimeout(()=>this.clearBadge(),star?12500:60000).unref()
+    this.badgeTimer=setTimeout(()=>this.clearBadge(),12500).unref()
   }
-  // QQ shares the figure lease, never the phone's app, receipts or model screen.
-  readonly qq=new QqStage((show,opening)=>{
-    const {phase,mode,pinned}=this.phone.state()
-    if(show&&(!this.life||pinned||this.player.state()||this.mobile||this.desktop?.webOpen||phase==='putting'||['drag','hidden','sleep'].includes(mode))){
-      this.qq.clear()
-      return
+  private qqVisible=false
+  readonly qq=new QqStage(show=>{
+    if(show){
+      if(!this.rhythm?.allowPopup(this.qqVisible)){this.qq.clear();return}
+      if(!this.qqVisible){
+        this.qqVisible=true
+        if(!this.ctx.cfg.hidePrivate)this.desktop?.open()
+      }
+    }else{
+      if(!this.qqVisible)return
+      this.qqVisible=false
+      if(!this.ctx.cfg.hidePrivate){
+        this.rhythm?.dismiss()
+        if(this.phone.state().phase==='rest')void this.desktop?.close()
+      }
     }
-    if(show&&opening)this.desktop?.open()
     this.syncGesture()
     this.send({type:'qq',show:this.preview(show)})
-    if(!show&&phase==='rest'&&!this.badge?.star)void this.desktop?.close()
   },signal=>this.native.qqRoster(signal),()=>this.host)
 
   get currentPage(){
@@ -293,6 +307,12 @@ export class PocketSession {
   }
 
   readonly phone=createPhone((state:{phase:string,app:string,owned:boolean,mode:string})=>{
+    const linked=this.waitingLink
+    this.waitingLink=false // A subsequent explicit open replaces the implicit request.
+    if(linked&&state.phase==='drawing'&&(this.away.busy||this.rhythm?.noInvites||this.companion.busy)){
+      this.phone.reset()
+      return
+    }
     const active=state.phase!=='rest'&&state.phase!=='putting'
     this.rhythm?.phone(active)
     this.syncGesture()
@@ -314,7 +334,7 @@ export class PocketSession {
       this.watchJob?.abort()
       this.reading?.abort();this.lastDisplay=undefined;this.article=undefined
       clearInterval(this.touchTimer);this.touchTimer=undefined
-      if(!this.qq.state()&&!this.badge?.star)void this.desktop?.close()
+      if(!this.qq.state())void this.desktop?.close()
     }else if(state.phase==='drawing'||state.phase==='using'){
       this.desktop?.open()
       this.trackMovement()
@@ -328,7 +348,8 @@ export class PocketSession {
   }
   private syncGesture(){
     const {phase,app}=this.phone.state()
-    const visible=phase==='rest'?this.qq.state()?.app??(this.badge?.star?this.badge.kind==='clock'?'clock':'starpost':''):phase==='putting'?'':app
+    const overlay=this.ctx.cfg.hidePrivate?'':this.qq.state()?.app??''
+    const visible=phase==='rest'?overlay:phase==='putting'?'':app
     const target=this.life&&!this.standalone?visible:''
     this.gesture.sync(target&&!Object.hasOwn(scenes,target)?'home':target,!!target)
     if(!visible||!this.life){
@@ -341,7 +362,7 @@ export class PocketSession {
   }
   async checkPet(life:AbortController){
     this.nextCheck=Date.now()+14000
-    const standalone=!await this.native.petActive(life.signal)
+    const standalone=!await this.native.petActive(life.signal,rows=>this.away.directory(rows))
     if(life.signal.aborted||standalone===this.standalone)return
     this.standalone=standalone
     this.syncGesture()
