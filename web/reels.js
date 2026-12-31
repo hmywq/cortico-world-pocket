@@ -79,7 +79,7 @@ export function reelPlayer(ui,shape,state,back){
    '<aside>'+b('reelPrev','arrow-up','上一条')+b('reelNext','arrow-down','下一条')+
    (local?b('reelToggle','pause','暂停')+b('reelSound','volume-x','开声')+'<button id="reelSpeed" aria-label="切换倍速">1×</button>'+
     b('reelSnap','camera','抓拍')+modePicker(state.watch):'')+'</aside>'+
-   '<footer><small>'+esc(reel.stroll?'空闲小憩 · 静音':reel.label)+'</small><strong>'+esc(film.title)+'</strong><span></span></footer>'+
+   '<footer><small>'+esc(reel.label)+'</small><strong>'+esc(film.title)+'</strong><span></span></footer>'+
    '<progress value="0" max="1"></progress></div></section>',0)
  const box=$('.reelBox'),v=$('.reelBox video'),progress=$('.reelBox progress'),tip=$('.reelBox footer span')
  let busy=false,closed=false,last=-Infinity,sound

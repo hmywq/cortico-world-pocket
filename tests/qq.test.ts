@@ -14,6 +14,7 @@ async function lab(consoleUrl='',hidePrivate=false,host={},showPrivatePreview:bo
  const w=new PocketWorld({dataDir:dir,botDir:dir,cfg:{enabled:true,consoleUrl,hidePrivate,...(showPrivatePreview===null?{}:{showPrivatePreview})}})
  const pushEvent=vi.fn(),events:Record<string,unknown>[]=[]
  await w.start({pushEvent,pushDeferred:pushEvent,...host} as unknown as WorldHost)
+ await w.panel('rhythm',{value:{start:0,end:0}})
  w.subscribe(e=>events.push(e))
  const tap=w.outputTap()
  const phase=(...running:string[])=>w.onRunPhase({state:'tools',enteredAt:'now',running})
@@ -160,9 +161,13 @@ it('正在浏览时不盖住网页，退出后恢复 QQ 演出',async()=>{
    expect(events.some(e=>e.type==='qq'&&e.show)).toBe(false)
    phase()
    expect((await w.execute('read',{kind:'leave'})).failed).toBe(false)
+   await w.execute('act',{op:'close'})
+   w.phone.reset()
+   vi.useFakeTimers({toFake:['Date']})
+   vi.setSystemTime(Date.now()+120001)
    call('qq_send','欢迎回来');phase('qq_send');await flush()
    expect(events.at(-1)).toMatchObject({type:'qq',show:{target:'群聊',text:'欢迎回来'}})
- }finally{await stop()}
+ }finally{vi.useRealTimers();await stop()}
 })
 const origin='http://127.0.0.1:12123'
 it('名单慢响应不阻塞两类回调，冷拉合并、只更新当前气泡、组别脱敏、超时后回退',async()=>{
@@ -289,18 +294,23 @@ it('QQ 到期、关窗、取消均收回信号，活动应用优先且不被演�
    vi.advanceTimersByTime(1)
    expect(signal()).toMatchObject({app:'',until:0})
    await show()
+   expect(signal().app).toBe('')
+   vi.advanceTimersByTime(120000)
+   await show()
    expect(signal().app).toBe('qq')
    await w.panel('qq-dismiss')
    expect(signal()).toMatchObject({app:'',until:0})
+   vi.advanceTimersByTime(120000)
    await show()
    tap.onAbort?.('aborted')
    expect(signal()).toMatchObject({app:'',until:0})
+   vi.advanceTimersByTime(120000)
    await show()
    await w.panel('preview-app',{app:'stickers'})
    const active=signal()
    expect(active.app).toBe('stickers')
    await show()
-   expect(await w.panel('state')).toMatchObject({qq:{done:true}})
+   expect(await w.panel('state')).toHaveProperty('qq',undefined)
    expect(signal()).toEqual(active)
    await w.panel('qq-dismiss')
    expect(signal()).toEqual(active)
@@ -410,6 +420,8 @@ it('只读不亮屏，不打断上一条，混合工具等动作参数，提醒�
      await fire(name,action)
    expect(events).toEqual([])
    expect(readFileSync(marker,'utf8')).toBe('{}')
+   vi.useFakeTimers({toFake:['Date']})
+   vi.setSystemTime(Date.now()+120001)
    await fire('qq_qzone','post')
    expect(events.at(-1)?.show).toMatchObject({kind:'发布动态',text:'晚好'})
    const last=events.at(-1)
@@ -424,7 +436,7 @@ it('只读不亮屏，不打断上一条，混合工具等动作参数，提醒�
    await fire('qq_reminder','add')
    expect(events.at(-1)?.show).toMatchObject({app:'clock',kind:'设置提醒'})
    expect(JSON.parse(readFileSync(marker,'utf8')).app).toBe('clock')
- }finally{await stop()}
+ }finally{vi.useRealTimers();await stop()}
 })
 it('连续互动复用同一个动作编号，从最后完成时算满 28 秒才收起',async()=>{
  const {w,events,phase,marker,stop}=await lab()

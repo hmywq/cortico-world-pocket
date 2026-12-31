@@ -2,6 +2,7 @@ import {it,expect,vi} from 'vitest'
 import {mkdtempSync,rmSync,mkdirSync,readFileSync,writeFileSync,linkSync,symlinkSync,renameSync} from 'node:fs'
 import {resolve,join} from 'node:path'
 import {DatabaseSync} from 'node:sqlite'
+import {Server} from 'node:http'
 import type {WorldHost} from 'cortico/core/types.ts'
 import {PocketWorld} from '../src/index.ts'
 import {Shelf} from '../src/shelf.ts'
@@ -265,4 +266,16 @@ it('自定义地址仅允许公开 HTTPS，不接收密钥、回环或目录参�
    await expect(w.panel('cinema',{op:'mount',path:'../'})).rejects.toThrow()
    expect(await w.panel('cinema',{op:'list'})).toMatchObject({books:[]})
  }finally{read.mockRestore();await stop()}
+})
+
+it('本机媒体服务遇到浏览器禁用的动态端口时重新分配，上传地址仍可访问',async()=>{
+ const db=new DatabaseSync(':memory:'),server=new MediaServer(new Library('.',new Shelf(db)))
+ const address=vi.spyOn(Server.prototype,'address').mockReturnValueOnce({address:'127.0.0.1',family:'IPv4',port:6000})
+ try{
+   const port=await server.start()
+   expect(port).not.toBe(6000)
+   const url=server.upload('absent')
+   expect(new URL(url).origin).toBe('http://127.0.0.1:'+port)
+   expect((await fetch(url)).status).toBe(404)
+ }finally{address.mockRestore();server.close();db.close()}
 })

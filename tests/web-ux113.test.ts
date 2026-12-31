@@ -58,3 +58,23 @@ it('窗口贴边状态显示展开接管，推送展开后恢复放回手机',as
   emit({type:'window-state',folded:true})
   expect(take.textContent).toContain('展开接管')
 })
+
+it('其他应用摘要只更新灵动岛，不切页、不抢焦点，过期还原新机名',async()=>{
+  const {get,api,emit,root}=await mount(false)
+  const device=get('#device')!,view=get('#view')!
+  const grid=view.querySelector('.appgrid')!
+  expect(grid).toBeTruthy()
+  device.focus()
+  api.mockClear()
+  emit({type:'activity',label:'星邮 · 狼人杀 · 投票'})
+  emit({type:'name',name:'海风'})
+  expect(device.textContent).toBe('星邮 · 狼人杀 · 投票')
+  expect(get('#liveBubble')!.textContent).toBe(device.textContent)
+  expect(root.activeElement).toBe(device)
+  expect(api).not.toHaveBeenCalled()
+  emit({type:'activity',label:''})
+  expect(device.textContent).toBe('海风')
+  expect(get('#liveBubble')!.hidden).toBe(true)
+  expect(view.querySelector('.appgrid')).toBe(grid)
+  expect(view.querySelector('[data-name]')!.textContent).toBe('海风')
+})

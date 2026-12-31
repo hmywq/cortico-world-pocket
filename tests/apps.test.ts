@@ -61,6 +61,7 @@ it('扩展应用可挂载、演出、限定动作与卸载，旁路不调用处�
    const remove=w.apps.register({id:slots.messages,name:'消息',icon:'message-circle',
      actions:[{op:'find',label:'查找',input:'联系人'}],render:()=>({title:'消息',text:'沙盒'}),run})
    expect(()=>w.apps.link('alarm_list','qq')).toThrow()
+   await w.panel('rhythm',{value:{start:0,end:0}})
    w.apps.link('qq_send','qq')
    w.onRunPhase({state:'tools',running:['qq_send'],enteredAt:'now'})
    await Promise.resolve()

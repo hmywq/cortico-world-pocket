@@ -31,6 +31,11 @@
   ],
   "events": [
     {
+      "type": "pocket.nudge",
+      "description": "空闲时可忽略的手机灵感，随下一批投递，不唤醒模型",
+      "trigger": "piggyback"
+    },
+    {
       "type": "pocket.share",
       "description": "经主人开启的轻分享，遵守冷却与勿扰",
       "trigger": "debounce"

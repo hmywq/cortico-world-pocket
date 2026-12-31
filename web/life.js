@@ -111,9 +111,7 @@ export function lifeView({$,api,screen,view,esc,icon,drawIcons,scene,bind,toast,
    clock()
    post.hidden=!value?.star
    if(post.hidden)return
-   const text={group:'正在看群里的新消息',private:'正在翻看私信',moment:'正在翻看动态',bottle:'海面上飘来一只瓶子',wolf:'正在参与一局狼人杀',square:'正在逛星邮广场'}
-   const glyph=value.kind==='clock'?'alarm-clock':value.kind==='bottle'?'waves':'mail'
-   post.innerHTML='<button id="postHide" aria-label="收起提醒">'+icon('x')+'</button><span class="postIcon">'+icon(glyph)+'</span><div><b>'+esc(value.label)+'</b><small>'+esc(value.detail||text[value.kind]||'正在查看星邮')+'</small></div><i></i>'
+   post.innerHTML='<button id="postHide" aria-label="收起提醒">'+icon('x')+'</button><span class="postIcon">'+icon('alarm-clock')+'</span><div><b>'+esc(value.label)+'</b><small>'+esc(value.detail)+'</small></div><i></i>'
    bind('#postHide',()=>api('badge-dismiss'));drawIcons()
    animate(post,[{transform:'translateY(-12px)',opacity:.2},{transform:'none',opacity:1}],185)
  }

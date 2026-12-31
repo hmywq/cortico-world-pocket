@@ -8,6 +8,8 @@ import {publicLink} from './edge.ts'
 import type {Library} from './library.ts'
 
 const denied=()=>Error('暂时无法播放此片源')
+// Fetch §2.9. Windows can allocate dynamic ports below 10081.
+const blockedPorts=new Set([1719,1720,1723,2049,3659,4045,4190,5060,5061,6000,6566,6665,6666,6667,6668,6669,6679,6697,10080])
 const redirect=new Set([301,302,303,307,308])
 function checkKey(line:string){
   // Quoted values can contain commas and text that looks like another attribute.
@@ -49,12 +51,18 @@ export class MediaServer {
     return this.origin+this.prefix+'audio/'+id
   }
   async start(){
-    this.server.listen(0,'127.0.0.1')
-    await once(this.server,'listening')
-    this.server.unref()
-    const port=(this.server.address() as {port:number}).port
-    this.origin='http://127.0.0.1:'+port
-    return port
+    for(let attempt=0;attempt<8;attempt++){
+      this.server.listen(0,'127.0.0.1')
+      await once(this.server,'listening')
+      const port=(this.server.address() as {port:number}).port
+      if(port>=1024&&!blockedPorts.has(port)){
+        this.server.unref()
+        this.origin='http://127.0.0.1:'+port
+        return port
+      }
+      await new Promise<void>(resolve=>this.server.close(()=>resolve()))
+    }
+    throw Error('未分配到浏览器可用的本机媒体端口')
   }
   close(){this.clear();this.server.close();this.server.closeAllConnections()}
   clear(){this.routes.clear();this.links.clear();this.localIds.clear()}

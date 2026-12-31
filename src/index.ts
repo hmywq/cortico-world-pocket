@@ -43,7 +43,6 @@ export class PocketWorld implements World {
   private readonly session:PocketSession
   private desktop?:Desktop
   private running:string[]=[]
-  private readonly cues=new Map<string,number>()
   private sockets=new Set<WorldStreamSocket>()
   private listeners=new Set<(event:Payload)=>void>()
   private seq=0
@@ -73,7 +72,7 @@ export class PocketWorld implements World {
     if(_host.modelFacts&&process.platform==='win32'){
       this.desktop=new Desktop(session.ctx.botDir,session.ctx.dataDir,(method,arg)=>this.panel(method,arg),
         ()=>{
-          session.clearBadge();session.qq.clear();this.phone.close();session.watchJob?.abort()
+          session.rhythm?.dismiss();session.clearBadge();session.qq.clear();this.phone.close();session.watchJob?.abort()
           void session.player.close().catch(()=>session.host?.log.warn('播放窗未及时退出'))
         },
         position=>this.send({type:'window-state',folded:position.folded}),
@@ -115,7 +114,7 @@ export class PocketWorld implements World {
     const session=this.session
     session.life?.abort(); session.life=undefined; this.seq++
     this.lastActivity=''
-    this.cues.clear();session.clearBadge();session.qq.stop()
+    session.away.reset();session.clearBadge();session.qq.stop()
     session.arcade?.stop();session.companion?.stop()
     session.inbox?.stop();session.rhythm?.stop();session.rhythm=undefined
     session.together.set(false);session.reader.clear()
@@ -137,34 +136,30 @@ export class PocketWorld implements World {
   private stagesQq(name:string){
     return this.apps.has('qq')&&qqTool(name)&&(name==='qq_reminder'||!this.apps.mapped(name))
   }
-  private ambient(name:string,raw:string,complete:boolean){
-    if(this.apps.mapped(name)||name!=='starpost_use'&&!name.startsWith('feast_'))return
-    const session=this.session
-    const life=session.life
-    const kind=ecology(name,raw,session.ctx.cfg.hidePrivate)
-    if(complete)this.cues.set(name,(this.cues.get(name)??0)+1)
-    else if(this.cues.get(name)){
-      this.cues.set(name,this.cues.get(name)!-1)
-      return
-    }
-    if(!kind)return
-    queueMicrotask(()=>{
-      if(!life||life.signal.aborted)return
-      session.record(kind)
-      session.showBadge(kind,name==='starpost_use')
-    })
+  private external(name:string){
+    if(qqTool(name)||['pocket_use','end_turn','external_event_frame'].includes(name))return false
+    const linked=this.apps.mapped(name)
+    if(!linked)return true
+    return linked!==this.phone.state().app&&(name==='alarm_list'||/^(read|list|glob|grep)_files?$/.test(name))
+  }
+  private observe(name:string,raw:string){
+    if(!this.external(name))return
+    const s=this.session,life=s.life
+    const kind=ecology(name,raw,s.ctx.cfg.hidePrivate)
+    s.away.observe(name,kind,raw)
+    if(kind)queueMicrotask(()=>{if(life&&!life.signal.aborted)s.record(kind)})
   }
   outputTap():OutputTap{
     const session=this.session
     return {externalizes:()=>false,onAbort:()=>session.qq.clear(),onEvent:e=>{
       if(!session.life)return
       // Core ends the model round before dispatching non-eager tools.
-      if(e.type==='response.created'){session.qq.clearPending();this.cues.clear()}
+      if(e.type==='response.created')session.qq.clearPending()
       if(e.type==='response.output_item.added'&&e.item?.type==='function_call'&&this.stagesQq(e.item.name))
         return session.qq.begin(e.item.name,e.item.id,e.item.arguments??'',session.maskPrivate)
       if(e.type==='response.function_call_arguments.delta')return session.qq.delta(e.item_id,e.delta)
       if(e.type!=='response.output_item.done'||e.item?.type!=='function_call')return
-      if(e.item.status==='completed')this.ambient(e.item.name,e.item.arguments,true)
+      if(e.item.status==='completed')this.observe(e.item.name,e.item.arguments)
       if(this.stagesQq(e.item.name)){
         if(e.item.status!=='completed')return session.qq.clearPending()
         if(e.item.name==='qq_send'){
@@ -196,12 +191,13 @@ export class PocketWorld implements World {
   private lastActivity=''
   private send(event:Payload){
     if(event.type==='theme'||event.type==='name')this.session.syncDevice()
-    if(this.session?.life&&['arcade','companion','phone','music','cowatch','footprint','display','progress'].includes(String(event.type))){
+    if(this.session?.life&&['world-activity','arcade','companion','phone','music','cowatch','footprint','display','progress'].includes(String(event.type))){
       const label=liveActivity(this.session)
       if(label!==this.lastActivity){
         this.lastActivity=label;this.send({type:'activity',label})
       }
     }
+    if(event.type==='world-activity')return
     this.desktop?.send(event)
     for(const listener of this.listeners){try{listener(event)}catch{this.listeners.delete(listener)}}
     for(const s of this.sockets){try{if(s.open)s.send(JSON.stringify(event))}catch{this.sockets.delete(s)}}
@@ -210,10 +206,11 @@ export class PocketWorld implements World {
   onRunPhase(phase:RunPhase){
     const session=this.session
     if(!session.life)return
-    session.rhythm?.phase(phase.state!=='idle')
+    session.rhythm?.phase(phase.state)
     if(['idle','delivering','backoff','handoff'].includes(phase.state))session.qq.clearPending()
     const previous=this.running.slice()
     this.running=[...phase.running]
+    session.away.phase(this.running.filter(name=>this.external(name)))
     // A figure can briefly move without ending an active app or stopping its player.
     if(!session.standalone&&this.running.includes('pet_move_to')&&!this.phone.state().held)this.phone.pose('walk')
     else if(previous.includes('pet_move_to'))this.phone.pose('idle')
@@ -223,7 +220,8 @@ export class PocketWorld implements World {
       if(name==='pet_move_to')continue
       if(name.startsWith('alarm_'))this.seq++
       const app=this.apps.mapped(name)
-      this.ambient(name,'',false)
+      const kind=ecology(name,'',session.ctx.cfg.hidePrivate)
+      if(kind&&kind!=='star'&&!app)session.record(kind)
       if(['alarm_set','alarm_cancel'].includes(name))session.record('clock')
       if(app==='memory'&&/^(?:write|edit|append|move|delete)_file$/.test(name))session.record('memory')
       if(this.stagesQq(name)){
@@ -234,12 +232,11 @@ export class PocketWorld implements World {
         session.qq.start(name,app==='clock'?'clock':'qq')
         continue
       }
-      if(app==='memory'||app==='clock')session.present(app,name)
-      else if(app)this.apps.present(app,name)
+      if(!app||this.external(name))continue
+      session.follow(app,name)
     }
     for(const name of previous)if(qqTool(name))session.qq.finish(name)
     if(previous.some(n=>this.apps.mapped(n)==='memory')&&!this.running.some(n=>this.apps.mapped(n)==='memory')&&this.phone.state().app==='memory'){
-      this.phone.open('memory','同步原生记忆目录',!!session.player.state())
       session.display('memory',{action:'refresh'})
     }
     if(previous.some(n=>n.startsWith('alarm_'))&&!this.running.some(n=>n.startsWith('alarm_'))){
@@ -248,8 +245,6 @@ export class PocketWorld implements World {
         if(life.signal.aborted||this.phone.state().app!=='clock')return
         const data=await session.cinema.dates.clocks()
         if(seq!==this.seq||life.signal.aborted||this.phone.state().app!=='clock')return
-        const count=data.items.filter(row=>row.verified&&!('cinema' in row)).length
-        this.phone.open('clock',data.nativeUnavailable?'未核实保存结果':'已核对 '+count+' 项',!!session.player.state())
         this.send({type:'alarms',...data})
       })
     }
@@ -317,6 +312,7 @@ export class PocketWorld implements World {
 const definition:WorldDefinition<Config>={
   id:'pocket',label:'口袋手机',defaults:()=>({enabled:false,consoleUrl:'auto',localConsole:true,hidePrivate:false,showPrivatePreview:false,galleryDir:'',preset:'xingli'}),
   create:ctx=>new PocketWorld(ctx),describe:{tools:spec,events:[
+    {type:'pocket.nudge',description:'空闲时可忽略的手机灵感，随下一批投递，不唤醒模型',trigger:'piggyback'},
     {type:'pocket.share',description:'经主人开启的轻分享，遵守冷却与勿扰',trigger:'debounce'},
     {type:'pocket.cowatch',description:'一起看时的关键帧、附近字幕或结束提醒',trigger:'debounce'},
     {type:'pocket.qq-request',description:'用户在 QQ 会话中确认的单条发送请求',trigger:'flush'}]}

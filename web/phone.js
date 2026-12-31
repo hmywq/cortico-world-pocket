@@ -94,7 +94,7 @@ function setDevice(name){
    input.oninput?.()
  }
  deviceName=name
- $('#device').textContent=name;$('#device').title=name
+ if($('#device').dataset.live!=='true')$('#device').title=$('#device').textContent=name
  for(const el of root.querySelectorAll('[data-name]')){
    el.textContent=name;el.classList.toggle('long',name.length>13)
  }
@@ -212,7 +212,7 @@ async function studyPage(key){
 async function aboutPage(){
  const common=['iPhone 17 Pro','小米 15 Ultra','红米 K90']
  const models=data.preset==='sushifish'?['鲸海 Pro','深海 Ultra',...common]:[...common,'iQOO 15','星海 Pro']
- scene('桌面与本机',focusSetting()+'<button id="visits">'+icon('moon')+' 主动逛手机与勿扰 '+icon('chevron-right')+'</button><button id="interests">'+icon('heart')+' 她的兴趣 '+icon('chevron-right')+'</button><section id="companionPrefs" class="glass"></section><section class="glass" id="walls"></section><section id="personal" class="customize"></section><div class="deviceCard">'+life.emblem()+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 '+phoneVersion+' · Windows</small></div>'+
+ scene('桌面与本机',focusSetting()+'<button id="visits">'+icon('moon')+' 闲时灵感与勿扰 '+icon('chevron-right')+'</button><button id="interests">'+icon('heart')+' 她的兴趣 '+icon('chevron-right')+'</button><section id="companionPrefs" class="glass"></section><section class="glass" id="walls"></section><section id="personal" class="customize"></section><div class="deviceCard">'+life.emblem()+'<b data-name>'+esc(deviceName)+'</b><small>口袋手机 '+phoneVersion+' · Windows</small></div>'+
   '<form id="rename"><label>名称或型号<input name="name" maxlength="32" required value="'+esc(deviceName)+'"></label>'+
   '<div class="models" role="group" aria-label="快捷型号">'+models.map(name=>'<button type="button" data-model="'+name+'">'+name+'</button>').join('')+'</div>'+
   '<button class="primary" type="submit">'+icon('check')+' 保存名称</button></form>')
@@ -285,7 +285,7 @@ const qq=qqView({$,api,screen,drawIcons,icon,reduced,highlight,animate})
    let bubble=$('#liveBubble')
    if(!bubble){
      bubble=view.ownerDocument.createElement('div')
-     bubble.id='liveBubble';bubble.setAttribute('role','status')
+     bubble.id='liveBubble';bubble.setAttribute('role','status');bubble.setAttribute('aria-atomic','true')
      $('.appbar').after(bubble)
    }
    if(label&&bubble.textContent!==label)animate(bubble,[{opacity:.4,transform:'translateY(3px)'},{opacity:1,transform:'none'}],155)

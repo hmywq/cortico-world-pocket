@@ -24,6 +24,7 @@ export function liveActivity(s:PocketSession){
     const name=title(music.track.title)
     return '♫ '+(music.status==='playing'?'正在听':music.status==='paused'?'已暂停':'正在准备')+(name?'《'+name+'》':'音乐')
   }
+  if(!privateMode&&s.away?.summary)return s.away.summary
   if(app==='qq')return '查看消息'
   if(app==='footprint')return '翻看足迹'
   if(app==='cinema')return '挑选影片'
