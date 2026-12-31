@@ -15,7 +15,7 @@ World ID 为 `pocket`。唯一模型工具是 `pocket_use`，名称遵守 API 6 
 
 | 应用 | op | args 与效果 |
 |---|---|---|
-| clock | alarms | 可选 offset，返回原生闹钟及落盘核对标记、手机约片提醒。原生闹钟增删仍由原生处理 |
+| clock | alarms | 可选 offset，只读原生闹钟、落盘核对标记和本机约片。设置用原生 alarm_set（note 和 at 或 in_minutes，可选 daily），改时先核实新闹钟，再用 alarm_cancel 传旧 id。读取失败先用 alarm_list 核实，不重复设置 |
 | notes | notes | q 查找、archived 看归档、id 读单条、offset 翻页 |
 | notes | save | text、rev、requestId，修改带 id，可附 category、tags、pinned |
 | browser | go / snapshot / back / leave | go 带 url，支持 bili、douyin 或公开网址。抖音只可手动浏览，其他站点快照只列当前可见编号，返回后用新编号。leave 释放网页 |
@@ -112,7 +112,8 @@ B 站视频搜索只向指定的 HTTPS 搜索接口发送公开访客标识。�
 ## 主人面板与原生文件
 
 - 主人通过 WebUI 或 Windows 小窗走同一套面板方法。state、notes、history、preview、organize、export、pin、preview-app、read、act、app-page 和 app-action 均为界面调用。公开图片通过 picture 预览，外来文字和记忆正文做转义处理。
-- consoleUrl 默认 auto，只接受 IPv4 本机回环。读闹钟后逐项核对部署目录的 alarms.json。通过 `memory:cormini/panels/workspace` 使用 tree、read、write 和 remove。目录只允许筛选过的 md、txt。文件名包含凭据关键词、隐藏路径、上级目录、盘符和反斜线会被拒绝。摘要每批最多读取六篇，全文检索按批次继续，不在便签库缓存正文。
+- consoleUrl 默认 auto，只接受 IPv4 本机回环。闹钟优先 GET `world:desktop-pet/panels/alarms/list`，仅 404 时回退旧版 `world:coopanion`。原生工具结束后重新读取，逐项核对部署目录的 alarms.json，不直接写入。面板返回 nativeUnavailable 时只展示本机约片并提示重试，不能据此判断闹钟是否设好。
+- 通过 `memory:cormini/panels/workspace` 使用 tree、read、write 和 remove。目录只允许筛选过的 md、txt。文件名包含凭据关键词、隐藏路径、上级目录、盘符和反斜线会被拒绝。摘要每批最多读取六篇，全文检索按批次继续，不在便签库缓存正文。
 - memory-prepare 校验路径、非空原版本和草稿，返回原因、风险及 90 秒单次确认编号。新预览会作废旧编号。memory-cancel 主动取消。memory-confirm 只接受编号和显式确认，先消费编号，再向原生接口提交 `write [path,content,baseRevision]` 或 `remove [path,baseRevision]`。冲突不自动覆盖。操作结果不确定时先重读。
 - 只有原生返回提交编号时才提示可找回。通过原生「版本历史」按路径查看改动前的版本，核对后恢复草稿，已删除文档可按原路径重建。若显示未提交，先检查原生 Git 状态。插件回退与记忆内容恢复分别处理。
 

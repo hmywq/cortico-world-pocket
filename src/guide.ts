@@ -25,7 +25,7 @@ export function pageGuide(s:PocketSession,id:string){
       guide('开一局井字棋，games 查看其他玩法',step('arcade','solo',{game:'three'}))
     case 'album':return guide('看照片，可配文或设壁纸',step('photos','list'))
     case 'notes':return guide('读便签，用返回的 rev 保存',{op:'notes'})
-    case 'clock':return guide('查闹钟，增删用原生闹钟',{op:'alarms'})
+    case 'clock':return guide('这里只查闹钟。原生 alarm_set 传 note 和 at 或 in_minutes；改时先核实新闹钟，再用 alarm_cancel 取消旧 id',{op:'alarms'})
     case 'browser':return s.progress()?guide('看当前视频画面',{op:'watch'}):guide('搜索公开视频',{op:'bili',args:{q:'雪山'}})
     case 'memory':return guide('查记忆目录状态',{op:'journal'})
     case 'stickers':return guide('查看表情分类',{op:'sticker_info'})

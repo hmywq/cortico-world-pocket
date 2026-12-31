@@ -241,8 +241,10 @@ export async function execute(session:PocketSession,api:Api,args:Args,parent?:Ab
       }else{
         session.phone.open('clock','同步原生闹钟',!!session.player.state())
         session.display('clock',{action:'alarm_list'})
-        const {items,timezone}=await session.cinema.dates.clocks()
+        const {items,timezone,nativeUnavailable}=await session.cinema.dates.clocks()
+        if(nativeUnavailable&&!items.length)throw Error('暂时读不到原生闹钟，请用 alarm_list 核实，勿重复设置')
         result={ok:true,timezone,items:items.slice(a.offset??0).map(a=>({...a,note:a.note.slice(0,30)}))}
+        if(nativeUnavailable)result.hint='仅显示本机约片，原生闹钟请用 alarm_list 核实'
       }
     }else {
       if(['drag','hidden','sleep'].includes(session.phone.state().mode))throw Error('请在桌宠停稳后阅读')

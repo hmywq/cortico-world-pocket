@@ -246,13 +246,11 @@ export class PocketWorld implements World {
       const life=session.life, seq=++this.seq
       queueMicrotask(async()=>{
         if(life.signal.aborted||this.phone.state().app!=='clock')return
-        try{
-          const {items}=await session.native.alarms(life.signal)
-          if(seq!==this.seq||life.signal.aborted||this.phone.state().app!=='clock')return
-          const count=items.filter(a=>a.verified).length
-          this.phone.open('clock','已核对 '+count+' 项',!!session.player.state())
-          this.send({type:'alarms',items:session.cinema.dates.merge(items)})
-        }catch{if(seq===this.seq&&!life.signal.aborted&&this.phone.state().app==='clock')this.phone.open('clock','未核实保存结果')}
+        const data=await session.cinema.dates.clocks()
+        if(seq!==this.seq||life.signal.aborted||this.phone.state().app!=='clock')return
+        const count=data.items.filter(row=>row.verified&&!('cinema' in row)).length
+        this.phone.open('clock',data.nativeUnavailable?'未核实保存结果':'已核对 '+count+' 项',!!session.player.state())
+        this.send({type:'alarms',...data})
       })
     }
   }

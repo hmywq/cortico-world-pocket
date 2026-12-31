@@ -249,13 +249,15 @@ async function extensionPage(key){
  }))
 }
 async function clockPage(key,rows){
- const data=rows??await api('alarms')
+ const data=rows??await api('alarms').catch(()=>({nativeUnavailable:true,items:[]}))
  if(key!==screenKey)return
+ const warning=data.nativeUnavailable?'<div class="card" role="status"><p>暂时读不到原生闹钟，请检查本机控制台连接。先别重复设置。</p><button id="retryAlarms" class="primary">重新读取</button></div>':''
  scene('闹钟',(lab?'<div class="hero"><div class="orbit"></div><p>隔离演示 · 不触发真实提醒</p><h3>原生闹钟</h3><p>模拟原生设置，逐项核对落盘记录</p></div>'+
- '<form id="alarmForm"><div class="row"><input type="time" name="at" aria-label="闹钟时间" value="08:00" required><input name="note" aria-label="提醒内容" maxlength="64" value="复习高数" required></div><button class="primary">'+icon('plus')+' 模拟桌宠设置</button></form>'+
- '':'')+
- '<div class="listTitle">'+(lab?'本地样本':'闹钟列表')+' · '+data.items.length+' 项</div>'+
- (data.items.map(n=>'<div class="card"><div class="row"><b class="bigtime">'+time(n.at)+'</b><span class="tag">'+(n.cinema?'约片 · 本机':n.verified?'已核对落盘':'待核实')+'</span></div><p>'+esc(n.note)+'</p><small>'+date(n.at)+(n.cinema?' · 小电视开播提醒':' · '+esc(n.id))+'</small></div>').join('')||'<p class="muted">还没有闹钟。可以请桌宠设置提醒。</p>'))
+ '<form id="alarmForm"><div class="row"><input type="time" name="at" aria-label="闹钟时间" value="08:00" required><input name="note" aria-label="提醒内容" maxlength="64" value="复习高数" required></div><button class="primary">'+icon('plus')+' 模拟桌宠设置</button></form>':
+ data.nativeUnavailable?'':'<p class="muted">设置、改时间或取消闹钟，请直接告诉桌宠。</p>')+warning+
+ (data.nativeUnavailable&&!data.items.length?'':'<div class="listTitle">'+(lab?'本地样本':data.nativeUnavailable?'本地约片':'闹钟列表')+' · '+data.items.length+' 项</div>')+
+ (data.items.map(n=>'<div class="card"><div class="row"><b class="bigtime">'+time(n.at)+'</b><span class="tag">'+(n.cinema?'约片 · 本机':n.verified?'已核对落盘':'待核实')+'</span></div><p>'+esc(n.note)+'</p><small>'+date(n.at)+(n.cinema?' · 小电视开播提醒':' · '+esc(n.id))+'</small></div>').join('')||(data.nativeUnavailable?'':'<p class="muted">还没有闹钟。</p>')))
+ if(data.nativeUnavailable)bind('#retryAlarms',()=>openTab('clock',false))
  if(lab)$('#alarmForm').onsubmit=async e=>{
   e.preventDefault()
   const btn=e.currentTarget.querySelector('button');btn.disabled=true
