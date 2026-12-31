@@ -241,6 +241,7 @@ it('放映邀请两次确认间插入便签显示，仍按原场次发送并更�
  }finally{desktop.mockRestore()}
 })
 it.each(['cinema','qq'])('卸载 %s 立即撤销约片邀请，重装后旧确认不能发送',async app=>{
+ vi.useFakeTimers({toFake:['Date'],now:new Date('2027-01-01T12:00:00+08:00')})
  const {w,s,dates,events,pushEvent,call}=await setup()
  vi.spyOn(s.native,'qqRoster').mockResolvedValue({selfId:22001,groups:[],privates:[42001],convs:[]})
  const friend=await s.inbox.panel({op:'refresh'})
@@ -294,7 +295,8 @@ it('QQ 邀请仅好友、需再确认，冷却与隐私在提交端守住，未�
  expect((await locked.dates('invite',{id:row.id})).message).toContain('隐私')
  expect(locked.pushEvent).not.toHaveBeenCalled()
 })
-it('QQ 切号撤销待确认的约片，需重新选人，发送去重按账号隔离',async()=>{
+it.each(['12:00','01:00'])('北京时间 %s QQ 切号撤销待确认的约片，需重新选人，发送去重按账号隔离',async time=>{
+ vi.useFakeTimers({toFake:['Date'],now:new Date('2027-01-01T'+time+':00+08:00')})
  const {s,dates,events,pushEvent}=await setup()
  const live={selfId:22001,groups:[],privates:[42001],convs:[]}
  const roster=vi.spyOn(s.native,'qqRoster').mockResolvedValue(live)
@@ -308,7 +310,8 @@ it('QQ 切号撤销待确认的约片，需重新选人，发送去重按账号�
  roster.mockResolvedValue({...live,selfId:22002})
  const next=await qq({op:'refresh'})
  expect(next.account).toBe('22002')
- expect(events).toContainEqual({type:'cinema-notice',message:'已取消邀请'})
+ if(time==='01:00')expect(events.filter(event=>event.type==='cinema-notice')).toHaveLength(0)
+ else expect(events).toContainEqual({type:'cinema-notice',message:'已取消邀请'})
  expect(s.inbox.inviteTarget).toBe('')
  expect((await dates('invite',{id,confirm:true})).message).toContain('重新核对')
  expect(pushEvent).toHaveBeenCalledOnce()
